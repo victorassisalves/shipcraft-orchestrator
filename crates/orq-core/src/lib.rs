@@ -21,6 +21,8 @@ pub enum State {
     Review,
     Merge,
     Done,
+    Fix,
+    Waiting,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,5 +80,58 @@ impl Item {
         };
         self.state = to;
         Outcome::Moved { from, to }
+    }
+}
+
+/// A git commit id: 40 or 64 hex digits. Equality ignores letter case.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Sha {
+    _stub: (),
+}
+
+impl Sha {
+    /// Returns `None` unless `hex` is exactly 40 or 64 ASCII hex digits.
+    pub fn parse(_hex: &str) -> Option<Sha> {
+        None
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Caps {
+    pub ci: u8,
+    pub review: u8,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rounds {
+    pub ci_failures: u8,
+    pub review: u8,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Report {
+    Head(Sha),
+    Ci { sha: Sha, passed: bool },
+    Review { sha: Sha, approved: bool },
+}
+
+impl Item {
+    pub fn tracked(lane: Lane, _caps: Caps) -> Item {
+        Self::new(lane)
+    }
+
+    pub fn report(&mut self, _report: Report) -> Outcome {
+        Outcome::Ignored { state: self.state }
+    }
+
+    pub fn head(&self) -> Option<Sha> {
+        None
+    }
+
+    pub fn rounds(&self) -> Rounds {
+        Rounds {
+            ci_failures: 0,
+            review: 0,
+        }
     }
 }

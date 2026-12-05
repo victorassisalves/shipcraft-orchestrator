@@ -13,5 +13,8 @@ path = "src/main.rs"
 [dependencies]
 orq-core = { path = "../orq-core" }
 
+orq-adapter-shipcraft = { path = "../orq-adapter-shipcraft" }
+orq-adapter-item-files = { path = "../orq-adapter-item-files" }
+
 [lints]
 workspace = true

@@ -1,0 +1,3 @@
+shipcraft refused: the build failed (`exec sh build.sh` exited with 23)
+Why: tests import the build output; without it, old code would be judged
+Next: run `exec sh build.sh` at the root and fix the error; if it fails because the stub is missing, create the stub: export the function with the right signature and body `throw new Error("not implemented")`

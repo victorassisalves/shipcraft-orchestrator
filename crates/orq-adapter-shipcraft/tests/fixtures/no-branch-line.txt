@@ -1,0 +1,5 @@
+shipcraft: layers: ci local (on this machine); review local (on this machine) (agent codex)
+shipcraft: roles: red codex (gpt-6.1-sol, effort medium); green claude; review codex (gpt-6.1-sol, effort medium)
+shipcraft: shipcraft hooks installed (commit-msg and post-commit)
+shipcraft: AGENTS.md block: current
+shipcraft: open locks: none

@@ -1,0 +1,37 @@
+# shipcraft: how the suite runs and where each layer runs. Changing this file with an
+# open lock is refused. In test_command (and command), {junit} becomes the
+# path where the runner writes its JUnit report. Optional check checks the
+# whole project before tests: it runs in shipcraft ci and RED, never in the hook.
+shipcraft_min = "2.95"
+test_command = "scripts/test-junit.sh {junit}"
+test_globs = ["crates/*/tests/**"]
+filter = "command"
+
+# where each layer runs: "local" = on this machine, started by shipcraft pr; "github" = in this
+# project's GitHub Actions (docs/github-ci.md); "off" = it does not run and shipcraft merge does not
+# require it. shipcraft/ci re-checks every commit of the PR and runs the suite at its HEAD,
+# unless suite_checks names GitHub checks that run the suite (docs/github-ci.md).
+[execution]
+ci = "local"
+review = "local"
+ci_timeout = 1800
+# shipcraft merge squashes the PR: one commit per item on main, so one revert undoes
+# the whole item (ADR-009), and the repository allows only squash merges.
+# Revert: drop this line and allow merge commits in the repository settings.
+merge = "squash"
+
+[roles]
+# Who does each phase. The same roles as the Shipcraft repository on 2026-12-05:
+# RED and review by Codex, GREEN by Claude, so the author never judges its own work.
+# Change a model through a trial, with the metric and the revert written here.
+red = { agent = "codex", model = "gpt-6.1-sol", effort = "medium" }
+green = "claude"
+review = { agent = "codex", model = "gpt-6.1-sol", effort = "medium" }
+
+[review]
+# seconds; optional project spec included in the brief: spec = "docs/spec.md"
+timeout = 1200
+
+[pr]
+# product lines above which the PR body and the PR summary suggest a split; a line, never a refusal
+warn_lines = 500

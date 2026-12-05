@@ -1,0 +1,47 @@
+# Running the agents headless (item 004, the real-agent gate)
+
+Measured on 2026-12-05 with codex-cli 0.171.0, Claude Code 2.1.332 and Shipcraft 2.96.0, on macOS, in a git worktree of this repository, with a throwaway item (`gate/004-agents`, never merged). The samples in `samples/` are the real output of those runs, with session ids replaced by zeros and paths replaced by `/work/project`, `/home/user` and `/tmp/shipcraft-review`. Later items copy them into their test fixtures.
+
+## Result
+
+The orchestrator needs no skipped permissions and no worktree to run a RED and a GREEN.
+
+| Phase | Agent and mode | Writes files | Runs `shipcraft red` | Commits | What orq does |
+|---|---|---|---|---|---|
+| RED | `codex exec -s workspace-write` | yes | yes, when it chooses to | no | runs `shipcraft red` when no lock was written, then `git add` and `git commit` the files the session changed and the lock, outside the sandbox |
+| GREEN | `claude -p --permission-mode auto` | yes | not needed | yes; the hook closes the lock | reads the facts |
+
+This is the handover path AGENTS.md already describes for a sandboxed session: the session finishes its files and stops, and someone outside the sandbox runs the remaining steps. orq becomes that someone. Shipcraft's commit hook still checks the RED commit and the GREEN commit, so nothing skips verification (HR-2).
+
+## Details
+
+- Codex, `-s workspace-write`: the sandbox denies every write under `.git`, also with `-c sandbox_workspace_write.writable_roots=["<repo>/.git"]`; `git add` fails with `index.lock: Operation not permitted`. In a worktree the git dir is outside the workspace; in the main checkout it is inside it; both fail the same way. In one RED it ran `shipcraft red` itself (the lock was written), in another it left it to the handover. orq must handle both: a lock already written, or none.
+- Codex, `--approve-for-me` and `--dangerously-bypass-approvals-and-sandbox`: not tried. The first was refused by the permission classifier of the session running the gate, as a way around oversight; neither is needed.
+- Claude, `-p --permission-mode auto --output-format json`: committed, and the Shipcraft hook ran and closed the lock in a follow-up commit (`chore(shipcraft): close lock <id>`). A GREEN of a two-case item took 20 s and about USD 0.58.
+
+## How to start each session
+
+- Codex RED: `codex exec -m <model> -c model_reasoning_effort=<effort> -s workspace-write -C <dir> --json -o <last-message-file> <prompt> < /dev/null`.
+  - Standard input must be closed (`/dev/null`). With it open, codex prints `Reading additional input from stdin...` and waits forever: a RED hung for 10 minutes and an unknown model for 15 before they were killed.
+  - Events are JSON lines on stdout: `thread.started`, `turn.started`, `item.started` and `item.completed` (agent messages, command executions, file changes, errors), then `turn.completed` with `usage` (input, cached input, output and reasoning tokens) or `turn.failed` with `error.message`.
+  - `-o` writes the last agent message; on a timeout it is never written.
+  - An unknown model fails in 3 s with exit 1 and a `turn.failed` event.
+  - Killing codex does not kill the commands it started: after a timeout, `sleep 120` kept running. orq must run each session in its own process group and kill the group.
+- Claude GREEN: `claude -p --permission-mode auto --output-format json [--model <model>] [--effort <effort>] [--max-budget-usd <n>] <prompt> < /dev/null`.
+  - stdout is one JSON object: `type` `result`, `subtype` `success`, `is_error`, `num_turns`, `duration_ms`, `total_cost_usd`, `usage`, `session_id` and `result` (the last message).
+  - An unknown model exits 1 with `is_error` true, `terminal_reason` `api_error` and zero usage; stderr names `unrecognized_model`.
+  - `[roles] green = "claude"` sets no model and no effort, so the session uses Claude Code's defaults; orq passes neither flag.
+- Shipcraft: `shipcraft red` prints its summary on stdout (`RED locked at .shipcraft/locks/<id>.json: … failing: …`) and the test run on stderr. `shipcraft pr` prints the CI and review results; samples of an approval and of changes requested are included.
+
+## Samples
+
+| File | What it is |
+|---|---|
+| `codex-red-events.jsonl`, `codex-red-last-message.txt` | A sandboxed RED: tests and stub written, handover steps in the last message |
+| `codex-unknown-model-events.jsonl`, `codex-unknown-model-stderr.txt` | A failure: unknown model, exit 1 |
+| `codex-timeout-events.jsonl` | A timeout: killed after 25 s while a command ran; no `turn.completed` |
+| `claude-green-result.json` | A GREEN that committed; the hook closed the lock |
+| `claude-unknown-model-result.json`, `claude-unknown-model-stderr.txt` | A failure: unknown model, exit 1 |
+| `shipcraft-red-stdout.txt`, `shipcraft-red-stderr.txt` | `shipcraft red` locking two failing cases |
+| `git-commit-red-hook.txt` | The commit hook checking the RED commit |
+| `shipcraft-pr-approve.txt`, `shipcraft-pr-changes-requested.txt` | `shipcraft pr` with an approval and with Blocking findings |

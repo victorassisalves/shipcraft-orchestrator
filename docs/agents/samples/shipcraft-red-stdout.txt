@@ -1,0 +1,5 @@
+shipcraft: red ran every suite: case without file
+shipcraft: controls: 0 passing case(s) of the changed test files; the hook runs them too; 50 passing case(s) could not be tied to a single test file, so they are not controls
+shipcraft: RED locked at .shipcraft/locks/66a3beb6a1da.json: 5 file(s), 52 case(s), 2 failing: orq-core::gate_echo::gate_echo_increments_zero_and_an_ordinary_value, orq-core::gate_echo::gate_echo_saturates_at_u8_max
+shipcraft: commit the lock with the tests; the hook checks the RED commit.
+shipcraft: next: the GREEN, in a new session (claude, [roles] green)

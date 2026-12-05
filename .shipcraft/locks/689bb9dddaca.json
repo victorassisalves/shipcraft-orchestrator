@@ -1,6 +1,6 @@
 {
   "format": 5,
-  "state": "open",
+  "state": "closed",
   "files": {
     ".shipcraft.toml": "sha256:39fae3b01fce9b718ae445b3449a63c9c03c76b559cba3158223c6e677285a22",
     "crates/orq-adapter-item-files/tests/fences.rs": "sha256:52925ca10f0d601e28158e9696258f81741c7563481db0897ddf33dc0b693e65",
@@ -131,5 +131,5 @@
   "kind": "feature",
   "reported_at": null,
   "fixes_release": null,
-  "seal": "b9a47890cf6b5c46aa6ec1e254bef3473b84fb6fafa6edda64b87d6556be1e4a"
+  "seal": "79c2fe98eabdfeb50d7bb6842b014dbd745db64c60204c46d286c5efd9c590f3"
 }

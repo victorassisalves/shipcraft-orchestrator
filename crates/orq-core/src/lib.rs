@@ -62,7 +62,21 @@ impl Item {
         self.state
     }
 
-    pub fn apply(&mut self, _fact: Fact) -> Outcome {
-        unimplemented!("item state transitions")
+    pub fn apply(&mut self, fact: Fact) -> Outcome {
+        let from = self.state;
+        let to = match (self.lane, from, fact) {
+            (Lane::Behavior, State::Queued, Fact::Started) => State::Spec,
+            (Lane::Mechanical, State::Queued, Fact::Started) => State::Green,
+            (Lane::Behavior, State::Spec, Fact::SpecReady) => State::Red,
+            (Lane::Behavior, State::Red, Fact::RedCommitted) => State::Green,
+            (_, State::Green, Fact::GreenCommitted) => State::Pr,
+            (_, State::Pr, Fact::PrOpened) => State::Ci,
+            (_, State::Ci, Fact::CiPassed) => State::Review,
+            (_, State::Review, Fact::ReviewApproved) => State::Merge,
+            (_, State::Merge, Fact::Merged) => State::Done,
+            _ => return Outcome::Ignored { state: from },
+        };
+        self.state = to;
+        Outcome::Moved { from, to }
     }
 }

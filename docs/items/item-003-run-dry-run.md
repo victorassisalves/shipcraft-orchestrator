@@ -263,4 +263,20 @@ The `orq` binary, with a fake `shipcraft` on the child's `PATH`:
 23. Exit 1, nothing on stdout: a project without `.shipcraft.toml` gives the not-a-Shipcraft refusal and the fake records no run; a fake that exits 1 with the live refusal gives exactly that refusal and a newline on stderr; a `PATH` of one empty folder gives `orq refused: shipcraft is not installed or not on PATH`.
 24. `orq`, `orq run`, `orq run <project>`, `orq frobnicate` and `orq run <project> 002 --bogus` exit 2 with stderr starting `orq: usage:` and nothing on stdout; `orq --version` exits 0 and prints `orq ` and the version.
 
+## Review round 1 (PR #8, three Blocking findings)
+
+The review found three ways the GREEN missed a rule of this item. Each is fixed by a new RED; no locked test changes.
+
+- Code fences follow CommonMark: a fence opens with a line of three or more backticks or three or more tildes (up to three spaces of indent) and closes only with a line of the same character, at least as long, with nothing after it but spaces. Inside an open fence nothing is a heading, so a `## Frozen interface` line inside a four-backtick example, around a three-backtick block, is not the section. The same rule applies to the `Lane:` line and the end of the interface section.
+- Every argument that starts with `-` and is not `--dry-run` (or `--version` as the only argument) is an unknown flag: `orq: usage:` on stderr and exit 2, before anything is read. `-h`, `-x` and a lone `-` included.
+- Every refusal orq builds is exactly three lines. `Refusal::new` turns each line break inside `what`, `why` or `next` into a single space, after trimming each line and dropping blank ones, so a multi-line detail (such as a TOML parse error) stays on its `Why:` line. `Refusal::verbatim` is unchanged: a tool's refusal is still kept as text.
+
+Criteria added:
+
+25. An item whose only `## Frozen interface` line sits inside a code block nested in a four-backtick fence, and one inside a tilde fence, are refused on the behavior lane with `orq refused: item <id> has no frozen interface`; a real section after a closed nested fence is still found.
+26. `orq run <project> -h --dry-run`, `orq run <project> 002 -x --dry-run` and `orq run <project> - --dry-run` exit 2 with stderr starting `orq: usage:`, nothing on stdout, and the fake `shipcraft` records no run.
+27. `Refusal::new` with a `why` of several lines, blank lines and indents gives exactly three lines whose `Why:` line holds the parts joined by single spaces; `orq run` on a project whose `.shipcraft.toml` is `[roles` (unclosed) exits 1 with exactly three lines on stderr, the first `orq refused: .shipcraft.toml failed`.
+
+These three criteria add 3 cases, one each, in new test files (`crates/orq-adapter-item-files/tests/fences.rs`, `crates/orq-cli/tests/short_flags.rs`, `crates/orq-core/tests/refusal_lines.rs`), for 37 in all.
+
 Expected size: 34 test cases, under the limit of 40, by this budget (cases per criterion). In `orq-core`: 1 for each of 1, 3, 4, 6, 7 and 8, and 2 for each of 2, 5 and 9, which makes 12. In `orq-adapter-shipcraft`: 1 for each of 10 to 13 and 15, and 2 for each of 14 and 16, which makes 9. In `orq-adapter-item-files`: 1 for each of 17 and 18, and 2 for each of 19 to 21, which makes 8. In the `orq` binary: 1 for 22 and 2 for each of 23 and 24, which makes 5. The sub-cases a criterion lists go inside its cases, and its boundary cases go inside its budget. The RED may move a case between criteria but may not pass 36 in all, and drops no criterion to fit. If it cannot cover a criterion within that, it stops before `shipcraft red` and reports; the split is then decided before a new RED: criteria 10 to 24 (the adapters and the binary) move to a follow-up item, and this item keeps 1 to 9.

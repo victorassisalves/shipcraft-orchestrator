@@ -1,0 +1,21 @@
+# Keeps a release PR open with the next version (version.txt) and CHANGELOG.md,
+# from the Conventional Commits on main. Merging that PR tags the release.
+# A person merges it (BDR-001 HR-1).
+name: release-please
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: googleapis/release-please-action@v4
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json

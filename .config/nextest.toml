@@ -1,0 +1,7 @@
+# The `shipcraft` profile writes the JUnit report Shipcraft reads
+# (target/nextest/shipcraft/junit.xml); scripts/test-junit.sh copies it.
+[profile.shipcraft]
+fail-fast = false
+
+[profile.shipcraft.junit]
+path = "junit.xml"

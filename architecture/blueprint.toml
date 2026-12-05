@@ -1,0 +1,28 @@
+# The architecture blueprint (ADR-004). `crates/orq-arch` enforces it in CI.
+# Changing this file is an architecture decision: say which ADR covers it in the PR.
+version = 1
+
+# Every workspace crate belongs to exactly one layer.
+# `may_depend_on` lists the layers whose crates a crate of this layer may use.
+# `external` limits the crates.io dependencies of the layer; leave it out for no limit.
+
+[layers.core]
+# The item state machine, the scheduler and the ports. No git hosting, agents or interface.
+crates = ["orq-core"]
+may_depend_on = []
+external = []
+
+[layers.adapters]
+# One crate per port implementation, named `orq-adapter-<port>`.
+crates = []
+may_depend_on = ["core"]
+
+[layers.entry]
+# Command line, board and MCP server: thin translations to the core's commands.
+crates = ["orq-cli"]
+may_depend_on = ["core", "adapters"]
+
+[layers.tooling]
+# Build and test helpers. Product crates never depend on them.
+crates = ["orq-arch"]
+may_depend_on = []

@@ -1,6 +1,6 @@
 {
   "format": 5,
-  "state": "open",
+  "state": "closed",
   "files": {
     ".shipcraft.toml": "sha256:39fae3b01fce9b718ae445b3449a63c9c03c76b559cba3158223c6e677285a22",
     "crates/orq-arch/tests/blueprint.rs": "sha256:3eca324b0ea14f97a1a7cd66ea695140d098dc51cbf9b11404cde60b868f0e5d",
@@ -94,5 +94,5 @@
   "kind": "feature",
   "reported_at": null,
   "fixes_release": null,
-  "seal": "012f85845c08f2ba085d43c600859259d1a48568654b388b16ae090fee7ec20c"
+  "seal": "64af0bc4e5e723cbb9f7cc48542b32ab7de67922860e88044f382c58ed5ef32c"
 }

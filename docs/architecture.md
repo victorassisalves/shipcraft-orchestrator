@@ -27,4 +27,4 @@ The core reaches the outside world only through ports: version control and hosti
 
 ## Changing the blueprint
 
-A change to `architecture/blueprint.toml` is an architecture decision. The PR says which decision record covers it. Decision records are kept outside this repository, in the project's planning tool.
+A change to `architecture/blueprint.toml` is an architecture decision. The PR says which decision record covers it. Decision records are in `docs/adr/`; the planning tool is their source of truth (`docs/README.md`).

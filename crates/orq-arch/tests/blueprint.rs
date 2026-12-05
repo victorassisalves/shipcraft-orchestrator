@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use toml::Table;
 
@@ -64,33 +65,43 @@ fn layers(root: &Path) -> BTreeMap<String, Layer> {
         .collect()
 }
 
-/// Crate name to the names of its `[dependencies]` and `[build-dependencies]`.
-/// Dev-dependencies are left out: tests may use helpers the product may not.
+/// Crate name to the package names of its normal and build dependencies, from
+/// the JSON of `cargo metadata --no-deps`. Cargo has already resolved what a
+/// manifest only implies: target-specific tables, `workspace = true` and
+/// renamed dependencies. Dev-dependencies are left out: tests may use helpers
+/// the product may not.
+fn dependencies_from_metadata(json: &str) -> BTreeMap<String, BTreeSet<String>> {
+    let metadata: serde_json::Value = serde_json::from_str(json).expect("cargo metadata JSON");
+    let packages = metadata["packages"].as_array().expect("packages");
+    packages
+        .iter()
+        .map(|package| {
+            let name = package["name"].as_str().expect("package name").to_owned();
+            let dependencies = package["dependencies"]
+                .as_array()
+                .expect("dependencies")
+                .iter()
+                .filter(|dependency| dependency["kind"].as_str() != Some("dev"))
+                .map(|dependency| dependency["name"].as_str().expect("name").to_owned())
+                .collect();
+            (name, dependencies)
+        })
+        .collect()
+}
+
 fn workspace_crates(root: &Path) -> BTreeMap<String, BTreeSet<String>> {
-    let mut crates = BTreeMap::new();
-    for entry in fs::read_dir(root.join("crates")).expect("crates/") {
-        let manifest = entry.expect("crates/ entry").path().join("Cargo.toml");
-        if !manifest.is_file() {
-            continue;
-        }
-        let table = read_table(&manifest);
-        let name = table["package"]["name"]
-            .as_str()
-            .expect("package.name")
-            .to_owned();
-        let mut dependencies = BTreeSet::new();
-        for section in ["dependencies", "build-dependencies"] {
-            if let Some(deps) = table.get(section).and_then(|value| value.as_table()) {
-                for (key, spec) in deps {
-                    // `alias = { package = "real-name" }` depends on `real-name`.
-                    let real = spec.get("package").and_then(|value| value.as_str());
-                    dependencies.insert(real.unwrap_or(key).to_owned());
-                }
-            }
-        }
-        crates.insert(name, dependencies);
-    }
-    crates
+    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
+    let output = Command::new(cargo)
+        .args(["metadata", "--no-deps", "--format-version", "1"])
+        .current_dir(root)
+        .output()
+        .expect("run cargo metadata");
+    assert!(
+        output.status.success(),
+        "cargo metadata failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    dependencies_from_metadata(&String::from_utf8(output.stdout).expect("UTF-8"))
 }
 
 fn violations(
@@ -232,4 +243,68 @@ fn a_crate_in_no_layer_is_refused() {
     let found = violations(&fixture(), &crates);
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(found[0].contains("crate `stray` is in 0 layers"));
+}
+
+/// A dependency as `cargo metadata` reports it: name, kind, target, rename.
+type Dep<'a> = (&'a str, Option<&'a str>, Option<&'a str>, Option<&'a str>);
+
+/// One package of `cargo metadata --no-deps`, with only the fields the reader uses.
+fn package(name: &str, dependencies: &[Dep]) -> String {
+    let quoted = |value: Option<&str>| value.map_or("null".to_owned(), |v| format!("\"{v}\""));
+    let list = dependencies
+        .iter()
+        .map(|(dep, kind, target, rename)| {
+            format!(
+                r#"{{"name":"{dep}","kind":{},"target":{},"rename":{}}}"#,
+                quoted(*kind),
+                quoted(*target),
+                quoted(*rename)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    format!(r#"{{"name":"{name}","dependencies":[{list}]}}"#)
+}
+
+fn metadata(packages: &[String]) -> String {
+    format!(r#"{{"packages":[{}]}}"#, packages.join(","))
+}
+
+#[test]
+fn a_target_specific_dependency_is_refused_like_a_plain_one() {
+    let json = metadata(&[
+        package("core-a", &[("toml", None, Some("cfg(unix)"), None)]),
+        package("cli", &[]),
+    ]);
+    let found = violations(&fixture(), &dependencies_from_metadata(&json));
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].contains("`core-a` (layer `core`) depends on the external crate `toml`"));
+}
+
+#[test]
+fn a_renamed_dependency_is_judged_by_its_package_name() {
+    let json = metadata(&[
+        package("core-a", &[("cli", None, None, Some("helper"))]),
+        package("cli", &[]),
+    ]);
+    let found = violations(&fixture(), &dependencies_from_metadata(&json));
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].contains("`core-a` (layer `core`) depends on `cli`"));
+}
+
+#[test]
+fn a_build_dependency_counts_and_a_dev_dependency_does_not() {
+    let json = metadata(&[
+        package(
+            "core-a",
+            &[
+                ("cc", Some("build"), None, None),
+                ("tempfile", Some("dev"), None, None),
+            ],
+        ),
+        package("cli", &[]),
+    ]);
+    let found = violations(&fixture(), &dependencies_from_metadata(&json));
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].contains("external crate `cc`"));
 }

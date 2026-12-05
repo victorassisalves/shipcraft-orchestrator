@@ -3,7 +3,7 @@ use serde_json::Value;
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{ErrorKind, Read};
-use std::os::unix::process::CommandExt;
+use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -256,13 +256,15 @@ fn arguments(
 }
 
 /// A new directory under the system temporary directory for codex's `-o` file, removed on drop.
+/// Its path is absolute: a relative TMPDIR is read against orq's current directory at session
+/// start, since codex runs in the request's directory and would read a relative path there.
 struct OutputDir {
     path: PathBuf,
 }
 impl OutputDir {
     fn create() -> std::io::Result<OutputDir> {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let base = std::env::temp_dir();
+        let base = std::path::absolute(std::env::temp_dir())?;
         loop {
             let stamp = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
@@ -273,7 +275,11 @@ impl OutputDir {
                 NEXT.fetch_add(1, Ordering::Relaxed)
             ));
             match fs::create_dir(&path) {
-                Ok(()) => return Ok(OutputDir { path }),
+                Ok(()) => {
+                    // Resolve symlinks and `..` in the base so the path codex gets is canonical.
+                    let path = fs::canonicalize(&path).unwrap_or(path);
+                    return Ok(OutputDir { path });
+                }
                 Err(error) if error.kind() == ErrorKind::AlreadyExists => continue,
                 Err(error) => return Err(error),
             }
@@ -341,6 +347,9 @@ fn drain(pipe: Option<impl Read + Send + 'static>) -> Option<Drain> {
     pipe.map(Drain::start)
 }
 
+/// The signal number of SIGKILL, the same on every POSIX system.
+const SIGKILL: i32 = 9;
+
 /// Kills the whole process group with SIGKILL, once, ignoring any failure.
 fn kill_group(pgid: u32) {
     let _ = Command::new("/bin/kill")
@@ -352,7 +361,9 @@ fn kill_group(pgid: u32) {
 }
 
 /// Waits for the session's end or its deadline, reading both pipes meanwhile, then kills
-/// what remains of its process group.
+/// what remains of its process group. The session timed out only when the deadline passed,
+/// orq sent the kill, and the process ended by SIGKILL; an end with an exit code, or by
+/// another signal, is never a timeout.
 fn supervise(mut child: Child, deadline: Option<Instant>) -> Session {
     let pgid = child.id();
     let stdout: Option<Drain> = drain(child.stdout.take());
@@ -372,8 +383,11 @@ fn supervise(mut child: Child, deadline: Option<Instant>) -> Session {
         }
         if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
             kill_group(pgid);
-            timed_out = true;
-            break child.wait().ok();
+            let status = child.wait().ok();
+            // The session may have exited by itself between `try_wait` and the kill's
+            // delivery: only an end by SIGKILL is the timeout's doing.
+            timed_out = status.is_some_and(|status| status.signal() == Some(SIGKILL));
+            break status;
         }
         std::thread::sleep(POLL);
     };

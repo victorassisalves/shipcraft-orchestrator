@@ -1,0 +1,48 @@
+{
+  "format": 5,
+  "state": "open",
+  "files": {
+    ".shipcraft.toml": "sha256:50179bbed585b0565243028c29d9d0d986b320d1a56490394dd66d4dc405a797",
+    "crates/orq-arch/tests/blueprint.rs": "sha256:3eca324b0ea14f97a1a7cd66ea695140d098dc51cbf9b11404cde60b868f0e5d",
+    "crates/orq-core/tests/item_state_machine.rs": "sha256:a7a7222c282d3052abd02cefff1ea7d11213fc9a516b5576fefce95c6d2ce609"
+  },
+  "cases": [
+    "orq-arch::blueprint::a_build_dependency_counts_and_a_dev_dependency_does_not",
+    "orq-arch::blueprint::a_crate_in_no_layer_is_refused",
+    "orq-arch::blueprint::a_renamed_dependency_is_judged_by_its_package_name",
+    "orq-arch::blueprint::a_target_specific_dependency_is_refused_like_a_plain_one",
+    "orq-arch::blueprint::an_allowed_dependency_passes",
+    "orq-arch::blueprint::an_external_dependency_outside_the_core_list_is_refused",
+    "orq-arch::blueprint::every_crate_follows_the_blueprint",
+    "orq-arch::blueprint::the_core_depending_on_an_entry_point_is_refused",
+    "orq-core::item_state_machine::behavior_item_ignores_every_unexpected_state_fact_pair",
+    "orq-core::item_state_machine::behavior_item_moves_once_when_each_fact_is_applied_twice",
+    "orq-core::item_state_machine::behavior_item_moves_through_all_eight_steps_to_done",
+    "orq-core::item_state_machine::behavior_item_starts_queued_in_its_lane",
+    "orq-core::item_state_machine::done_behavior_item_ignores_every_fact_repeatedly",
+    "orq-core::item_state_machine::done_mechanical_item_ignores_every_fact_repeatedly",
+    "orq-core::item_state_machine::identical_lane_and_fact_stream_produce_identical_results",
+    "orq-core::item_state_machine::mechanical_item_ignores_every_unexpected_state_fact_pair",
+    "orq-core::item_state_machine::mechanical_item_ignores_spec_and_red_facts_at_every_reachable_state",
+    "orq-core::item_state_machine::mechanical_item_moves_once_when_each_fact_is_applied_twice",
+    "orq-core::item_state_machine::mechanical_item_moves_through_six_steps_to_done",
+    "orq-core::item_state_machine::mechanical_item_starts_queued_in_its_lane"
+  ],
+  "failing_at_red": [
+    "orq-core::item_state_machine::behavior_item_ignores_every_unexpected_state_fact_pair",
+    "orq-core::item_state_machine::behavior_item_moves_once_when_each_fact_is_applied_twice",
+    "orq-core::item_state_machine::behavior_item_moves_through_all_eight_steps_to_done",
+    "orq-core::item_state_machine::done_behavior_item_ignores_every_fact_repeatedly",
+    "orq-core::item_state_machine::done_mechanical_item_ignores_every_fact_repeatedly",
+    "orq-core::item_state_machine::identical_lane_and_fact_stream_produce_identical_results",
+    "orq-core::item_state_machine::mechanical_item_ignores_every_unexpected_state_fact_pair",
+    "orq-core::item_state_machine::mechanical_item_ignores_spec_and_red_facts_at_every_reachable_state",
+    "orq-core::item_state_machine::mechanical_item_moves_once_when_each_fact_is_applied_twice",
+    "orq-core::item_state_machine::mechanical_item_moves_through_six_steps_to_done"
+  ],
+  "controls": [],
+  "kind": "feature",
+  "reported_at": null,
+  "fixes_release": null,
+  "seal": "0007ee0c1debe799427eb2ad60cacef0e32aa6d24159324daa113f68c31a824f"
+}

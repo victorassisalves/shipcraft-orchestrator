@@ -564,30 +564,90 @@ pub enum Phase {
 impl Phase {
     /// "red" or "green": the brief is `.shipcraft/briefs/<name>.md`.
     pub fn name(self) -> &'static str {
-        ""
+        match self {
+            Phase::Red => "red",
+            Phase::Green => "green",
+        }
     }
 }
 
 /// The prompt of a phase session, in the order under Behavior.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PhasePrompt {
-    _stub: (),
+    phase: Phase,
+    brief: String,
+    id: String,
+    title: String,
+    item_path: String,
+    interface: Option<String>,
+    env_names: Vec<String>,
 }
 impl PhasePrompt {
     /// `brief`: the text of `.shipcraft/briefs/<phase>.md`; `item_path`: the item file, as the caller shows it.
     pub fn new(phase: Phase, brief: &str, item: &ItemSpec, item_path: &str) -> PhasePrompt {
-        let _ = (phase, brief, item, item_path);
-        Self { _stub: () }
+        Self {
+            phase,
+            brief: brief.trim_end_matches(['\n', '\r']).to_owned(),
+            id: item.id().to_owned(),
+            title: item.title().to_owned(),
+            item_path: item_path.to_owned(),
+            interface: item
+                .interface()
+                .filter(|text| !text.is_empty())
+                .map(str::to_owned),
+            env_names: Vec::new(),
+        }
     }
     /// Names only: each entry is cut at its first `=`; empty ones are dropped; sorted, each once.
-    pub fn with_env_names(self, names: &[&str]) -> PhasePrompt {
-        let _ = names;
+    pub fn with_env_names(mut self, names: &[&str]) -> PhasePrompt {
+        let mut names: Vec<String> = names
+            .iter()
+            .map(|entry| entry.split_once('=').map_or(*entry, |(name, _)| name))
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned)
+            .collect();
+        names.sort();
+        names.dedup();
+        self.env_names = names;
         self
     }
 }
 impl fmt::Display for PhasePrompt {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("")
+        let name = self.phase.name();
+        let brief_file = format!(".shipcraft/briefs/{name}.md");
+        writeln!(
+            f,
+            "You are the {} session. Follow the phase brief below, for the item after it.",
+            name.to_ascii_uppercase()
+        )?;
+        writeln!(f)?;
+        writeln!(f, "----- {brief_file} -----")?;
+        writeln!(f, "{}", self.brief)?;
+        writeln!(f, "----- end of {brief_file} -----")?;
+        writeln!(f)?;
+        writeln!(f, "Item {}: {}", self.id, self.title)?;
+        writeln!(f, "Item file: {}", self.item_path)?;
+        writeln!(f)?;
+        match &self.interface {
+            Some(interface) => {
+                writeln!(
+                    f,
+                    "----- frozen interface (from the item file: the tests call it, and no phase changes it) -----"
+                )?;
+                writeln!(f, "{interface}")?;
+                writeln!(f, "----- end of frozen interface -----")?;
+            }
+            None => writeln!(f, "No frozen interface in the item file.")?,
+        }
+        writeln!(f)?;
+        let names = if self.env_names.is_empty() {
+            "none".to_owned()
+        } else {
+            self.env_names.join(", ")
+        };
+        writeln!(f, "Environment variables (names only): {names}")?;
+        write!(f, "Do this phase only, and start no other session.")
     }
 }
 
@@ -664,8 +724,9 @@ impl Tokens {
         output: u64,
         reasoning: u64,
     ) -> Tokens {
-        let _ = (input, cache_read, cache_write, output, reasoning);
-        Self::default()
+        Self {
+            counts: [input, cache_read, cache_write, output, reasoning],
+        }
     }
     pub fn input(&self) -> u64 {
         self.counts[0]
@@ -689,6 +750,10 @@ impl Tokens {
 pub struct SessionEnd {
     exit_code: Option<i32>,
     timed_out: bool,
+    final_message: Option<String>,
+    error: Option<String>,
+    tokens: Tokens,
+    cost_usd: Option<f64>,
 }
 impl SessionEnd {
     /// No final message, no error, zero tokens, no cost.
@@ -696,25 +761,31 @@ impl SessionEnd {
         Self {
             exit_code,
             timed_out,
+            final_message: None,
+            error: None,
+            tokens: Tokens::default(),
+            cost_usd: None,
         }
     }
     /// Trailing whitespace dropped; empty after that leaves `final_message()` `None`.
-    pub fn with_final_message(self, text: &str) -> SessionEnd {
-        let _ = text;
+    pub fn with_final_message(mut self, text: &str) -> SessionEnd {
+        let text = text.trim_end();
+        self.final_message = (!text.is_empty()).then(|| text.to_owned());
         self
     }
     /// Trimmed; empty after that leaves `error()` `None`.
-    pub fn with_error(self, text: &str) -> SessionEnd {
-        let _ = text;
+    pub fn with_error(mut self, text: &str) -> SessionEnd {
+        let text = text.trim();
+        self.error = (!text.is_empty()).then(|| text.to_owned());
         self
     }
-    pub fn with_tokens(self, tokens: Tokens) -> SessionEnd {
-        let _ = tokens;
+    pub fn with_tokens(mut self, tokens: Tokens) -> SessionEnd {
+        self.tokens = tokens;
         self
     }
     /// Kept only when finite and not negative; otherwise `cost_usd()` is `None`.
-    pub fn with_cost_usd(self, usd: f64) -> SessionEnd {
-        let _ = usd;
+    pub fn with_cost_usd(mut self, usd: f64) -> SessionEnd {
+        self.cost_usd = (usd.is_finite() && usd >= 0.0).then_some(usd);
         self
     }
     /// As given to `new`.
@@ -726,16 +797,16 @@ impl SessionEnd {
         self.timed_out
     }
     pub fn final_message(&self) -> Option<&str> {
-        None
+        self.final_message.as_deref()
     }
     pub fn error(&self) -> Option<&str> {
-        None
+        self.error.as_deref()
     }
     pub fn tokens(&self) -> Tokens {
-        Tokens::default()
+        self.tokens
     }
     pub fn cost_usd(&self) -> Option<f64> {
-        None
+        self.cost_usd
     }
 }
 

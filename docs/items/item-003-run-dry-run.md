@@ -279,4 +279,12 @@ Criteria added:
 
 These three criteria add 3 cases, one each, for 37 in all: criterion 25 in `crates/orq-adapter-item-files/tests/fences.rs`, criteria 26 and 27 in `crates/orq-cli/tests/short_flags.rs` (the case for 27 checks both `Refusal::new` and the binary).
 
+## Review round 2 (PR #8, one Blocking finding)
+
+- `ItemSpec::new` trims the interface it is given, as the frozen accessor promises ("the section's text, heading excluded, trimmed"): `interface()` returns the text without leading and trailing whitespace, whoever built the item. A blank interface stays `Some("")` and is refused on the behavior lane as before; `None` stays `None`.
+
+Criterion added:
+
+28. `ItemSpec::new("900", "t", Lane::Behavior, Some("\n  fn run();\n\n"))` gives `interface()` equal to `Some("fn run();")`; `Some("  \n ")` gives `Some("")`; `None` gives `None`. One case, in `crates/orq-core/tests/item_spec.rs`, for 38 in all.
+
 Expected size: 34 test cases, under the limit of 40, by this budget (cases per criterion). In `orq-core`: 1 for each of 1, 3, 4, 6, 7 and 8, and 2 for each of 2, 5 and 9, which makes 12. In `orq-adapter-shipcraft`: 1 for each of 10 to 13 and 15, and 2 for each of 14 and 16, which makes 9. In `orq-adapter-item-files`: 1 for each of 17 and 18, and 2 for each of 19 to 21, which makes 8. In the `orq` binary: 1 for 22 and 2 for each of 23 and 24, which makes 5. The sub-cases a criterion lists go inside its cases, and its boundary cases go inside its budget. The RED may move a case between criteria but may not pass 36 in all, and drops no criterion to fit. If it cannot cover a criterion within that, it stops before `shipcraft red` and reports; the split is then decided before a new RED: criteria 10 to 24 (the adapters and the binary) move to a follow-up item, and this item keeps 1 to 9.

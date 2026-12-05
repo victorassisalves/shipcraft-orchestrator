@@ -15,6 +15,10 @@ filter = "command"
 ci = "local"
 review = "local"
 ci_timeout = 1800
+# shipcraft merge squashes the PR: one commit per item on main, so one revert undoes
+# the whole item (ADR-009), and the repository allows only squash merges.
+# Revert: drop this line and allow merge commits in the repository settings.
+merge = "squash"
 
 [roles]
 # Who does each phase. The same roles as the Shipcraft repository on 2026-12-05:

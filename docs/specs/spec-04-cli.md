@@ -1,0 +1,28 @@
+# Spec: command line (0.1)
+
+Tags: spec, v0.1
+
+Working name of the command: `orq`. The name is an open question.
+
+## Behavior
+
+- `orq run <project> <item>`: takes one item through the pipeline.
+- `orq status [--json]`: items, state, phase attempt, what each is waiting for.
+- `orq pending [--json]`: what needs a person, with the evidence.
+- `orq answer <pending> <choice>`: resolves a pending decision.
+- `orq report [--json]`: human minutes, rounds per phase, tokens and estimated cost per item, beside Shipcraft's delivery numbers.
+- `orq doctor`: checks agents, accounts, Shipcraft version, git and runner.
+- Every JSON output has a schema version.
+- Exit codes: 0 ok, 1 refused with a reason and a next step, 2 usage.
+- Refusals are three lines, as in Shipcraft: what was refused, why, what to do next.
+
+## Acceptance criteria
+
+- `orq status --json` validates against its schema.
+- `orq run` on a project without Shipcraft is refused with the reason.
+- `orq doctor` names a missing agent and how to install it.
+- `orq report --json` gives human minutes and rounds for a finished item.
+
+## Open questions
+
+- Command name.

@@ -18,7 +18,7 @@ Each is the plainest reading; change the item before the RED if one is wrong.
 4. A new PR head sends the item back to `Ci` from `Review` and from `Merge`: an approval does not survive a new commit.
 5. The spec says CI and review start together. The machine still asks for CI first: a review verdict that arrives while the item is in `Ci` is ignored and not kept. Results are durable facts, so the caller reports the verdict again once the item is in `Review`.
 6. `Waiting` (waiting for a person) is final in this item: it ignores everything.
-7. Item 001's interface stays as it is, and its 20 tests stay as controls. The new rules apply to items built with `Item::tracked`. An item built with `Item::new` keeps 001's behavior and has no SHA checks: it is the contract of 001, not what the pipeline uses. Folding the two into one constructor changes 001's locked tests and is left for a later item.
+7. Item 001's interface stays as it is, and its 12 tests stay as controls. The new rules apply to items built with `Item::tracked`. An item built with `Item::new` keeps 001's behavior and has no SHA checks: it is the contract of 001, not what the pipeline uses. Folding the two into one constructor changes 001's locked tests and is left for a later item.
 
 ## Behavior
 

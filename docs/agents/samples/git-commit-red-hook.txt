@@ -1,0 +1,109 @@
+shipcraft: running the suite ()
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.01s
+────────────
+ Nextest run ID 5df1f18c-5011-4ef9-934a-e73b70713367 with nextest profile: shipcraft
+    Starting 52 tests across 7 binaries
+        PASS [   0.007s] ( 1/52) orq-core::item_rounds ci_results_in_review_are_ignored
+        PASS [   0.007s] ( 2/52) orq-arch::blueprint a_build_dependency_counts_and_a_dev_dependency_does_not
+        PASS [   0.007s] ( 3/52) orq-arch::blueprint a_target_specific_dependency_is_refused_like_a_plain_one
+        PASS [   0.007s] ( 4/52) orq-core::item_rounds ci_pass_resets_consecutive_failures_only
+        PASS [   0.008s] ( 5/52) orq-core::item_rounds ci_cap_is_independent_of_review_cap
+        PASS [   0.008s] ( 6/52) orq-core::item_rounds approval_and_head_changes_preserve_review_rounds
+        PASS [   0.008s] ( 7/52) orq-core::item_rounds done_ignores_every_fact_and_report
+        PASS [   0.009s] ( 8/52) orq-arch::blueprint an_external_dependency_outside_the_core_list_is_refused
+        FAIL [   0.008s] ( 9/52) orq-core::gate_echo gate_echo_increments_zero_and_an_ordinary_value
+  stdout ───
+
+    running 1 test
+    test gate_echo_increments_zero_and_an_ordinary_value ... FAILED
+
+    failures:
+
+    failures:
+        gate_echo_increments_zero_and_an_ordinary_value
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+
+  stderr ───
+
+    thread 'gate_echo_increments_zero_and_an_ordinary_value' (37302622) panicked at crates/orq-core/tests/gate_echo.rs:5:5:
+    assertion `left == right` failed
+      left: 0
+     right: 1
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+        PASS [   0.009s] (10/52) orq-arch::blueprint a_crate_in_no_layer_is_refused
+        PASS [   0.009s] (11/52) orq-arch::blueprint a_renamed_dependency_is_judged_by_its_package_name
+        PASS [   0.009s] (12/52) orq-core::item_rounds ci_and_review_reports_outside_their_states_change_nothing
+        FAIL [   0.010s] (13/52) orq-core::gate_echo gate_echo_saturates_at_u8_max
+  stdout ───
+
+    running 1 test
+    test gate_echo_saturates_at_u8_max ... FAILED
+
+    failures:
+
+    failures:
+        gate_echo_saturates_at_u8_max
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+
+  stderr ───
+
+    thread 'gate_echo_saturates_at_u8_max' (37302628) panicked at crates/orq-core/tests/gate_echo.rs:11:5:
+    assertion `left == right` failed
+      left: 0
+     right: 255
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+        PASS [   0.011s] (14/52) orq-arch::blueprint the_core_depending_on_an_entry_point_is_refused
+        PASS [   0.013s] (15/52) orq-arch::blueprint an_allowed_dependency_passes
+        PASS [   0.008s] (16/52) orq-core::item_rounds first_ci_failure_recovers_on_new_head_with_count_preserved
+        PASS [   0.007s] (17/52) orq-core::item_rounds identical_tracked_inputs_have_identical_outcomes_and_snapshots
+        PASS [   0.008s] (18/52) orq-core::item_rounds new_head_in_ci_moves_to_ci_and_rejects_old_results
+        PASS [   0.008s] (19/52) orq-core::item_rounds legacy_items_ignore_all_reports_through_both_paths
+        PASS [   0.009s] (20/52) orq-core::item_rounds heads_outside_allowed_states_are_ignored
+        PASS [   0.008s] (21/52) orq-core::item_rounds repeated_success_reports_move_once
+        PASS [   0.008s] (22/52) orq-core::item_rounds review_in_ci_is_ignored_and_must_be_reported_again
+        PASS [   0.009s] (23/52) orq-core::item_rounds repeated_failures_count_once
+        PASS [   0.010s] (24/52) orq-core::item_rounds new_head_in_review_or_merge_requires_ci_and_fresh_approval
+        PASS [   0.010s] (25/52) orq-core::item_rounds previous_head_review_is_ignored_for_both_verdicts
+        PASS [   0.009s] (26/52) orq-core::item_rounds same_head_is_ignored_in_ci_review_merge_and_fix
+        PASS [   0.009s] (27/52) orq-core::item_rounds second_blocking_review_reaches_waiting
+        PASS [   0.010s] (28/52) 
+orq-core::item_rounds review_cap_is_independent_of_ci_cap
+        PASS [   0.010s] (29/52) orq-core::item_rounds second_consecutive_ci_failure_reaches_waiting
+        PASS [   0.009s] (30/52) orq-core::item_rounds sha_accepts_both_widths_and_compares_without_case
+        PASS [   0.007s] (31/52) orq-core::item_rounds sha_rejects_invalid_lengths_and_non_ascii_hex
+        PASS [   0.008s] (32/52) orq-core::item_rounds stale_ci_failure_does_not_consume_cap
+        PASS [   0.008s] (33/52) orq-core::item_rounds stale_ci_pass_is_ignored_then_current_pass_moves
+        PASS [   0.008s] (34/52) orq-core::item_rounds tracked_behavior_path_reaches_done
+        PASS [   0.024s] (35/52) orq-arch::blueprint every_crate_follows_the_blueprint
+        PASS [   0.007s] (36/52) orq-core::item_rounds zero_ci_cap_waits_on_first_failure
+        PASS [   0.009s] (37/52) orq-core::item_rounds waiting_after_either_cap_ignores_every_fact_and_report
+        PASS [   0.007s] (38/52) orq-core::item_state_machine behavior_item_moves_through_all_eight_steps_to_done
+        PASS [   0.010s] (39/52) orq-core::item_rounds unsigned_results_are_ignored_in_every_tracked_state
+        PASS [   0.007s] (40/52) orq-core::item_state_machine behavior_item_starts_queued_in_its_lane
+        PASS [   0.010s] (41/52) orq-core::item_rounds tracked_mechanical_path_reaches_done
+        PASS [   0.008s] (42/52) orq-core::item_state_machine behavior_item_moves_once_when_each_fact_is_applied_twice
+        PASS [   0.011s] (43/52) orq-core::item_state_machine behavior_item_ignores_every_unexpected_state_fact_pair
+        PASS [   0.011s] (44/52) orq-core::item_rounds zero_review_cap_waits_on_first_blocking_verdict
+        PASS [   0.008s] (45/52) orq-core::item_state_machine done_behavior_item_ignores_every_fact_repeatedly
+        PASS [   0.006s] (46/52) orq-core::item_state_machine mechanical_item_ignores_spec_and_red_facts_at_every_reachable_state
+        PASS [   0.009s] (47/52) orq-core::item_state_machine identical_lane_and_fact_stream_produce_identical_results
+        PASS [   0.007s] (48/52) orq-core::item_state_machine mechanical_item_moves_once_when_each_fact_is_applied_twice
+        PASS [   0.007s] (49/52) orq-core::item_state_machine mechanical_item_moves_through_six_steps_to_done
+        PASS [   0.009s] (50/52) orq-core::item_state_machine mechanical_item_ignores_every_unexpected_state_fact_pair
+        PASS [   0.008s] (51/52) orq-core::item_state_machine mechanical_item_starts_queued_in_its_lane
+        PASS [   0.011s] (52/52) orq-core::item_state_machine done_mechanical_item_ignores_every_fact_repeatedly
+────────────
+     Summary [   0.033s] 52 tests run: 50 passed, 2 failed, 0 skipped
+        FAIL [   0.008s] ( 9/52) orq-core::gate_echo gate_echo_increments_zero_and_an_ordinary_value
+        FAIL [   0.010s] (13/52) orq-core::gate_echo gate_echo_saturates_at_u8_max
+error: test run failed
+shipcraft: output cut: the command wrote 7030 bytes; shown: the first 4096 and the last 30 line(s); all of it: /work/project/.git/worktrees/shipcraft-orchestrator-gate004/shipcraft/output/hook.log (SHIPCRAFT_OUTPUT=full prints everything)
+shipcraft: RED commit checked: lock .shipcraft/locks/66a3beb6a1da.json is committed open.
+[gate/004-agents 8e977ef] test: RED for item 900
+ 3 files changed, 90 insertions(+)
+ create mode 100644 .shipcraft/locks/66a3beb6a1da.json
+ create mode 100644 crates/orq-core/tests/gate_echo.rs

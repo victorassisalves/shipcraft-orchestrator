@@ -223,3 +223,171 @@ fn after_failure(count: u8, cap: u8) -> State {
         State::Fix
     }
 }
+
+// Item 003 RED: compiling port and value stubs; behavior is intentionally absent.
+use std::fmt;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Role {
+    pub agent: String,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+}
+impl fmt::Display for Role {
+    fn fmt(&self, _f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        Ok(())
+    }
+}
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Roles {
+    pub red: Option<Role>,
+    pub green: Option<Role>,
+    pub review: Option<Role>,
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectStatus {
+    branch: String,
+    open_locks: Vec<String>,
+}
+impl ProjectStatus {
+    pub fn new(branch: &str, open_locks: &[&str]) -> ProjectStatus {
+        Self {
+            branch: branch.into(),
+            open_locks: open_locks.iter().map(|s| (*s).into()).collect(),
+        }
+    }
+    pub fn branch(&self) -> &str {
+        &self.branch
+    }
+    pub fn open_locks(&self) -> &[String] {
+        &self.open_locks
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refusal {
+    by: String,
+    what: String,
+    text: String,
+}
+impl Refusal {
+    pub fn new(by: &str, what: &str, why: &str, next: &str) -> Refusal {
+        let _ = (why, next);
+        Self {
+            by: by.into(),
+            what: what.into(),
+            text: String::new(),
+        }
+    }
+    pub fn verbatim(text: &str) -> Option<Refusal> {
+        let _ = text;
+        None
+    }
+    pub fn by(&self) -> &str {
+        &self.by
+    }
+    pub fn what(&self) -> &str {
+        &self.what
+    }
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+}
+impl fmt::Display for Refusal {
+    fn fmt(&self, _f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        Ok(())
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ToolError {
+    Missing { program: String },
+    Refused(Refusal),
+    Failed { what: String, detail: String },
+}
+pub trait ShipcraftRead {
+    fn roles(&self) -> Result<Option<Roles>, ToolError>;
+    fn status(&self) -> Result<ProjectStatus, ToolError>;
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ItemSpec {
+    id: String,
+    title: String,
+    lane: Lane,
+    interface: Option<String>,
+}
+impl ItemSpec {
+    pub fn new(id: &str, title: &str, lane: Lane, interface: Option<&str>) -> ItemSpec {
+        Self {
+            id: id.into(),
+            title: title.into(),
+            lane,
+            interface: interface.map(str::to_owned),
+        }
+    }
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+    pub fn title(&self) -> &str {
+        &self.title
+    }
+    pub fn lane(&self) -> Lane {
+        self.lane
+    }
+    pub fn interface(&self) -> Option<&str> {
+        self.interface.as_deref()
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ItemError {
+    NotFound { item: String },
+    Ambiguous { item: String, paths: Vec<String> },
+    Unreadable { path: String, detail: String },
+}
+pub trait ItemSource {
+    fn load(&self, item: &str) -> Result<ItemSpec, ItemError>;
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Plan {
+    item: ItemSpec,
+    status: ProjectStatus,
+    red: Option<Role>,
+    green: Role,
+    review: Option<Role>,
+}
+impl Plan {
+    pub fn item(&self) -> &ItemSpec {
+        &self.item
+    }
+    pub fn status(&self) -> &ProjectStatus {
+        &self.status
+    }
+    pub fn red(&self) -> Option<&Role> {
+        self.red.as_ref()
+    }
+    pub fn green(&self) -> &Role {
+        &self.green
+    }
+    pub fn review(&self) -> Option<&Role> {
+        self.review.as_ref()
+    }
+}
+impl fmt::Display for Plan {
+    fn fmt(&self, _f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        Ok(())
+    }
+}
+pub fn dry_run(
+    project: &str,
+    item: &str,
+    shipcraft: &dyn ShipcraftRead,
+    items: &dyn ItemSource,
+) -> Result<Plan, Refusal> {
+    let _ = (project, item, shipcraft, items);
+    Err(Refusal::new(
+        "RED",
+        "stub",
+        "not implemented",
+        "implement in GREEN",
+    ))
+}

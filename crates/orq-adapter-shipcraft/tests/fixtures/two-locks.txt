@@ -1,0 +1,7 @@
+shipcraft: branch item/002-rounds-and-sha
+shipcraft: layers: ci local (on this machine); review local (on this machine) (agent codex)
+shipcraft: roles: red codex (gpt-6.1-sol, effort medium); green claude; review codex (gpt-6.1-sol, effort medium)
+shipcraft: shipcraft hooks installed (commit-msg and post-commit)
+shipcraft: AGENTS.md block: current
+shipcraft: open locks: .shipcraft/locks/b.json, .shipcraft/locks/a.json
+shipcraft: main has no branch protection: `shipcraft merge` is the gate

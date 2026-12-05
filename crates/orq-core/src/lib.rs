@@ -284,11 +284,14 @@ pub struct Refusal {
 }
 impl Refusal {
     /// orq's own: "<by> refused: <what>\nWhy: <why>\nNext: <next>".
+    /// Each line break inside `what`, `why` or `next` becomes a single space (each line
+    /// trimmed, blank lines dropped), so the text is always exactly three lines.
     pub fn new(by: &str, what: &str, why: &str, next: &str) -> Refusal {
+        let (what, why, next) = (one_line(what), one_line(why), one_line(next));
         Self {
             by: by.into(),
-            what: what.into(),
             text: format!("{by} refused: {what}\nWhy: {why}\nNext: {next}"),
+            what,
         }
     }
     /// A tool's refusal kept as text. `None` unless the first line is "<by> refused: <what>",
@@ -319,6 +322,15 @@ impl Refusal {
         &self.text
     }
 }
+/// The lines of `text`, each trimmed, blank ones dropped, joined by single spaces.
+fn one_line(text: &str) -> String {
+    text.split(['\n', '\r'])
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.text)

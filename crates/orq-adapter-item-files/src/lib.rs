@@ -69,9 +69,49 @@ fn id_of(path: &Path) -> String {
         .to_owned()
 }
 
-fn is_fence(line: &str) -> bool {
-    let line = line.trim_start();
-    line.starts_with("```") || line.starts_with("~~~")
+/// A fence's character and length: up to three spaces of indent, then a run of three or
+/// more backticks or tildes (CommonMark). Returns the run and what follows it.
+fn fence_run(line: &str) -> Option<(char, usize, &str)> {
+    let rest = line.trim_start_matches(' ');
+    if line.len() - rest.len() > 3 {
+        return None;
+    }
+    let ch = rest.chars().next().filter(|c| *c == '`' || *c == '~')?;
+    let len = rest.len() - rest.trim_start_matches(ch).len();
+    (len >= 3).then(|| (ch, len, &rest[len..]))
+}
+
+/// Tracks whether a line is inside a code fence. A fence closes only with a line of the
+/// same character, at least as long, with nothing after it but spaces.
+#[derive(Default)]
+struct Fences {
+    open: Option<(char, usize)>,
+}
+impl Fences {
+    /// Feeds one line; true when the line is part of a fence (an opener, its content or
+    /// its closer), so it is never a heading or a `Lane:` line.
+    fn fenced(&mut self, line: &str) -> bool {
+        match self.open {
+            Some((ch, len)) => {
+                if let Some((c, l, after)) = fence_run(line)
+                    && c == ch
+                    && l >= len
+                    && after.trim_matches(' ').is_empty()
+                {
+                    self.open = None;
+                }
+                true
+            }
+            None => match fence_run(line) {
+                Some(('`', _, info)) if info.contains('`') => false,
+                Some((ch, len, _)) => {
+                    self.open = Some((ch, len));
+                    true
+                }
+                None => false,
+            },
+        }
+    }
 }
 
 fn parse(id: &str, text: &str) -> Result<ItemSpec, String> {
@@ -83,7 +123,14 @@ fn parse(id: &str, text: &str) -> Result<ItemSpec, String> {
     let title = title.strip_prefix(&format!("Item {id}: ")).unwrap_or(title);
 
     let mut lane = Lane::Behavior;
-    for line in text.lines().take_while(|line| !line.starts_with("## ")) {
+    let mut fences = Fences::default();
+    for line in text.lines() {
+        if fences.fenced(line) {
+            continue;
+        }
+        if line.starts_with("## ") {
+            break;
+        }
         if let Some(value) = line.strip_prefix("Lane:") {
             lane = match value.trim().to_ascii_lowercase().as_str() {
                 "behavior" => Lane::Behavior,
@@ -97,9 +144,9 @@ fn parse(id: &str, text: &str) -> Result<ItemSpec, String> {
     }
 
     let mut interface: Option<Vec<&str>> = None;
-    let mut fenced = false;
+    let mut fences = Fences::default();
     for line in text.lines() {
-        if !fenced && line.starts_with("## ") {
+        if !fences.fenced(line) && line.starts_with("## ") {
             if interface.is_some() {
                 break;
             }
@@ -107,9 +154,6 @@ fn parse(id: &str, text: &str) -> Result<ItemSpec, String> {
                 interface = Some(Vec::new());
                 continue;
             }
-        }
-        if is_fence(line) {
-            fenced = !fenced;
         }
         if let Some(section) = interface.as_mut() {
             section.push(line);

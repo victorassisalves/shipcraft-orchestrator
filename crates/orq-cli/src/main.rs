@@ -19,7 +19,7 @@ fn run(args: &[String]) -> ExitCode {
     for arg in args {
         if arg == "--dry-run" {
             dry_run = true;
-        } else if arg.starts_with("--") {
+        } else if arg.starts_with('-') {
             return usage();
         } else {
             positional.push(arg.as_str());

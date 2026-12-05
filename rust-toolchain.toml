@@ -1,0 +1,4 @@
+# Same pinned toolchain as Shipcraft, so both projects share one set of practices (ADR-005).
+[toolchain]
+channel = "1.99.1"
+components = ["clippy", "rustfmt"]

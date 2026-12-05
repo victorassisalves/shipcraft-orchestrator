@@ -1,0 +1,19 @@
+# PRs merge by squash, so the PR title becomes the commit on main.
+# It must follow Conventional Commits: release-please reads it (BDR-001 ER-2).
+name: pr-title
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  pull-requests: read
+
+jobs:
+  conventional:
+    name: pr-title
+    runs-on: ubuntu-latest
+    steps:
+      - uses: amannn/action-semantic-pull-request@v5
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

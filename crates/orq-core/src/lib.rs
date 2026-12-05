@@ -224,9 +224,10 @@ fn after_failure(count: u8, cap: u8) -> State {
     }
 }
 
-// Item 003 RED: compiling port and value stubs; behavior is intentionally absent.
+// Item 003: `orq run --dry-run`, its types, its two ports and its checks.
 use std::fmt;
 
+/// Who does a phase, as `.shipcraft.toml` [roles] names it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Role {
     pub agent: String,
@@ -234,16 +235,25 @@ pub struct Role {
     pub effort: Option<String>,
 }
 impl fmt::Display for Role {
-    fn fmt(&self, _f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        Ok(())
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.agent)?;
+        match (&self.model, &self.effort) {
+            (Some(model), Some(effort)) => write!(f, " ({model}, effort {effort})"),
+            (Some(model), None) => write!(f, " ({model})"),
+            (None, Some(effort)) => write!(f, " (effort {effort})"),
+            (None, None) => Ok(()),
+        }
     }
 }
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Roles {
     pub red: Option<Role>,
     pub green: Option<Role>,
     pub review: Option<Role>,
 }
+
+/// What orq reads of `shipcraft status`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectStatus {
     branch: String,
@@ -259,10 +269,13 @@ impl ProjectStatus {
     pub fn branch(&self) -> &str {
         &self.branch
     }
+    /// As status prints them, in its order.
     pub fn open_locks(&self) -> &[String] {
         &self.open_locks
     }
 }
+
+/// A refusal: `<by> refused: <what>`, then `Why: …`, then `Next: …`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Refusal {
     by: String,
@@ -270,17 +283,31 @@ pub struct Refusal {
     text: String,
 }
 impl Refusal {
+    /// orq's own: "<by> refused: <what>\nWhy: <why>\nNext: <next>".
     pub fn new(by: &str, what: &str, why: &str, next: &str) -> Refusal {
-        let _ = (why, next);
         Self {
             by: by.into(),
             what: what.into(),
-            text: String::new(),
+            text: format!("{by} refused: {what}\nWhy: {why}\nNext: {next}"),
         }
     }
+    /// A tool's refusal kept as text. `None` unless the first line is "<by> refused: <what>",
+    /// a later line starts with "Why: " and a line after that starts with "Next: ".
+    /// Trailing newlines are dropped; nothing else changes.
     pub fn verbatim(text: &str) -> Option<Refusal> {
-        let _ = text;
-        None
+        let text = text.trim_end_matches(['\n', '\r']);
+        let mut lines = text.lines();
+        let (by, what) = lines.next()?.split_once(" refused: ")?;
+        if by.is_empty() || by.contains(char::is_whitespace) {
+            return None;
+        }
+        lines.by_ref().find(|line| line.starts_with("Why: "))?;
+        lines.find(|line| line.starts_with("Next: "))?;
+        Some(Self {
+            by: by.into(),
+            what: what.into(),
+            text: text.into(),
+        })
     }
     pub fn by(&self) -> &str {
         &self.by
@@ -293,10 +320,11 @@ impl Refusal {
     }
 }
 impl fmt::Display for Refusal {
-    fn fmt(&self, _f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        Ok(())
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.text)
     }
 }
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ToolError {
@@ -304,10 +332,15 @@ pub enum ToolError {
     Refused(Refusal),
     Failed { what: String, detail: String },
 }
+
+/// Port: what orq reads from Shipcraft. Never gains a required method.
 pub trait ShipcraftRead {
+    /// `Ok(None)` when the project has no `.shipcraft.toml`. Never runs the program.
     fn roles(&self) -> Result<Option<Roles>, ToolError>;
+    /// Runs `shipcraft status` in the project.
     fn status(&self) -> Result<ProjectStatus, ToolError>;
 }
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ItemSpec {
     id: String,
@@ -333,10 +366,12 @@ impl ItemSpec {
     pub fn lane(&self) -> Lane {
         self.lane
     }
+    /// The section's text, heading excluded, trimmed.
     pub fn interface(&self) -> Option<&str> {
         self.interface.as_deref()
     }
 }
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ItemError {
@@ -344,11 +379,15 @@ pub enum ItemError {
     Ambiguous { item: String, paths: Vec<String> },
     Unreadable { path: String, detail: String },
 }
+
+/// Port: where items come from (ADR-010). Never gains a required method.
 pub trait ItemSource {
     fn load(&self, item: &str) -> Result<ItemSpec, ItemError>;
 }
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Plan {
+    project: String,
     item: ItemSpec,
     status: ProjectStatus,
     red: Option<Role>,
@@ -362,6 +401,7 @@ impl Plan {
     pub fn status(&self) -> &ProjectStatus {
         &self.status
     }
+    /// `None` on the mechanical lane, even when set.
     pub fn red(&self) -> Option<&Role> {
         self.red.as_ref()
     }
@@ -373,21 +413,128 @@ impl Plan {
     }
 }
 impl fmt::Display for Plan {
-    fn fmt(&self, _f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        Ok(())
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let locks = if self.status.open_locks.is_empty() {
+            "none".to_owned()
+        } else {
+            self.status.open_locks.join(", ")
+        };
+        let lane = match self.item.lane {
+            Lane::Behavior => "behavior",
+            Lane::Mechanical => "mechanical",
+        };
+        writeln!(f, "orq: item {}: {}", self.item.id, self.item.title)?;
+        writeln!(
+            f,
+            "orq: project {}, branch {}, open locks: {locks}",
+            self.project, self.status.branch
+        )?;
+        writeln!(f, "orq: lane {lane}")?;
+        match &self.red {
+            Some(red) => writeln!(f, "orq: red: {red}")?,
+            None => writeln!(f, "orq: red: skipped (mechanical lane)")?,
+        }
+        writeln!(f, "orq: green: {}", self.green)?;
+        match &self.review {
+            Some(review) => writeln!(f, "orq: review: {review}")?,
+            None => writeln!(
+                f,
+                "orq: review: not set in .shipcraft.toml (Shipcraft's default applies)"
+            )?,
+        }
+        write!(f, "orq: dry run: no session started")
     }
 }
+
+fn tool_refusal(error: ToolError) -> Refusal {
+    match error {
+        ToolError::Refused(refusal) => refusal,
+        ToolError::Missing { program } => Refusal::new(
+            "orq",
+            &format!("{program} is not installed or not on PATH"),
+            "orq reads the project's state through Shipcraft and could not start it",
+            "install Shipcraft or put it on PATH, then run again",
+        ),
+        ToolError::Failed { what, detail } => Refusal::new(
+            "orq",
+            &format!("{what} failed"),
+            &detail,
+            &format!("fix {what} and run again"),
+        ),
+    }
+}
+
+fn item_refusal(error: ItemError) -> Refusal {
+    match error {
+        ItemError::NotFound { item } => Refusal::new(
+            "orq",
+            &format!("item {item} not found"),
+            "no file in docs/items matches it",
+            "give the item's id as in docs/items/item-<id>-*.md, or the path to its file",
+        ),
+        ItemError::Ambiguous { item, paths } => Refusal::new(
+            "orq",
+            &format!(
+                "item {item} matches more than one file: {}",
+                paths.join(", ")
+            ),
+            "an id must name one file",
+            "give the path to the item's file instead",
+        ),
+        ItemError::Unreadable { path, detail } => Refusal::new(
+            "orq",
+            &format!("item file {path} cannot be read"),
+            &detail,
+            "fix the item file and run again",
+        ),
+    }
+}
+
+fn missing_role(phase: &str) -> Refusal {
+    Refusal::new(
+        "orq",
+        &format!("no {phase} role in .shipcraft.toml [roles]"),
+        &format!("the item's lane needs a {phase} session, and nobody types a role"),
+        &format!("set {phase} in .shipcraft.toml [roles], then run again"),
+    )
+}
+
+/// The checks of `orq run --dry-run`, in the order under Behavior.
 pub fn dry_run(
     project: &str,
     item: &str,
     shipcraft: &dyn ShipcraftRead,
     items: &dyn ItemSource,
 ) -> Result<Plan, Refusal> {
-    let _ = (project, item, shipcraft, items);
-    Err(Refusal::new(
-        "RED",
-        "stub",
-        "not implemented",
-        "implement in GREEN",
-    ))
+    let roles = shipcraft.roles().map_err(tool_refusal)?.ok_or_else(|| {
+        Refusal::new(
+            "orq",
+            &format!("{project} does not use Shipcraft (no .shipcraft.toml)"),
+            "orq runs items only in projects that use Shipcraft",
+            "run `shipcraft init` in the project, or name a project that uses Shipcraft",
+        )
+    })?;
+    let status = shipcraft.status().map_err(tool_refusal)?;
+    let spec = items.load(item).map_err(item_refusal)?;
+    let red = match spec.lane {
+        Lane::Behavior => Some(roles.red.ok_or_else(|| missing_role("red"))?),
+        Lane::Mechanical => None,
+    };
+    let green = roles.green.ok_or_else(|| missing_role("green"))?;
+    if spec.lane == Lane::Behavior && spec.interface().is_none_or(|text| text.trim().is_empty()) {
+        return Err(Refusal::new(
+            "orq",
+            &format!("item {} has no frozen interface", spec.id),
+            "the behavior lane writes the frozen interface in every phase prompt",
+            "add a `## Frozen interface` section to the item file",
+        ));
+    }
+    Ok(Plan {
+        project: project.into(),
+        item: spec,
+        status,
+        red,
+        green,
+        review: roles.review,
+    })
 }

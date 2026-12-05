@@ -1,0 +1,14 @@
+Added the two tests and zero-returning stub. Both tests fail on assertions as required. No ambiguities.
+
+[AGENTS.md](AGENTS.md) requires sandbox handover: “If you cannot, finish your files and stop.” Outside-sandbox execution is unavailable, so locking and committing remain pending.
+
+Run these steps in a POSIX shell, starting with the first step. Replace the lock placeholder with the path printed by `shipcraft red`. Stop and tell me if any step fails.
+
+```sh
+cd '/work/project'
+shipcraft red
+git --literal-pathspecs add -f -- 'crates/orq-core/tests/gate_echo.rs' 'crates/orq-core/src/lib.rs' '<lock-path-printed-by-shipcraft-red>'
+git commit -m 'test: RED for item 900'
+```
+
+RED phase ends here; no GREEN work performed.

@@ -366,7 +366,7 @@ impl ItemSpec {
             id: id.into(),
             title: title.into(),
             lane,
-            interface: interface.map(str::to_owned),
+            interface: interface.map(|text| text.trim().to_owned()),
         }
     }
     pub fn id(&self) -> &str {

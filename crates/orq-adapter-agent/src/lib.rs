@@ -1,0 +1,532 @@
+use orq_core::{AgentRunner, Refusal, SessionEnd, SessionRequest, Tokens, ToolError};
+use serde_json::Value;
+use std::ffi::{OsStr, OsString};
+use std::fs;
+use std::io::{ErrorKind, Read};
+use std::os::unix::process::{CommandExt, ExitStatusExt};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{self, Receiver};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+/// How long `run` waits for the end of the output after the group's kill.
+const OUTPUT_GRACE: Duration = Duration::from_secs(2);
+/// How often `run` checks whether the session's process has ended.
+const POLL: Duration = Duration::from_millis(10);
+
+/// Starts codex and claude headless. `PermissionMode::Auto` is `-s workspace-write` for codex
+/// and `--permission-mode auto` for claude. Tokens as each agent reports them: codex's input
+/// includes its cached input; claude's input excludes cache reads and writes.
+pub struct AgentCli {
+    codex: PathBuf,
+    claude: PathBuf,
+    /// `None`: orq's own environment, read when a session starts.
+    environment: Option<Vec<(OsString, OsString)>>,
+}
+impl AgentCli {
+    /// `codex` and `claude` from the PATH of the child's environment (`Missing { program: "codex" }`
+    /// or `"claude"`); the child gets orq's environment minus every `SHIPCRAFT_*` variable.
+    pub fn new() -> AgentCli {
+        Self {
+            codex: PathBuf::from("codex"),
+            claude: PathBuf::from("claude"),
+            environment: None,
+        }
+    }
+    /// Runs these programs; a missing one is `Missing { program: <that path> }`.
+    pub fn with_programs(codex: &Path, claude: &Path) -> AgentCli {
+        Self {
+            codex: codex.to_owned(),
+            claude: claude.to_owned(),
+            environment: None,
+        }
+    }
+    /// The child's base environment is exactly these variables, minus every `SHIPCRAFT_*` one.
+    pub fn with_environment(mut self, vars: &[(&str, &str)]) -> AgentCli {
+        self.environment = Some(
+            vars.iter()
+                .map(|(name, value)| (OsString::from(name), OsString::from(value)))
+                .collect(),
+        );
+        self
+    }
+
+    fn child_environment(&self) -> Vec<(OsString, OsString)> {
+        let base = match &self.environment {
+            Some(vars) => vars.clone(),
+            None => std::env::vars_os().collect(),
+        };
+        base.into_iter()
+            .filter(|(name, _)| !name.as_encoded_bytes().starts_with(b"SHIPCRAFT_"))
+            .collect()
+    }
+}
+impl Default for AgentCli {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Agent {
+    Codex,
+    Claude,
+}
+impl Agent {
+    fn name(self) -> &'static str {
+        match self {
+            Agent::Codex => "codex",
+            Agent::Claude => "claude",
+        }
+    }
+}
+
+fn refused(what: &str, why: &str, next: &str) -> ToolError {
+    ToolError::Refused(Refusal::new("orq", what, why, next))
+}
+
+fn failed(agent: Agent, detail: String) -> ToolError {
+    ToolError::Failed {
+        what: format!("{} session", agent.name()),
+        detail,
+    }
+}
+
+/// A role's model or effort, unless it is absent or blank.
+fn option(value: &Option<String>) -> Option<&str> {
+    value.as_deref().filter(|text| !text.trim().is_empty())
+}
+
+impl AgentRunner for AgentCli {
+    fn run(&self, request: &SessionRequest) -> Result<SessionEnd, ToolError> {
+        let role = request.role();
+        let agent = match role.agent.as_str() {
+            "codex" => Agent::Codex,
+            "claude" => Agent::Claude,
+            other => {
+                return Err(refused(
+                    &format!("unknown agent {other}"),
+                    "orq starts only the agents codex and claude, matched exactly",
+                    "set the role's agent in .shipcraft.toml [roles] to codex or claude, then run again",
+                ));
+            }
+        };
+        if request.timeout().is_zero() {
+            return Err(refused(
+                "session timeout is zero",
+                "a session with no time to run would be killed as it starts",
+                "give the session a timeout longer than zero, then run again",
+            ));
+        }
+        let prompt = request.prompt();
+        if prompt.is_empty() || prompt.starts_with('-') || !prompt.contains(char::is_whitespace) {
+            return Err(refused(
+                &format!(
+                    "the prompt cannot be passed to {} as an argument",
+                    agent.name()
+                ),
+                "the prompt is the last argument, and an empty prompt, one that starts with `-` or one with no whitespace could be read as a flag or a subcommand",
+                "build the prompt with the phase prompt composer, then run again",
+            ));
+        }
+        let given = request.dir();
+        let dir = match fs::canonicalize(given) {
+            Ok(dir) if dir.is_dir() => dir,
+            Ok(_) => {
+                return Err(failed(
+                    agent,
+                    format!("{} is not a directory", given.display()),
+                ));
+            }
+            Err(error) => {
+                return Err(failed(
+                    agent,
+                    format!("cannot use the directory {}: {error}", given.display()),
+                ));
+            }
+        };
+
+        let output_dir = match agent {
+            Agent::Codex => Some(OutputDir::create().map_err(|error| {
+                failed(
+                    agent,
+                    format!("cannot create a temporary directory for codex's -o file: {error}"),
+                )
+            })?),
+            Agent::Claude => None,
+        };
+        let program = match agent {
+            Agent::Codex => &self.codex,
+            Agent::Claude => &self.claude,
+        };
+        let args = arguments(agent, request, &dir, output_dir.as_ref());
+
+        let mut command = Command::new(program);
+        command
+            .args(&args)
+            .current_dir(&dir)
+            .env_clear()
+            .envs(self.child_environment())
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .process_group(0);
+        let started = Instant::now();
+        let child = match command.spawn() {
+            Ok(child) => child,
+            Err(error) if error.kind() == ErrorKind::NotFound => {
+                return Err(ToolError::Missing {
+                    program: program.to_string_lossy().into_owned(),
+                });
+            }
+            Err(error) => {
+                return Err(failed(
+                    agent,
+                    format!("cannot start {}: {error}", program.display()),
+                ));
+            }
+        };
+        let deadline = started.checked_add(request.timeout());
+        let session = supervise(child, deadline);
+
+        let end = match agent {
+            Agent::Codex => {
+                let message = output_dir
+                    .as_ref()
+                    .and_then(|out| fs::read(out.file()).ok())
+                    .map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
+                read_codex(&session, message.as_deref())
+            }
+            Agent::Claude => read_claude(&session),
+        };
+        drop(output_dir);
+        Ok(end)
+    }
+}
+
+/// The argv after the program name.
+fn arguments(
+    agent: Agent,
+    request: &SessionRequest,
+    dir: &Path,
+    output: Option<&OutputDir>,
+) -> Vec<OsString> {
+    let role = request.role();
+    let mut args: Vec<OsString> = Vec::new();
+    let mut push = |arg: &OsStr| args.push(arg.to_owned());
+    match agent {
+        Agent::Codex => {
+            push("exec".as_ref());
+            if let Some(model) = option(&role.model) {
+                push("-m".as_ref());
+                push(model.as_ref());
+            }
+            if let Some(effort) = option(&role.effort) {
+                push("-c".as_ref());
+                push(format!("model_reasoning_effort={effort}").as_ref());
+            }
+            for arg in ["-s", "workspace-write", "-C"] {
+                push(arg.as_ref());
+            }
+            push(dir.as_os_str());
+            push("--json".as_ref());
+            push("-o".as_ref());
+            if let Some(output) = output {
+                push(output.file().as_os_str());
+            }
+        }
+        Agent::Claude => {
+            for arg in ["-p", "--permission-mode", "auto", "--output-format", "json"] {
+                push(arg.as_ref());
+            }
+            if let Some(model) = option(&role.model) {
+                push("--model".as_ref());
+                push(model.as_ref());
+            }
+            if let Some(effort) = option(&role.effort) {
+                push("--effort".as_ref());
+                push(effort.as_ref());
+            }
+        }
+    }
+    push(request.prompt().as_ref());
+    args
+}
+
+/// A new directory under the system temporary directory for codex's `-o` file, removed on drop.
+/// Its path is absolute: a relative TMPDIR is read against orq's current directory at session
+/// start, since codex runs in the request's directory and would read a relative path there.
+struct OutputDir {
+    path: PathBuf,
+}
+impl OutputDir {
+    fn create() -> std::io::Result<OutputDir> {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let base = std::path::absolute(std::env::temp_dir())?;
+        loop {
+            let stamp = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |time| time.as_nanos());
+            let path = base.join(format!(
+                "orq-codex-{}-{stamp}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            match fs::create_dir(&path) {
+                Ok(()) => {
+                    // Resolve symlinks and `..` in the base so the path codex gets is canonical.
+                    let path = fs::canonicalize(&path).unwrap_or(path);
+                    return Ok(OutputDir { path });
+                }
+                Err(error) if error.kind() == ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(error),
+            }
+        }
+    }
+    fn file(&self) -> PathBuf {
+        self.path.join("last-message.txt")
+    }
+}
+impl Drop for OutputDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.path);
+    }
+}
+
+/// What a session printed and how it ended.
+struct Session {
+    status: Option<ExitStatus>,
+    timed_out: bool,
+    stdout: String,
+    stderr: String,
+}
+
+/// Reads a pipe to its end on its own thread, into a buffer the caller can take at any time.
+struct Drain {
+    buffer: Arc<Mutex<Vec<u8>>>,
+    done: Receiver<()>,
+}
+impl Drain {
+    fn start(mut pipe: impl Read + Send + 'static) -> Drain {
+        let buffer = Arc::new(Mutex::new(Vec::new()));
+        let (sender, done) = mpsc::channel();
+        let shared = Arc::clone(&buffer);
+        std::thread::spawn(move || {
+            let mut chunk = [0u8; 8192];
+            loop {
+                match pipe.read(&mut chunk) {
+                    Ok(0) => break,
+                    Ok(n) => match shared.lock() {
+                        Ok(mut buffer) => buffer.extend_from_slice(&chunk[..n]),
+                        Err(_) => break,
+                    },
+                    Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+                    Err(_) => break,
+                }
+            }
+            let _ = sender.send(());
+        });
+        Drain { buffer, done }
+    }
+    /// Waits for the end of the output until `until`, then returns what was read.
+    fn finish(self, until: Instant) -> String {
+        let _ = self
+            .done
+            .recv_timeout(until.saturating_duration_since(Instant::now()));
+        let bytes = match self.buffer.lock() {
+            Ok(buffer) => buffer.clone(),
+            Err(poisoned) => poisoned.into_inner().clone(),
+        };
+        String::from_utf8_lossy(&bytes).into_owned()
+    }
+}
+
+fn drain(pipe: Option<impl Read + Send + 'static>) -> Option<Drain> {
+    pipe.map(Drain::start)
+}
+
+/// The signal number of SIGKILL, the same on every POSIX system.
+const SIGKILL: i32 = 9;
+
+/// Kills the whole process group with SIGKILL, once, ignoring any failure.
+fn kill_group(pgid: u32) {
+    let _ = Command::new("/bin/kill")
+        .args(["-s", "KILL", "--", &format!("-{pgid}")])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+}
+
+/// Waits for the session's end or its deadline, reading both pipes meanwhile, then kills
+/// what remains of its process group. The session timed out only when the deadline passed,
+/// orq sent the kill, and the process ended by SIGKILL; an end with an exit code, or by
+/// another signal, is never a timeout.
+fn supervise(mut child: Child, deadline: Option<Instant>) -> Session {
+    let pgid = child.id();
+    let stdout: Option<Drain> = drain(child.stdout.take());
+    let stderr: Option<Drain> = drain(child.stderr.take());
+    let mut timed_out = false;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                kill_group(pgid);
+                break Some(status);
+            }
+            Ok(None) => {}
+            Err(_) => {
+                kill_group(pgid);
+                break child.wait().ok();
+            }
+        }
+        if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+            kill_group(pgid);
+            let status = child.wait().ok();
+            // The session may have exited by itself between `try_wait` and the kill's
+            // delivery: only an end by SIGKILL is the timeout's doing.
+            timed_out = status.is_some_and(|status| status.signal() == Some(SIGKILL));
+            break status;
+        }
+        std::thread::sleep(POLL);
+    };
+    let until = Instant::now() + OUTPUT_GRACE;
+    Session {
+        status,
+        timed_out,
+        stdout: stdout.map(|d| d.finish(until)).unwrap_or_default(),
+        stderr: stderr.map(|d| d.finish(until)).unwrap_or_default(),
+    }
+}
+
+/// An unsigned count, or 0 when missing or not an unsigned integer.
+fn count(object: Option<&Value>, key: &str) -> u64 {
+    object
+        .and_then(|object| object.get(key))
+        .and_then(Value::as_u64)
+        .unwrap_or(0)
+}
+
+/// The error for output that cannot be read, with the last non-blank line of stderr.
+fn unreadable(agent: Agent, reason: &str, stderr: &str) -> String {
+    let mut error = format!("{} output cannot be read: {reason}", agent.name());
+    if let Some(line) = stderr.lines().rev().find(|line| !line.trim().is_empty()) {
+        error.push_str("; stderr: ");
+        error.push_str(line.trim());
+    }
+    error
+}
+
+fn base_end(session: &Session) -> SessionEnd {
+    SessionEnd::new(
+        session.status.and_then(|status| status.code()),
+        session.timed_out,
+    )
+}
+
+enum Turn {
+    Completed,
+    Failed(String),
+}
+
+fn read_codex(session: &Session, message: Option<&str>) -> SessionEnd {
+    let mut tokens = Tokens::default();
+    let mut last_turn = None;
+    for line in session.stdout.lines() {
+        let Ok(Value::Object(event)) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        match event.get("type").and_then(Value::as_str) {
+            Some("turn.completed") => {
+                let usage = event.get("usage");
+                tokens = Tokens::new(
+                    count(usage, "input_tokens"),
+                    count(usage, "cached_input_tokens"),
+                    count(usage, "cache_write_input_tokens"),
+                    count(usage, "output_tokens"),
+                    count(usage, "reasoning_output_tokens"),
+                );
+                last_turn = Some(Turn::Completed);
+            }
+            Some("turn.failed") => {
+                let message = event
+                    .get("error")
+                    .and_then(|error| error.get("message"))
+                    .and_then(Value::as_str)
+                    .filter(|text| !text.trim().is_empty())
+                    .unwrap_or("codex reported turn.failed with no message");
+                last_turn = Some(Turn::Failed(message.to_owned()));
+            }
+            _ => {}
+        }
+    }
+    let mut end = base_end(session).with_tokens(tokens);
+    match last_turn {
+        Some(Turn::Failed(error)) => end = end.with_error(&error),
+        Some(Turn::Completed) => {}
+        None if session.timed_out => {}
+        None => {
+            end = end.with_error(&unreadable(
+                Agent::Codex,
+                "no turn.completed or turn.failed event on standard output",
+                &session.stderr,
+            ));
+        }
+    }
+    if let Some(message) = message {
+        end = end.with_final_message(message);
+    }
+    end
+}
+
+fn read_claude(session: &Session) -> SessionEnd {
+    let end = base_end(session);
+    let result = match serde_json::from_str::<Value>(&session.stdout) {
+        Ok(Value::Object(result))
+            if result.get("type").and_then(Value::as_str) == Some("result") =>
+        {
+            result
+        }
+        Ok(_) if session.timed_out => return end,
+        Err(_) if session.timed_out => return end,
+        Ok(_) => {
+            return end.with_error(&unreadable(
+                Agent::Claude,
+                "standard output is not one JSON object of type result",
+                &session.stderr,
+            ));
+        }
+        Err(error) => {
+            return end.with_error(&unreadable(
+                Agent::Claude,
+                &format!("standard output is not one JSON object ({error})"),
+                &session.stderr,
+            ));
+        }
+    };
+    let usage = result.get("usage");
+    let thinking = usage.and_then(|usage| usage.get("output_tokens_details"));
+    let mut end = end.with_tokens(Tokens::new(
+        count(usage, "input_tokens"),
+        count(usage, "cache_read_input_tokens"),
+        count(usage, "cache_creation_input_tokens"),
+        count(usage, "output_tokens"),
+        count(thinking, "thinking_tokens"),
+    ));
+    if let Some(cost) = result.get("total_cost_usd").and_then(Value::as_f64) {
+        end = end.with_cost_usd(cost);
+    }
+    let text = result.get("result").and_then(Value::as_str);
+    if result.get("is_error").and_then(Value::as_bool) == Some(true) {
+        let error = text
+            .filter(|text| !text.trim().is_empty())
+            .unwrap_or("claude reported is_error with no result");
+        end.with_error(error)
+    } else {
+        match text {
+            Some(text) => end.with_final_message(text),
+            None => end,
+        }
+    }
+}

@@ -1,0 +1,1 @@
+{"type":"result","is_error":false,"result":"  done\n\n","usage":{"input_tokens":-1,"cache_read_input_tokens":"5","cache_creation_input_tokens":7,"output_tokens":1.5,"output_tokens_details":{"thinking_tokens":null}},"total_cost_usd":"bad"}

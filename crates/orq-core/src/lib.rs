@@ -550,3 +550,270 @@ pub fn dry_run(
         review: roles.review,
     })
 }
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// A phase a session does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Phase {
+    Red,
+    Green,
+}
+impl Phase {
+    /// "red" or "green": the brief is `.shipcraft/briefs/<name>.md`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Phase::Red => "red",
+            Phase::Green => "green",
+        }
+    }
+}
+
+/// The prompt of a phase session, in the order under Behavior.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PhasePrompt {
+    phase: Phase,
+    brief: String,
+    id: String,
+    title: String,
+    item_path: String,
+    interface: Option<String>,
+    env_names: Vec<String>,
+}
+impl PhasePrompt {
+    /// `brief`: the text of `.shipcraft/briefs/<phase>.md`; `item_path`: the item file, as the caller shows it.
+    pub fn new(phase: Phase, brief: &str, item: &ItemSpec, item_path: &str) -> PhasePrompt {
+        Self {
+            phase,
+            brief: brief.trim_end_matches(['\n', '\r']).to_owned(),
+            id: item.id().to_owned(),
+            title: item.title().to_owned(),
+            item_path: item_path.to_owned(),
+            interface: item
+                .interface()
+                .filter(|text| !text.is_empty())
+                .map(str::to_owned),
+            env_names: Vec::new(),
+        }
+    }
+    /// Names only: each entry is cut at its first `=`; empty ones are dropped; sorted, each once.
+    pub fn with_env_names(mut self, names: &[&str]) -> PhasePrompt {
+        let mut names: Vec<String> = names
+            .iter()
+            .map(|entry| entry.split_once('=').map_or(*entry, |(name, _)| name))
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned)
+            .collect();
+        names.sort();
+        names.dedup();
+        self.env_names = names;
+        self
+    }
+}
+impl fmt::Display for PhasePrompt {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let name = self.phase.name();
+        let brief_file = format!(".shipcraft/briefs/{name}.md");
+        writeln!(
+            f,
+            "You are the {} session. Follow the phase brief below, for the item after it.",
+            name.to_ascii_uppercase()
+        )?;
+        writeln!(f)?;
+        writeln!(f, "----- {brief_file} -----")?;
+        writeln!(f, "{}", self.brief)?;
+        writeln!(f, "----- end of {brief_file} -----")?;
+        writeln!(f)?;
+        writeln!(f, "Item {}: {}", self.id, self.title)?;
+        writeln!(f, "Item file: {}", self.item_path)?;
+        writeln!(f)?;
+        match &self.interface {
+            Some(interface) => {
+                writeln!(
+                    f,
+                    "----- frozen interface (from the item file: the tests call it, and no phase changes it) -----"
+                )?;
+                writeln!(f, "{interface}")?;
+                writeln!(f, "----- end of frozen interface -----")?;
+            }
+            None => writeln!(f, "No frozen interface in the item file.")?,
+        }
+        writeln!(f)?;
+        let names = if self.env_names.is_empty() {
+            "none".to_owned()
+        } else {
+            self.env_names.join(", ")
+        };
+        writeln!(f, "Environment variables (names only): {names}")?;
+        write!(f, "Do this phase only, and start no other session.")
+    }
+}
+
+/// The permission a session runs with. Each agent runner maps it to its agent's own flags.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum PermissionMode {
+    /// The agent's automatic mode, as item 004 measured it (ADR-009).
+    #[default]
+    Auto,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionRequest {
+    role: Role,
+    phase: Phase,
+    dir: PathBuf,
+    prompt: String,
+    timeout: Duration,
+    permission: PermissionMode,
+}
+impl SessionRequest {
+    /// Permission mode `Auto`. The accessors return exactly what was given.
+    pub fn new(
+        role: &Role,
+        phase: Phase,
+        dir: &Path,
+        prompt: &str,
+        timeout: Duration,
+    ) -> SessionRequest {
+        Self {
+            role: role.clone(),
+            phase,
+            dir: dir.into(),
+            prompt: prompt.into(),
+            timeout,
+            permission: PermissionMode::Auto,
+        }
+    }
+    pub fn with_permission(mut self, mode: PermissionMode) -> SessionRequest {
+        self.permission = mode;
+        self
+    }
+    pub fn role(&self) -> &Role {
+        &self.role
+    }
+    pub fn phase(&self) -> Phase {
+        self.phase
+    }
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+    pub fn prompt(&self) -> &str {
+        &self.prompt
+    }
+    pub fn timeout(&self) -> Duration {
+        self.timeout
+    }
+    pub fn permission(&self) -> PermissionMode {
+        self.permission
+    }
+}
+
+/// Token counts as the agent reports them, with no conversion. `Default` is all zero.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Tokens {
+    counts: [u64; 5],
+}
+impl Tokens {
+    pub fn new(
+        input: u64,
+        cache_read: u64,
+        cache_write: u64,
+        output: u64,
+        reasoning: u64,
+    ) -> Tokens {
+        Self {
+            counts: [input, cache_read, cache_write, output, reasoning],
+        }
+    }
+    pub fn input(&self) -> u64 {
+        self.counts[0]
+    }
+    pub fn cache_read(&self) -> u64 {
+        self.counts[1]
+    }
+    pub fn cache_write(&self) -> u64 {
+        self.counts[2]
+    }
+    pub fn output(&self) -> u64 {
+        self.counts[3]
+    }
+    pub fn reasoning(&self) -> u64 {
+        self.counts[4]
+    }
+}
+
+/// How a session ended. Not `Eq`: the cost is a float (never NaN, see `with_cost_usd`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SessionEnd {
+    exit_code: Option<i32>,
+    timed_out: bool,
+    final_message: Option<String>,
+    error: Option<String>,
+    tokens: Tokens,
+    cost_usd: Option<f64>,
+}
+impl SessionEnd {
+    /// No final message, no error, zero tokens, no cost.
+    pub fn new(exit_code: Option<i32>, timed_out: bool) -> SessionEnd {
+        Self {
+            exit_code,
+            timed_out,
+            final_message: None,
+            error: None,
+            tokens: Tokens::default(),
+            cost_usd: None,
+        }
+    }
+    /// Trailing whitespace dropped; empty after that leaves `final_message()` `None`.
+    pub fn with_final_message(mut self, text: &str) -> SessionEnd {
+        let text = text.trim_end();
+        self.final_message = (!text.is_empty()).then(|| text.to_owned());
+        self
+    }
+    /// Trimmed; empty after that leaves `error()` `None`.
+    pub fn with_error(mut self, text: &str) -> SessionEnd {
+        let text = text.trim();
+        self.error = (!text.is_empty()).then(|| text.to_owned());
+        self
+    }
+    pub fn with_tokens(mut self, tokens: Tokens) -> SessionEnd {
+        self.tokens = tokens;
+        self
+    }
+    /// Kept only when finite and not negative; otherwise `cost_usd()` is `None`.
+    pub fn with_cost_usd(mut self, usd: f64) -> SessionEnd {
+        self.cost_usd = (usd.is_finite() && usd >= 0.0).then_some(usd);
+        self
+    }
+    /// As given to `new`.
+    pub fn exit_code(&self) -> Option<i32> {
+        self.exit_code
+    }
+    /// As given to `new`.
+    pub fn timed_out(&self) -> bool {
+        self.timed_out
+    }
+    pub fn final_message(&self) -> Option<&str> {
+        self.final_message.as_deref()
+    }
+    pub fn error(&self) -> Option<&str> {
+        self.error.as_deref()
+    }
+    pub fn tokens(&self) -> Tokens {
+        self.tokens
+    }
+    pub fn cost_usd(&self) -> Option<f64> {
+        self.cost_usd
+    }
+}
+
+/// Port: starts one headless agent session and waits for its end. Never gains a required method.
+pub trait AgentRunner {
+    /// `Err` only when no process was started; once started, always `Ok`. In the `SessionEnd`,
+    /// `exit_code()` is `None` when a signal ended the process (the timeout's kill among them),
+    /// and `timed_out()` is true only when the runner's own timeout kill ended the session.
+    fn run(&self, request: &SessionRequest) -> Result<SessionEnd, ToolError>;
+}

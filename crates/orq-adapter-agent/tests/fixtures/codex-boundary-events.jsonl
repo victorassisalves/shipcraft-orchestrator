@@ -1,0 +1,6 @@
+
+not json
+42
+[]
+{"type":"turn.completed","usage":{"input_tokens":-1,"cached_input_tokens":"5","cache_write_input_tokens":7,"output_tokens":1.5,"reasoning_output_tokens":null}}
+{"type":"unknown"}

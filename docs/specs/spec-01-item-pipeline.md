@@ -1,0 +1,28 @@
+# Spec: item pipeline (0.1)
+
+Tags: spec, v0.1
+
+## Behavior
+
+One command takes one item of one project from spec to merge.
+
+- States: queued, spec, red, green, pr, ci, review, merge, done. Side states: waiting for a person, stuck.
+- A mechanical item (no behavior change) skips spec and red and goes straight to green.
+- A state changes only when its fact exists: the RED commit with the lock for red, the GREEN commit with the lock closed for green, the open PR for pr, checks at the PR head for ci, the review verdict for review, the merge commit for merge.
+- Each phase starts a new headless session with the agent, model and effort that Shipcraft names for it.
+- CI and review start together for the same commit SHA. A result for an older SHA is ignored.
+- A CI failure or a Blocking finding returns the item to a fix session with the log or the notes. Past the round cap, the item becomes waiting for a person.
+- A Shipcraft refusal stops the phase and is shown verbatim.
+- A wrong test reported by GREEN follows Shipcraft's repair: a new RED session with the report and never the GREEN code.
+
+## Acceptance criteria
+
+- An item with a behavior change reaches main with RED and GREEN done by different sessions.
+- A mechanical item reaches main without RED.
+- With CI failing twice in a row and a cap of 2, the item stops and asks for a person.
+- A review result for an outdated SHA does not move the item.
+- No state change happens without its fact, even if the session says it finished.
+
+## Out of scope
+
+Queue, limits across items, release.

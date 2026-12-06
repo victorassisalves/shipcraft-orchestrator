@@ -682,3 +682,10 @@ fn read_claude(session: &Session) -> SessionEnd {
         }
     }
 }
+
+// Item 013 RED stub.
+impl orq_core::SessionProbe for AgentCli {
+    fn running(&self, _git_dir: &Path) -> Result<Option<orq_core::LiveSession>, ToolError> {
+        Ok(None)
+    }
+}

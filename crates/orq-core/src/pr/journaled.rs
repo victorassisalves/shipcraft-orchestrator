@@ -253,3 +253,28 @@ impl Rows for JournalRows<'_> {
         self.journal.append(&JournalRow::End(row))
     }
 }
+
+/// Item 013 RED stub ports.
+pub struct ResumePorts<'a> {
+    _journal: &'a JournalPorts<'a>,
+    _probe: &'a dyn SessionProbe,
+}
+impl<'a> ResumePorts<'a> {
+    pub fn new(journal: &'a JournalPorts<'a>, probe: &'a dyn SessionProbe) -> ResumePorts<'a> {
+        Self {
+            _journal: journal,
+            _probe: probe,
+        }
+    }
+}
+pub fn run_resumable(
+    _project: &str,
+    _item: &str,
+    _base: &str,
+    _timeout: Duration,
+    _poll: Duration,
+    _ports: &ResumePorts<'_>,
+    _progress: &mut dyn FnMut(&str),
+) -> Result<ItemRun, Refusal> {
+    Err(Refusal::new("orq", "stub", "stub", "stub"))
+}

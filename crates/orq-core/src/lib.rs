@@ -689,6 +689,12 @@ impl SessionRequest {
             permission: PermissionMode::Auto,
         }
     }
+    pub fn with_session_dir(self, _git_dir: &Path) -> SessionRequest {
+        self
+    }
+    pub fn session_dir(&self) -> Option<&Path> {
+        None
+    }
     pub fn with_permission(mut self, mode: PermissionMode) -> SessionRequest {
         self.permission = mode;
         self
@@ -1764,3 +1770,6 @@ impl Sha {
 
 mod journal;
 pub use journal::*;
+
+mod resume;
+pub use resume::*;

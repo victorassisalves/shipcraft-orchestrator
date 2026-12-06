@@ -8,7 +8,7 @@ use orq_adapter_item_files::ItemFiles;
 use orq_adapter_journal::JournalFiles;
 use orq_adapter_shipcraft::ShipcraftCli;
 use orq_core::{
-    Clock, GreenPorts, JournalPorts, PrPorts, RunPorts, Timestamp, WallClock,
+    Clock, GreenPorts, JournalPorts, PrPorts, ResumePorts, RunPorts, Timestamp, WallClock,
     interrupted_pr_refusal, interrupted_refusal,
 };
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
@@ -55,7 +55,7 @@ const WATCHED: [i32; 3] = [SIGINT, SIGTERM, SIGHUP];
 static INTERRUPTED: AtomicBool = AtomicBool::new(false);
 /// Whoever takes it first, the watcher or the main thread, writes and exits (choice 7).
 static EXIT: Mutex<()> = Mutex::new(());
-/// The item's branch, once the progress line says it was created.
+/// The item's branch, once the progress line says it was created or resumed.
 static BRANCH: Mutex<Option<String>> = Mutex::new(None);
 /// `None` before `shipcraft pr` started; then the PR's number and url, once read.
 static PR_STAGE: Mutex<Option<Option<(u64, String)>>> = Mutex::new(None);
@@ -169,6 +169,14 @@ fn created_branch(line: &str) -> Option<&str> {
     Some(branch)
 }
 
+/// The phase and the branch named by the core's progress line
+/// `orq: resuming item <id> at <phase> on <branch>` (item 013 choice 12).
+fn resumed_branch(line: &str) -> Option<(&str, &str)> {
+    let rest = line.strip_prefix("orq: resuming item ")?;
+    let (_, rest) = rest.split_once(" at ")?;
+    rest.split_once(" on ")
+}
+
 /// The PR's number and url from the core's progress line `orq: pr #<n> <url> at <sha>`.
 fn read_pr(line: &str) -> Option<(u64, String)> {
     let rest = line.strip_prefix("orq: pr #")?;
@@ -181,6 +189,12 @@ fn read_pr(line: &str) -> Option<(u64, String)> {
 fn follow(line: &str) {
     if let Some(branch) = created_branch(line) {
         *lock(&BRANCH) = Some(branch.to_owned());
+    } else if let Some((phase, branch)) = resumed_branch(line) {
+        *lock(&BRANCH) = Some(branch.to_owned());
+        if phase == "pr" {
+            // The PR stage with no PR yet, as `orq: shipcraft pr started:` marks it.
+            *lock(&PR_STAGE) = Some(None);
+        }
     } else if line.starts_with("orq: shipcraft pr started: ") {
         *lock(&PR_STAGE) = Some(None);
     } else if let Some(pr) = read_pr(line) {
@@ -253,7 +267,8 @@ fn run(args: &[String]) -> ExitCode {
         );
         let green = GreenPorts::new(&ports, &git);
         let pr = PrPorts::new(&green, &shipcraft, &gh, &SystemClock);
-        let ports = JournalPorts::new(&pr, &git, &*journal, &*journal, &SystemClock);
+        let journaled = JournalPorts::new(&pr, &git, &*journal, &*journal, &SystemClock);
+        let ports = ResumePorts::new(&journaled, &*agents);
         let mut progress = |line: &str| {
             let mut stdout = std::io::stdout().lock();
             let _ = writeln!(stdout, "{line}");
@@ -261,7 +276,7 @@ fn run(args: &[String]) -> ExitCode {
             drop(stdout);
             follow(line);
         };
-        let result = orq_core::run_journaled(
+        let result = orq_core::run_resumable(
             project,
             item,
             BASE,

@@ -110,12 +110,33 @@ pub fn run_item(
     let run = ports.green.run;
     // 1. Every check of the dry run, once.
     let plan = dry_run(project, item, run.shipcraft, run.items)?;
-    item_lane(plan, base, timeout, poll, ports, &mut NoRows, progress)
+    item_lane(
+        Begin::fresh(plan),
+        base,
+        timeout,
+        poll,
+        ports,
+        &mut NoRows,
+        progress,
+    )
+}
+
+/// The behavior lane's result as `run_item` returns it.
+fn behavior_run(done: PrRun) -> ItemRun {
+    ItemRun {
+        item: done.item,
+        branch: done.branch,
+        lock: Some(done.lock),
+        number: done.number,
+        url: done.url,
+        head: done.head,
+        merge_commit: done.merge_commit,
+    }
 }
 
 /// `run_item` from the plan `dry_run` gave (its steps 2 on), telling `rows` about each session.
 pub(super) fn item_lane(
-    plan: Plan,
+    begin: Begin,
     base: &str,
     timeout: Duration,
     poll: Duration,
@@ -124,38 +145,36 @@ pub(super) fn item_lane(
     progress: &mut dyn FnMut(&str),
 ) -> Result<ItemRun, Refusal> {
     let run = ports.green.run;
-    if plan.item().lane() == Lane::Behavior {
-        let done = behavior_lane(plan, base, timeout, poll, ports, rows, progress)?;
-        return Ok(ItemRun {
-            item: done.item,
-            branch: done.branch,
-            lock: Some(done.lock),
-            number: done.number,
-            url: done.url,
-            head: done.head,
-            merge_commit: done.merge_commit,
-        });
+    if begin.plan.item().lane() == Lane::Behavior {
+        let done = behavior_lane(begin, base, timeout, poll, ports, rows, progress)?;
+        return Ok(behavior_run(done));
     }
 
-    // 2. Item 006's steps 3 to 9; no brief is read on this lane.
-    let Checkout { branch, root } = checkout(&plan, base, run.vcs)?;
+    // 2. Item 006's steps 3 to 9 (or read already, or resumed); no brief on this lane.
+    let (plan, Checkout { branch, root }, resumed) = begin.checkout(base, run.vcs)?;
     let spec = plan.item();
     let id = spec.id();
     let path = spec.path().unwrap_or_default();
 
-    // 3. The branch.
-    run.vcs_write
-        .create_branch(&branch)
-        .map_err(|e| Stage::BeforeBranch.tool(e))?;
+    // 3. The branch; a resumed item's branch exists already.
+    let mut tracked = match resumed {
+        Some(tracked) => tracked,
+        None => {
+            run.vcs_write
+                .create_branch(&branch)
+                .map_err(|e| Stage::BeforeBranch.tool(e))?;
+            let mut tracked = Item::tracked(Lane::Mechanical, Caps { ci: 2, review: 2 });
+            progress(&format!("orq: item {id}: {}", spec.title()));
+            progress(&format!("orq: branch {branch} created from {base}"));
+            tracked.apply(Fact::Started);
+            tracked
+        }
+    };
     let after = Stage::AfterBranch {
         base,
         branch: &branch,
     };
-    let mut tracked = Item::tracked(Lane::Mechanical, Caps { ci: 2, review: 2 });
-    progress(&format!("orq: item {id}: {}", spec.title()));
-    progress(&format!("orq: branch {branch} created from {base}"));
     progress("orq: mechanical lane: no RED and no lock; the green session makes the change");
-    tracked.apply(Fact::Started);
 
     // 4. The base's tip, read before the session.
     let start = ports.green.history.head().map_err(|e| after.tool(e))?;
@@ -164,7 +183,10 @@ pub(super) fn item_lane(
     let green_role = plan.green();
     progress(&format!("orq: green started: {green_role}"));
     let prompt = MechanicalPrompt::new(spec, path).to_string();
-    let request = SessionRequest::new(green_role, Phase::Green, &root, &prompt, timeout);
+    let request = session_request(
+        &*rows,
+        SessionRequest::new(green_role, Phase::Green, &root, &prompt, timeout),
+    );
     rows.start(Phase::Green, green_role, None)
         .map_err(|e| after.tool(e))?;
     let end = run.agents.run(&request).map_err(|e| after.tool(e))?;
@@ -200,11 +222,7 @@ pub(super) fn item_lane(
     rows.ok(None).map_err(|e| after.tool(e))?;
 
     // 13. Item 009's PR stage, with choice 4's title and body.
-    let title = format!("chore: item {id}, {}", spec.title());
-    let body = format!(
-        "Item {id}: {}\n\nItem file: {path}\nLane: mechanical (AGENTS.md): no RED and no lock; the suite runs once, in shipcraft pr's CI.\nOpened by orq run on {branch}. orq never merges; the owner does (ADR-009).\n",
-        spec.title()
-    );
+    let (title, body) = mechanical_text(spec, &branch);
     let stage = PrStage {
         ports,
         base,
@@ -222,6 +240,88 @@ pub(super) fn item_lane(
         head: done.head,
         merge_commit: done.merge_commit,
     })
+}
+
+/// Item 010 choice 4's title and body of the mechanical lane's PR.
+fn mechanical_text(spec: &ItemSpec, branch: &str) -> (String, String) {
+    let id = spec.id();
+    let path = spec.path().unwrap_or_default();
+    let title = format!("chore: item {id}, {}", spec.title());
+    let body = format!(
+        "Item {id}: {}\n\nItem file: {path}\nLane: mechanical (AGENTS.md): no RED and no lock; the suite runs once, in shipcraft pr's CI.\nOpened by orq run on {branch}. orq never merges; the owner does (ADR-009).\n",
+        spec.title()
+    );
+    (title, body)
+}
+
+/// The item's ports and the settings of a resumed phase (item 013).
+#[derive(Clone, Copy)]
+pub(super) struct Resumed<'r> {
+    pub(super) ports: &'r PrPorts<'r>,
+    pub(super) base: &'r str,
+    pub(super) timeout: Duration,
+    pub(super) poll: Duration,
+}
+impl Resumed<'_> {
+    /// A new GREEN from HEAD, the RED commit that added `lock`, then item 009's PR stage.
+    pub(super) fn green(
+        &self,
+        plan: Plan,
+        checkout: Checkout,
+        lock: &str,
+        tracked: Item,
+        rows: &mut dyn Rows,
+        progress: &mut dyn FnMut(&str),
+    ) -> Result<ItemRun, Refusal> {
+        let green_brief = green_brief(self.ports.green.run)?;
+        let Checkout { branch, root } = checkout;
+        let red = RedDone {
+            plan,
+            branch,
+            root,
+            lock: lock.to_owned(),
+            green_brief: Some(green_brief),
+            tracked,
+        };
+        let ports = self.ports;
+        let done = green_after_red(red, self.base, self.timeout, ports.green, rows, progress)?;
+        let done = behavior_pr(done, self.base, self.poll, ports, progress)?;
+        Ok(behavior_run(done))
+    }
+
+    /// Item 013 choice 9: the PR stage on the resumed branch, with the lane's title and body.
+    /// `lock`: the closed lock on the behavior lane, `None` on the mechanical lane.
+    pub(super) fn pr(
+        &self,
+        plan: &Plan,
+        branch: &str,
+        lock: Option<String>,
+        mut tracked: Item,
+        progress: &mut dyn FnMut(&str),
+    ) -> Result<ItemRun, Refusal> {
+        let spec = plan.item();
+        let (title, body) = match spec.lane() {
+            Lane::Behavior => behavior_text(spec, branch),
+            Lane::Mechanical => mechanical_text(spec, branch),
+        };
+        let stage = PrStage {
+            ports: self.ports,
+            base: self.base,
+            branch,
+            id: spec.id(),
+            poll: self.poll,
+        };
+        let done = stage.resume(&title, &body, &mut tracked, progress)?;
+        Ok(ItemRun {
+            item: spec.clone(),
+            branch: branch.to_owned(),
+            lock,
+            number: done.number,
+            url: done.url,
+            head: done.head,
+            merge_commit: done.merge_commit,
+        })
+    }
 }
 
 /// What `run_item` checks after the mechanical session ended (its steps 7 to 11).

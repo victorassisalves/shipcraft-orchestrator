@@ -222,3 +222,13 @@ Expected size: 9 test cases, under the limit of 40 and this item's cap of 20, by
 A criterion's sub-cases go inside its cases, as in items 003 to 007. A packed case loops over its sub-cases with each assert labelled by its sub-case. Counted by distinct scenarios, these cases hold 14: 3 in the core, 5 in the adapter (2, 1, 1 and 1 for criteria 2 to 5) and 6 in the binary (1, 2, 1 and 2 for criteria 6 to 9). The PR says so once.
 
 The RED may move a case between criteria but may not go past 20 cases in all, and it drops no criterion to fit. It changes no locked file. If it cannot cover a criterion within that, it stops before `shipcraft red` and reports.
+
+## Review round 1 (PR #13, one Blocking finding)
+
+The interface is unchanged. Choice 11 says "the refusal is written best effort and the exit happens anyway", but the watcher wrote the refusal to stderr with a blocking write before `process::exit`. Ignoring a write error does not help when the write never returns. When stderr is a pipe that is full and that nobody reads (a script's log consumer that stopped), orq never exited, and every later signal was ignored.
+
+The rule is now: the exit never waits on the refusal's write for more than 1 s. The watcher hands the refusal to a writer (for example a thread of its own) and waits at most 1 s for it to finish, then calls `process::exit(128 + n)` whether or not the write finished. The same bound holds for the main thread's final write when `run_green` returns after a signal was seen. With a stderr that accepts the write, the refusal is still written in full before the exit, as criteria 3 to 9 check.
+
+10. stderr is a full pipe that nobody reads. The test makes a pipe with `std::io::pipe()`, fills its write end from a helper thread that writes until it blocks (the thread is left blocked), and gives a clone of the write end to orq as stderr; stdout goes to a file in the case folder. With a fake `shipcraft` whose `status` records `ready` and then runs `exec /bin/sleep 60` (orq is idle in `shipcraft status`, as in criterion 9), the test sends SIGTERM to orq's pid once `ready` exists: orq exits with 143 within 4 s of the signal. The same with the fake `codex` of criterion 6 (a RED session running) and SIGINT: orq exits 130 within 7 s (the 3 s grace, the 1 s write bound and margin), and the fake codex's recorded pid is gone. The test never drains the pipe before orq exits; afterwards it kills the leftover `sleep` by the pid the fake recorded, and orq's process group, as criterion 9's guard does.
+
+Size: 1 new case, 10 in all, in a new file `crates/orq-cli/tests/run_interrupt_blocked.rs` (the item's test files are locked), following the same rules for temporary repositories, fakes and signals.

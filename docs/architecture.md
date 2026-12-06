@@ -7,7 +7,7 @@ The blueprint is `architecture/blueprint.toml`. The tests in `crates/orq-arch` r
 | Layer | Crates | May depend on | Holds |
 |---|---|---|---|
 | core | `orq-core` | nothing | Item state machine, scheduler, ports (traits) and the command interface |
-| adapters | `orq-adapter-<port>` | core | One implementation of one port |
+| adapters | `orq-adapter-<port or tool>` | core | The implementation of one outside system's ports (ADR-004) |
 | entry | `orq-cli`, later the board and the MCP server | core, adapters | Translation from an outside request to a core command |
 | tooling | `orq-arch` | nothing | Build and test helpers |
 

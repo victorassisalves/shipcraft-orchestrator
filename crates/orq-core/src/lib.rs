@@ -562,13 +562,15 @@ use std::time::Duration;
 pub enum Phase {
     Red,
     Green,
+    Fix,
 }
 impl Phase {
-    /// "red" or "green": the brief is `.shipcraft/briefs/<name>.md`.
+    /// Red and green name their brief; fix uses green's.
     pub fn name(self) -> &'static str {
         match self {
             Phase::Red => "red",
             Phase::Green => "green",
+            Phase::Fix => "fix",
         }
     }
 }
@@ -1918,3 +1920,6 @@ pub use journal::*;
 
 mod resume;
 pub use resume::*;
+
+mod fix;
+pub use fix::*;

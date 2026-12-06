@@ -350,15 +350,22 @@ fn review_changes_requested_quote_shipcraft_and_stop_before_wait() {
         "orq: shipcraft pr refused:".into(),
     ]);
     p.extend(C.lines().map(|s| format!("orq: > {s}")));
+    p.push(format!("orq: review requested changes at {g}: on this machine: CHANGES REQUESTED, Blocking 1 (codex) (round 1 of 2)"));
     assert_eq!(text(&out.stdout), lines(&p));
     assert_eq!(
         text(&out.stderr),
         format!(
-            "orq refused: shipcraft/review did not approve PR #13\nWhy: shipcraft/review is failure at {g}: on this machine: CHANGES REQUESTED, Blocking 1 (codex)\nNext: read the review on {U} and start a review round on {BRANCH} as AGENTS.md says (only Blocking findings open one: a new RED, then a GREEN), then run shipcraft pr on {BRANCH} and merge it yourself with shipcraft merge 13; orq run does not run review rounds yet\n"
+            "orq refused: gh pr view failed\nWhy: exit 97\nNext: check gh pr view {BRANCH} (shipcraft pr may have pushed the branch and opened its PR), fix what failed, then run shipcraft pr on {BRANCH} again and merge the PR yourself\n"
         )
     );
     assert_eq!(read(&c, "gh.views"), "view\n");
-    assert!(!read(&c, "gh.calls").lines().any(|s| s == "13"));
+    let calls = read(&c, "gh.calls");
+    let calls: Vec<_> = calls.lines().collect();
+    assert_eq!(
+        &calls[calls.len() - 5..],
+        ["pr", "view", "13", "--json", "comments"]
+    );
+    assert_eq!(read(&c, "claude.runs"), "run\n");
     tmp_empty(&c);
     no_writes(&c);
 }

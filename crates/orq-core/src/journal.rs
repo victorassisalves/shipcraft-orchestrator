@@ -209,6 +209,12 @@ pub struct AttemptStart {
     lock: Option<String>,
 }
 impl AttemptStart {
+    pub fn with_fix(self, _reason: FixReason, _head: Sha) -> AttemptStart {
+        self
+    }
+    pub fn fix(&self) -> Option<(FixReason, Sha)> {
+        None
+    }
     pub fn new(key: AttemptKey, role: &Role, at: Timestamp, pack: &str) -> AttemptStart {
         Self {
             key,
@@ -262,6 +268,12 @@ pub struct AttemptEnd {
     lock: Option<String>,
 }
 impl AttemptEnd {
+    pub fn with_fix_commit(self, _commit: Sha) -> AttemptEnd {
+        self
+    }
+    pub fn fix_commit(&self) -> Option<Sha> {
+        None
+    }
     pub fn new(key: AttemptKey, at: Timestamp, result: AttemptResult) -> AttemptEnd {
         Self {
             key,

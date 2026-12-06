@@ -422,3 +422,18 @@ impl orq_core::ShipcraftPr for ShipcraftCli {
         result
     }
 }
+
+impl orq_core::ShipcraftFix for ShipcraftCli {
+    fn ci_record(
+        &self,
+        _git_dir: &std::path::Path,
+        _common_dir: &std::path::Path,
+        _branch: &str,
+        _head: &orq_core::Sha,
+    ) -> Result<Option<orq_core::CiRecord>, orq_core::ToolError> {
+        Ok(None)
+    }
+    fn protected(&self, _paths: &[String]) -> Result<Vec<String>, orq_core::ToolError> {
+        Ok(vec![])
+    }
+}

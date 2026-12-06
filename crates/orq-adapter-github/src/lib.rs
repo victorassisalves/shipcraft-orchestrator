@@ -263,3 +263,13 @@ impl Hosting for GhCli {
         parse_statuses(commit, &output.stdout)
     }
 }
+
+impl orq_core::ReviewNotes for GhCli {
+    fn blocking_review(
+        &self,
+        _number: u64,
+        _head: &orq_core::Sha,
+    ) -> Result<Option<String>, orq_core::ToolError> {
+        Ok(None)
+    }
+}

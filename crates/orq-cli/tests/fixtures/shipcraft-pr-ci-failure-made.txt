@@ -1,0 +1,8 @@
+shipcraft: item/002-rounds-and-sha published to origin (715b54c)
+shipcraft: PR #7
+shipcraft: Size: 246 product lines against a limit of 500 (+246 / -0, counted as in the PR summary).
+shipcraft: CI on this machine: shipcraft ci --base origin/main (78be78c, up to 1800 s)
+shipcraft: shipcraft/ci failure: on this machine: shipcraft ci failed (exit code 1)
+shipcraft refused: PR #13 is not ready: CI failed
+Why: merging requires green CI and review on the latest PR commit
+Next: fix what the layer reported, commit and run shipcraft pr again

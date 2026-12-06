@@ -433,3 +433,9 @@ impl orq_core::VcsDirs for GitCli {
         self.rev_parse_dir("--git-common-dir")
     }
 }
+
+impl orq_core::VcsRange for GitCli {
+    fn changed_from(&self, _from: &orq_core::Sha) -> Result<Vec<String>, orq_core::ToolError> {
+        Ok(vec![])
+    }
+}

@@ -12,3 +12,5 @@ unsafe_code = "forbid"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
+# Item 017's locked adapter test compares `holds` results with `assert_eq!(…, true)`.
+bool_assert_comparison = "allow"

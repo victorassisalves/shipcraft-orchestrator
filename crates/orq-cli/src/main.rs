@@ -8,8 +8,9 @@ use orq_adapter_item_files::ItemFiles;
 use orq_adapter_journal::JournalFiles;
 use orq_adapter_shipcraft::ShipcraftCli;
 use orq_core::{
-    Clock, FixPorts, GreenPorts, JournalPorts, PrPorts, ResumePorts, RunPorts, Sha, Timestamp,
-    WallClock, interrupted_fix_refusal, interrupted_pr_refusal, interrupted_refusal,
+    CheckoutRun, Clock, FixPorts, GreenPorts, ItemCheckout, ItemRun, JournalPorts, PrPorts,
+    Refusal, ResumePorts, RunPorts, Sha, Timestamp, WallClock, WorktreePorts,
+    interrupted_fix_refusal, interrupted_pr_refusal, interrupted_refusal,
 };
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 use signal_hook::iterator::Signals;
@@ -62,6 +63,11 @@ static PR_STAGE: Mutex<Option<Option<(u64, String)>>> = Mutex::new(None);
 /// The head a fix round judged, from `orq: fix started:` to `orq: fix committed at` (item 015
 /// choice 16).
 static FIX_ROUND: Mutex<Option<Sha>> = Mutex::new(None);
+/// With `--worktree` only: the project and the item as given (item 017).
+static WORKTREE_RUN: Mutex<Option<(String, String)>> = Mutex::new(None);
+/// With `--worktree`: the worktree and its branch, from `orq: worktree <W> created for <B>` or
+/// `reused for <B>` until `orq: worktree <W> removed` (item 017).
+static WORKTREE: Mutex<Option<(String, String)>> = Mutex::new(None);
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
@@ -101,6 +107,23 @@ fn write_stderr_bounded(text: String) {
         .name("orq-stderr".into())
         .spawn(move || {
             let _ = writeln!(std::io::stderr(), "{text}");
+            let _ = done.send(());
+        });
+    if writer.is_ok() {
+        let _ = finished.recv_timeout(WRITE_BOUND);
+    }
+}
+
+/// Writes `text` and a newline to stdout from a thread of its own, under stdout's lock, and
+/// waits at most [`WRITE_BOUND`] for it.
+fn write_stdout_bounded(text: String) {
+    let (done, finished) = std::sync::mpsc::channel();
+    let writer = std::thread::Builder::new()
+        .name("orq-stdout".into())
+        .spawn(move || {
+            let mut stdout = std::io::stdout().lock();
+            let _ = writeln!(stdout, "{text}");
+            let _ = stdout.flush();
             let _ = done.send(());
         });
     if writer.is_ok() {
@@ -165,12 +188,43 @@ fn watch_signals(agents: Arc<AgentCli>, journal: Arc<JournalFiles>) -> std::io::
             .to_string()
         }));
         let _exit = lock(&EXIT);
+        if let Some(line) = worktree_kept() {
+            write_stdout_bounded(line);
+        }
         if let Ok(text) = text {
             write_stderr_bounded(text);
         }
         std::process::exit(code);
     });
     Ok(())
+}
+
+/// The control characters (but tab) dropped, as the core's lines drop them.
+fn clean(text: &str) -> String {
+    text.chars()
+        .filter(|c| *c == '\t' || !c.is_control())
+        .collect()
+}
+
+/// With `--worktree`, while the worktree is kept: the line the watcher writes before its
+/// refusal (item 017, "The command line").
+fn worktree_kept() -> Option<String> {
+    let (project, item) = lock(&WORKTREE_RUN).clone()?;
+    let (w, b) = lock(&WORKTREE).clone()?;
+    let (project, item) = (clean(&project), clean(&item));
+    Some(format!(
+        "orq: worktree {w} kept for {b}; run the Next line's commands in {w}, not in {project} (there, git stash and git reset act on your own work), then go on with orq run {project} {item} --worktree"
+    ))
+}
+
+/// The worktree and branch named by `orq: worktree <W> created for <B>` (with or without
+/// ` from <base>`) or `orq: worktree <W> reused for <B>`.
+fn worktree_made(line: &str) -> Option<(&str, &str)> {
+    let rest = line.strip_prefix("orq: worktree ")?;
+    if let Some((w, b)) = rest.rsplit_once(" created for ") {
+        return Some((w, b.split_once(" from ").map_or(b, |(b, _)| b)));
+    }
+    rest.rsplit_once(" reused for ")
 }
 
 /// The branch named by the core's progress line `orq: branch <branch> created from <base>`.
@@ -207,6 +261,7 @@ fn fix_head(line: &str) -> Option<Sha> {
 /// Keeps what the watcher needs from a progress line: the branch, the PR stage, the PR, and a
 /// fix round's judged head.
 fn follow(line: &str) {
+    follow_worktree(line);
     if let Some(branch) = created_branch(line) {
         *lock(&BRANCH) = Some(branch.to_owned());
     } else if let Some((phase, branch)) = resumed_branch(line) {
@@ -230,6 +285,18 @@ fn follow(line: &str) {
     }
 }
 
+/// Keeps or forgets the worktree and its branch (item 017).
+fn follow_worktree(line: &str) {
+    let mut worktree = lock(&WORKTREE);
+    if let Some((w, _)) = worktree.as_ref()
+        && line.starts_with(&format!("orq: worktree {w} removed"))
+    {
+        *worktree = None;
+    } else if let Some((w, b)) = worktree_made(line) {
+        *worktree = Some((w.to_owned(), b.to_owned()));
+    }
+}
+
 /// Writes `orq run`'s result and exits, unless a signal came first: then the watcher writes.
 fn finish(result: Result<(), String>) -> ! {
     if INTERRUPTED.load(Ordering::SeqCst) {
@@ -250,6 +317,56 @@ fn finish(result: Result<(), String>) -> ! {
     }
 }
 
+/// `run_with_fixes` in the checkout `dir`, with today's ports on that path and the shared
+/// agent runner and journal.
+fn run_item(
+    dir: &str,
+    item: &str,
+    base: &str,
+    agents: &AgentCli,
+    journal: &JournalFiles,
+    progress: &mut dyn FnMut(&str),
+) -> Result<ItemRun, Refusal> {
+    let path = Path::new(dir);
+    let shipcraft = ShipcraftCli::new(path);
+    let items = ItemFiles::new(path);
+    let git = GitCli::new(path);
+    let gh = GhCli::new(path);
+    let ports = RunPorts::new(
+        &shipcraft, &shipcraft, &shipcraft, &items, &git, &git, agents,
+    );
+    let green = GreenPorts::new(&ports, &git);
+    let pr = PrPorts::new(&green, &shipcraft, &gh, &SystemClock);
+    let journaled = JournalPorts::new(&pr, &git, journal, journal, &SystemClock);
+    let resume = ResumePorts::new(&journaled, agents);
+    let ports = FixPorts::new(&resume, &shipcraft, &gh, &git);
+    orq_core::run_with_fixes(dir, item, base, SESSION_TIMEOUT, POLL, &ports, progress)
+}
+
+/// The `ItemCheckout` port of `orq run --worktree`: `run_with_fixes` in the checkout the core
+/// picked. After a signal, the watcher writes and exits: nothing after the inner run may
+/// remove the worktree or write a line (item 017).
+struct Checkout<'a> {
+    agents: &'a AgentCli,
+    journal: &'a JournalFiles,
+}
+impl ItemCheckout for Checkout<'_> {
+    fn run(&self, run: &CheckoutRun, progress: &mut dyn FnMut(&str)) -> Result<ItemRun, Refusal> {
+        let result = run_item(
+            run.dir(),
+            run.item(),
+            run.base(),
+            self.agents,
+            self.journal,
+            progress,
+        );
+        if INTERRUPTED.load(Ordering::SeqCst) {
+            wait_forever();
+        }
+        result
+    }
+}
+
 fn usage() -> ExitCode {
     eprintln!("{USAGE}");
     ExitCode::from(2)
@@ -257,10 +374,13 @@ fn usage() -> ExitCode {
 
 fn run(args: &[String]) -> ExitCode {
     let mut dry_run = false;
+    let mut worktree = false;
     let mut positional = Vec::new();
     for arg in args {
         if arg == "--dry-run" {
             dry_run = true;
+        } else if arg == "--worktree" {
+            worktree = true;
         } else if arg.starts_with('-') {
             return usage();
         } else {
@@ -274,8 +394,6 @@ fn run(args: &[String]) -> ExitCode {
     let shipcraft = ShipcraftCli::new(path);
     let items = ItemFiles::new(path);
     if !dry_run {
-        let git = GitCli::new(path);
-        let gh = GhCli::new(path);
         let agents = Arc::new(AgentCli::new());
         let journal = Arc::new(JournalFiles::new());
         if let Err(error) = watch_signals(Arc::clone(&agents), Arc::clone(&journal)) {
@@ -290,30 +408,37 @@ fn run(args: &[String]) -> ExitCode {
             );
             return ExitCode::from(1);
         }
-        let ports = RunPorts::new(
-            &shipcraft, &shipcraft, &shipcraft, &items, &git, &git, &*agents,
-        );
-        let green = GreenPorts::new(&ports, &git);
-        let pr = PrPorts::new(&green, &shipcraft, &gh, &SystemClock);
-        let journaled = JournalPorts::new(&pr, &git, &*journal, &*journal, &SystemClock);
-        let resume = ResumePorts::new(&journaled, &*agents);
-        let ports = FixPorts::new(&resume, &shipcraft, &gh, &git);
-        let mut progress = |line: &str| {
-            let mut stdout = std::io::stdout().lock();
-            let _ = writeln!(stdout, "{line}");
-            let _ = stdout.flush();
-            drop(stdout);
-            follow(line);
+        let result = if worktree {
+            *lock(&WORKTREE_RUN) = Some((project.to_owned(), item.to_owned()));
+            let mut progress = |line: &str| {
+                let mut stdout = std::io::stdout().lock();
+                // After a signal, the watcher's lines are the last ones (item 017).
+                if INTERRUPTED.load(Ordering::SeqCst) {
+                    return;
+                }
+                let _ = writeln!(stdout, "{line}");
+                let _ = stdout.flush();
+                drop(stdout);
+                follow(line);
+            };
+            let git = GitCli::new(path);
+            let lock = JournalFiles::new();
+            let checkout = Checkout {
+                agents: &agents,
+                journal: &journal,
+            };
+            let ports = WorktreePorts::new(&items, &git, &git, &lock, &SystemClock, &checkout);
+            orq_core::run_in_worktree(project, item, BASE, &ports, &mut progress)
+        } else {
+            let mut progress = |line: &str| {
+                let mut stdout = std::io::stdout().lock();
+                let _ = writeln!(stdout, "{line}");
+                let _ = stdout.flush();
+                drop(stdout);
+                follow(line);
+            };
+            run_item(project, item, BASE, &agents, &journal, &mut progress)
         };
-        let result = orq_core::run_with_fixes(
-            project,
-            item,
-            BASE,
-            SESSION_TIMEOUT,
-            POLL,
-            &ports,
-            &mut progress,
-        );
         finish(result.map(|_| ()).map_err(|refusal| refusal.to_string()));
     }
     match orq_core::dry_run(project, item, &shipcraft, &items) {

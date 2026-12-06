@@ -1,7 +1,10 @@
-//! Item 017 RED: data contracts and deliberately failing entry point.
+//! Item 017: `orq run --worktree`, which runs an item in its own linked git worktree
+//! `<main checkout>.orq/item-<id>`, and removes it after the merge when nothing would be lost.
+use crate::resume::clean;
 use crate::*;
 use std::path::{Path, PathBuf};
 #[derive(Debug, Clone, PartialEq, Eq)]
+/// One record of `git worktree list --porcelain`.
 pub struct WorktreeEntry {
     path: PathBuf,
     head: Option<Sha>,
@@ -51,14 +54,24 @@ impl WorktreeEntry {
         self.locked.as_deref()
     }
 }
+/// Port: the repository's worktrees. Never gains a required method.
 pub trait Worktrees {
+    /// Every record, in git's order; the first is the main worktree.
     fn list(&self) -> Result<Vec<WorktreeEntry>, ToolError>;
+    /// A new worktree at `path` with `branch`: a new branch from the tip of the branch `from`,
+    /// or, with `None`, the existing `branch`. Nothing may exist at `path`.
     fn add(&self, path: &Path, branch: &str, from: Option<&str>) -> Result<(), ToolError>;
+    /// Removes a worktree with no untracked or modified file, never forcing; then its parent
+    /// folder, only when that folder is empty.
     fn remove(&self, path: &Path) -> Result<(), ToolError>;
+    /// The worktree's own git dir, absolute.
     fn worktree_git_dir(&self, path: &Path) -> Result<PathBuf, ToolError>;
+    /// Deletes `refs/heads/<branch>` only while it points at `at`.
     fn delete_branch(&self, branch: &str, at: &Sha) -> Result<(), ToolError>;
+    /// Whether the tip of the branch `branch` holds the file `path` (relative to the top folder).
     fn holds(&self, branch: &str, path: &str) -> Result<bool, ToolError>;
 }
+/// What `ItemCheckout::run` runs: built by `run_in_worktree` only.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CheckoutRun {
     dir: String,
@@ -67,23 +80,36 @@ pub struct CheckoutRun {
     isolated: bool,
 }
 impl CheckoutRun {
+    fn new(dir: &str, item: &str, base: &str, isolated: bool) -> CheckoutRun {
+        Self {
+            dir: dir.into(),
+            item: item.into(),
+            base: base.into(),
+            isolated,
+        }
+    }
+    /// The checkout: `W`, or the project as given (choice 4, row 6).
     pub fn dir(&self) -> &str {
         &self.dir
     }
+    /// The item's id.
     pub fn item(&self) -> &str {
         &self.item
     }
+    /// `run_in_worktree`'s `base`.
     pub fn base(&self) -> &str {
         &self.base
     }
+    /// True only for orq's own worktree `W`.
     pub fn isolated(&self) -> bool {
         self.isolated
     }
 }
+/// Port: runs the item in one checkout and returns what `run_with_fixes` returns there.
 pub trait ItemCheckout {
     fn run(&self, run: &CheckoutRun, progress: &mut dyn FnMut(&str)) -> Result<ItemRun, Refusal>;
 }
-#[allow(dead_code)]
+/// The ports of `run_in_worktree`.
 pub struct WorktreePorts<'a> {
     items: &'a dyn ItemSource,
     vcs: &'a dyn VcsRead,
@@ -111,12 +137,403 @@ impl<'a> WorktreePorts<'a> {
         }
     }
 }
+
+/// `orq run --worktree` without `--dry-run`, in the order under item 017's Behavior.
 pub fn run_in_worktree(
-    _project: &str,
-    _item: &str,
-    _base: &str,
-    _ports: &WorktreePorts<'_>,
-    _progress: &mut dyn FnMut(&str),
+    project: &str,
+    item: &str,
+    base: &str,
+    ports: &WorktreePorts<'_>,
+    progress: &mut dyn FnMut(&str),
 ) -> Result<ItemRun, Refusal> {
-    Err(Refusal::new("orq", "stub", "stub", "stub"))
+    let before = Stage::BeforeBranch;
+    // 1. The item, its file and its branch.
+    let spec = ports.items.load(item).map_err(item_refusal)?;
+    let (path, branch) = item_branch(&spec)?;
+    // 2. The project's top folder.
+    let root = ports.vcs.root().map_err(|e| before.tool(e))?;
+    // 3. The worktrees; `W` sits beside the main one.
+    let records = ports.trees.list().map_err(|e| before.tool(e))?;
+    let main = records.first().ok_or_else(|| {
+        Refusal::new(
+            "orq",
+            "git worktree list failed",
+            "git listed no worktree",
+            "fix what git worktree list reported, then run again",
+        )
+    })?;
+    let mut folder = main.path().as_os_str().to_owned();
+    folder.push(".orq");
+    let tree = Tree {
+        ports,
+        project,
+        id: spec.id(),
+        base,
+        at: PathBuf::from(folder).join(format!("item-{}", spec.id())),
+        branch,
+    };
+    // 4. Choice 4's rows 2 to 9.
+    let added = match tree.row(&records, &root)? {
+        Row::Reuse => {
+            progress(&format!(
+                "orq: worktree {} reused for {}",
+                tree.w(),
+                tree.b()
+            ));
+            None
+        }
+        Row::Project => {
+            progress(&format!(
+                "orq: {} is checked out in {}; orq run goes on there, without a worktree",
+                tree.b(),
+                clean(&root.display().to_string())
+            ));
+            let run = CheckoutRun::new(project, spec.id(), base, false);
+            return ports.checkout.run(&run, progress);
+        }
+        // 5. The add.
+        Row::Add => Some(tree.add(path, &root, progress)?),
+    };
+    // 6. The run in `W`.
+    let run = CheckoutRun::new(&tree.at.to_string_lossy(), spec.id(), base, true);
+    match ports.checkout.run(&run, progress) {
+        Ok(run) => {
+            // 7. The removal after the merge.
+            progress(&tree.after_merge(run.head()));
+            Ok(run)
+        }
+        Err(refusal) => {
+            // 8. The removal of what this run made, or the kept line.
+            progress(&tree.after_refusal(added));
+            Err(refusal)
+        }
+    }
+}
+
+/// Which of choice 4's rows the item's branch is in, once the refusing rows are past.
+enum Row {
+    /// Row 5: the branch at `W`.
+    Reuse,
+    /// Row 6: the branch checked out in the project's top folder (the old layout).
+    Project,
+    /// Rows 8 and 9: no record has the branch.
+    Add,
+}
+
+/// What step 5 made: whether it made the branch too, and the commit `W` started at, when the
+/// list after the add showed it.
+struct Added {
+    fresh: bool,
+    start: Option<Sha>,
+}
+
+/// The names of one `run_in_worktree`: the project and base as given, the item's id and
+/// branch, and `W`.
+struct Tree<'t, 'p> {
+    ports: &'t WorktreePorts<'p>,
+    project: &'t str,
+    id: &'t str,
+    base: &'t str,
+    at: PathBuf,
+    branch: String,
+}
+impl Tree<'_, '_> {
+    /// `W`, as lines and refusals write it.
+    fn w(&self) -> String {
+        clean(&self.at.display().to_string())
+    }
+    /// The branch, as lines and refusals write it.
+    fn b(&self) -> String {
+        clean(&self.branch)
+    }
+    /// `orq run <project> <id> --worktree`, as lines and refusals write it.
+    fn again(&self) -> String {
+        format!("orq run {} {} --worktree", clean(self.project), self.id)
+    }
+
+    /// Choice 4's rows 2 to 9, in order; the refusing rows are refused here.
+    fn row(&self, records: &[WorktreeEntry], root: &Path) -> Result<Row, Refusal> {
+        let (w, b, again) = (self.w(), self.b(), self.again());
+        let mine = records
+            .iter()
+            .find(|record| record.branch() == Some(self.branch.as_str()));
+        if let Some(record) = mine {
+            let at = clean(&record.path().display().to_string());
+            if let Some(reason) = record.locked() {
+                let reason = if reason.is_empty() {
+                    "no reason given".to_owned()
+                } else {
+                    clean(reason)
+                };
+                return Err(Refusal::new(
+                    "orq",
+                    &format!("the worktree of {b} is locked ({reason}): {at}"),
+                    "git refuses to remove or reuse a locked worktree, and the reason initializing means a git worktree add was cut short",
+                    &format!(
+                        "if the reason is initializing, run git worktree unlock {at} && git worktree remove --force {at} ({b} and its commits stay), then run {again} again; otherwise ask whoever locked it"
+                    ),
+                ));
+            }
+            if record.prunable() {
+                return Err(Refusal::new(
+                    "orq",
+                    &format!("the worktree of {b} is gone: {at}"),
+                    &format!(
+                        "its folder was deleted, and git still lists it, so git refuses to check {b} out anywhere else"
+                    ),
+                    &format!(
+                        "run git worktree remove {at} (the folder is already gone; it drops only this record, and {b} and its commits stay), then run {again} again"
+                    ),
+                ));
+            }
+        }
+        if let Some(other) = records
+            .iter()
+            .find(|record| record.path() == self.at && record.branch() != Some(&self.branch))
+        {
+            let holds = match other.branch() {
+                Some(name) => clean(name),
+                None => "a detached HEAD".to_owned(),
+            };
+            return Err(Refusal::new(
+                "orq",
+                &format!("{w} is a worktree of {holds}, not of {b}"),
+                &format!(
+                    "orq makes item {}'s worktree at {w}, and git keeps that folder for another checkout",
+                    self.id
+                ),
+                &format!(
+                    "keep or move any work in {w} (git -C {w} status, git -C {w} log), then run git worktree remove {w} and {again} again"
+                ),
+            ));
+        }
+        let Some(record) = mine else {
+            return Ok(Row::Add);
+        };
+        if record.path() == self.at {
+            return Ok(Row::Reuse);
+        }
+        if record.path() == root {
+            return Ok(Row::Project);
+        }
+        let x = clean(&record.path().display().to_string());
+        Err(Refusal::new(
+            "orq",
+            &format!("{b} is checked out in {x}"),
+            &format!(
+                "orq run --worktree runs an item in the project checkout given or in its own worktree {w}, never in another checkout"
+            ),
+            &format!(
+                "run orq run {x} {} --worktree to go on there, or switch {x} to another branch, then run {again} again",
+                self.id
+            ),
+        ))
+    }
+
+    /// Step 5: the item file's checks (choice 13), then `git worktree add`, its line, and the
+    /// commit `W` starts at.
+    fn add(
+        &self,
+        path: &str,
+        root: &Path,
+        progress: &mut dyn FnMut(&str),
+    ) -> Result<Added, Refusal> {
+        let before = Stage::BeforeBranch;
+        let (vcs, trees) = (self.ports.vcs, self.ports.trees);
+        let (w, b, again) = (self.w(), self.b(), self.again());
+        let exists = vcs
+            .branch_exists(&self.branch)
+            .map_err(|e| before.tool(e))?;
+        let (from, start) = if exists {
+            (None, self.branch.as_str())
+        } else {
+            (Some(self.base), self.base)
+        };
+        let shown = clean(start);
+        let file = clean(path);
+        let next = format!("commit {file} on {shown}, then run {again} again");
+        let changed = vcs.changed_paths().map_err(|e| before.tool(e))?;
+        if changed.iter().any(|changed| changed == path) {
+            return Err(Refusal::new(
+                "orq",
+                &format!(
+                    "item file {file} has changes in {}",
+                    clean(&root.display().to_string())
+                ),
+                &format!(
+                    "orq makes the item's worktree from {shown}'s commit, so the sessions would read the committed item file, not these changes"
+                ),
+                &next,
+            ));
+        }
+        if !trees.holds(start, path).map_err(|e| before.tool(e))? {
+            return Err(Refusal::new(
+                "orq",
+                &format!("item file {file} is not committed on {shown}"),
+                &format!(
+                    "orq makes the item's worktree from {shown}, and the sessions read the item file there"
+                ),
+                &next,
+            ));
+        }
+        trees
+            .add(&self.at, &self.branch, from)
+            .map_err(|error| match error {
+                ToolError::Failed { what, detail } => Refusal::new(
+                    "orq",
+                    &format!("{} failed", clean(&what)),
+                    &clean(&detail),
+                    &format!(
+                        "fix what {} reported (move or delete {w} if nothing in it is yours), then run {again} again",
+                        clean(&what)
+                    ),
+                ),
+                other => before.tool(other),
+            })?;
+        match from {
+            Some(base) => progress(&format!(
+                "orq: worktree {w} created for {b} from {}",
+                clean(base)
+            )),
+            None => progress(&format!("orq: worktree {w} created for {b}")),
+        }
+        let start = trees.list().ok().and_then(|records| {
+            records
+                .iter()
+                .find(|record| self.on_branch(record))
+                .and_then(WorktreeEntry::head)
+        });
+        Ok(Added {
+            fresh: from.is_some(),
+            start,
+        })
+    }
+
+    /// Whether `record` is `W` with the item's branch.
+    fn on_branch(&self, record: &WorktreeEntry) -> bool {
+        record.path() == self.at && record.branch() == Some(self.branch.as_str())
+    }
+
+    /// Whether the list's record of `W` has the item's branch at `head`.
+    fn at_head(&self, records: &[WorktreeEntry], head: Sha) -> bool {
+        records
+            .iter()
+            .any(|record| self.on_branch(record) && record.head() == Some(head))
+    }
+
+    /// `W`'s run lock: `Ok(None)` when this run took it, the holder when another run has it,
+    /// and the reason when a port failed.
+    fn lock(&self) -> Result<Option<RunHolder>, String> {
+        let git_dir = self
+            .ports
+            .trees
+            .worktree_git_dir(&self.at)
+            .map_err(reason)?;
+        let now = self.ports.wall.now();
+        self.ports
+            .lock
+            .acquire(&git_dir, self.id, now)
+            .map_err(reason)
+    }
+
+    /// The line for a run lock another run holds.
+    fn held(&self, holder: &RunHolder) -> String {
+        format!(
+            "orq: worktree {} kept: another orq run holds it ({})",
+            self.w(),
+            clean(holder.path())
+        )
+    }
+
+    /// Step 7: removes `W` after the merge when nothing would be lost; the line that says so.
+    fn after_merge(&self, head: Sha) -> String {
+        let (w, b) = (self.w(), self.b());
+        match self.lock() {
+            Err(reason) => format!("orq: worktree {w} kept: {reason}"),
+            Ok(Some(holder)) => self.held(&holder),
+            Ok(None) => {
+                let line = match self.ports.trees.list() {
+                    Err(error) => format!("orq: worktree {w} kept: {}", reason(error)),
+                    Ok(records) if !self.at_head(&records, head) => format!(
+                        "orq: worktree {w} kept: it is not on {b} at the merged head {}",
+                        head.as_str()
+                    ),
+                    Ok(_) => match self.ports.trees.remove(&self.at) {
+                        Ok(()) => format!("orq: worktree {w} removed; {b} stays"),
+                        Err(error) => format!("orq: worktree {w} kept: {}", reason(error)),
+                    },
+                };
+                self.ports.lock.release();
+                line
+            }
+        }
+    }
+
+    /// Step 8: removes `W` (and the branch, when this run made it) when this run made `W` and
+    /// left no commit there; else the kept line `K`.
+    fn after_refusal(&self, added: Option<Added>) -> String {
+        match self.lock() {
+            Err(_) => self.kept(),
+            Ok(Some(holder)) => self.held(&holder),
+            Ok(None) => {
+                let removed = match added {
+                    Some(Added {
+                        fresh,
+                        start: Some(start),
+                    }) => {
+                        let clean_at_start = self
+                            .ports
+                            .trees
+                            .list()
+                            .is_ok_and(|records| self.at_head(&records, start));
+                        (clean_at_start && self.ports.trees.remove(&self.at).is_ok())
+                            .then_some((fresh, start))
+                    }
+                    _ => None,
+                };
+                self.ports.lock.release();
+                match removed {
+                    None => self.kept(),
+                    Some((true, start)) => self.delete_branch(start),
+                    Some((false, _)) => format!(
+                        "orq: worktree {} removed: the run left no commit there; {} stays",
+                        self.w(),
+                        self.b()
+                    ),
+                }
+            }
+        }
+    }
+
+    /// Deletes the branch this run made, at the commit it started at; the line that says so.
+    fn delete_branch(&self, start: Sha) -> String {
+        let (w, b) = (self.w(), self.b());
+        match self.ports.trees.delete_branch(&self.branch, &start) {
+            Ok(()) => format!(
+                "orq: worktree {w} removed and {b} deleted: the run left no commit there; follow the refusal's Next on {}, not on {b}, then run {}",
+                clean(self.base),
+                self.again()
+            ),
+            Err(error) => format!("orq: worktree {w} removed; {b} kept: {}", reason(error)),
+        }
+    }
+
+    /// Choice 10's kept line `K`.
+    fn kept(&self) -> String {
+        let (w, b) = (self.w(), self.b());
+        format!(
+            "orq: worktree {w} kept for {b}; run the Next line's commands in {w} (git switch {} fails there), then go on with {}; to start over, once no orq run or session uses it: git worktree remove {w} && git branch -D {b} (this drops every commit on {b})",
+            clean(self.base),
+            self.again()
+        )
+    }
+}
+
+/// A port error after the add, as the kept lines name it.
+fn reason(error: ToolError) -> String {
+    clean(&match error {
+        ToolError::Failed { what, detail } => format!("{what} failed: {detail}"),
+        ToolError::Missing { program } => format!("{program} is not installed or not on PATH"),
+        ToolError::Refused(refusal) => refusal.what().to_owned(),
+    })
 }

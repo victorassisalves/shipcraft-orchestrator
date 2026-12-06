@@ -453,42 +453,150 @@ impl orq_core::VcsRange for GitCli {
     }
 }
 
-// Item 017 RED stubs.
+/// One `git worktree list --porcelain -z` record, its lines without their NULs.
+fn worktree_entry(lines: &[&str]) -> Result<orq_core::WorktreeEntry, ToolError> {
+    const WHAT: &str = "git worktree list";
+    let failed = |detail: String| ToolError::Failed {
+        what: WHAT.into(),
+        detail,
+    };
+    let path = lines
+        .iter()
+        .find_map(|line| line.strip_prefix("worktree "))
+        .ok_or_else(|| failed(format!("a record has no worktree line: {lines:?}")))?;
+    let mut entry = orq_core::WorktreeEntry::new(Path::new(path));
+    for line in lines {
+        let (key, value) = line.split_once(' ').unwrap_or((line, ""));
+        entry = match key {
+            "HEAD" => match Sha::parse(value) {
+                Some(head) => entry.with_head(head),
+                None => entry,
+            },
+            "branch" => match value.strip_prefix("refs/heads/") {
+                Some(name) => entry.with_branch(name),
+                None => entry,
+            },
+            "prunable" => entry.with_prunable(),
+            "locked" => entry.with_locked(value),
+            _ => entry,
+        };
+    }
+    Ok(entry)
+}
+
 impl orq_core::Worktrees for GitCli {
     fn list(&self) -> Result<Vec<orq_core::WorktreeEntry>, ToolError> {
-        Err(ToolError::Failed {
-            what: "stub".into(),
-            detail: "stub".into(),
-        })
+        const WHAT: &str = "git worktree list";
+        let stdout = self.stdout(WHAT, &["worktree", "list", "--porcelain", "-z"])?;
+        let text = String::from_utf8(stdout).map_err(|e| ToolError::Failed {
+            what: WHAT.into(),
+            detail: format!(
+                "a path is not UTF-8: {}",
+                String::from_utf8_lossy(e.as_bytes())
+            ),
+        })?;
+        // Each line ends with NUL, and an empty line (a lone NUL) ends each record.
+        let mut entries = Vec::new();
+        let mut record: Vec<&str> = Vec::new();
+        for line in text.split('\0') {
+            if line.is_empty() {
+                if !record.is_empty() {
+                    entries.push(worktree_entry(&record)?);
+                    record.clear();
+                }
+            } else {
+                record.push(line);
+            }
+        }
+        if !record.is_empty() {
+            entries.push(worktree_entry(&record)?);
+        }
+        Ok(entries)
     }
-    fn add(&self, _path: &Path, _branch: &str, _from: Option<&str>) -> Result<(), ToolError> {
-        Err(ToolError::Failed {
-            what: "stub".into(),
-            detail: "stub".into(),
-        })
+
+    fn add(&self, path: &Path, branch: &str, from: Option<&str>) -> Result<(), ToolError> {
+        const WHAT: &str = "git worktree add";
+        // git makes the branch before it checks the path (item 017 fact 5).
+        if std::fs::symlink_metadata(path).is_ok() {
+            return Err(ToolError::Failed {
+                what: WHAT.into(),
+                detail: format!("{} already exists", path.display()),
+            });
+        }
+        let shown = path.to_str().ok_or_else(|| ToolError::Failed {
+            what: WHAT.into(),
+            detail: format!("the path is not UTF-8: {}", path.display()),
+        })?;
+        let output = match from {
+            Some(from) => {
+                let start = format!("refs/heads/{from}");
+                self.stdout(
+                    WHAT,
+                    &["worktree", "add", "-b", branch, "--", shown, &start],
+                )
+            }
+            None => self.stdout(WHAT, &["worktree", "add", "--", shown, branch]),
+        };
+        output.map(|_| ())
     }
-    fn remove(&self, _path: &Path) -> Result<(), ToolError> {
-        Err(ToolError::Failed {
-            what: "stub".into(),
-            detail: "stub".into(),
-        })
+
+    fn remove(&self, path: &Path) -> Result<(), ToolError> {
+        const WHAT: &str = "git worktree remove";
+        let shown = path.to_str().ok_or_else(|| ToolError::Failed {
+            what: WHAT.into(),
+            detail: format!("the path is not UTF-8: {}", path.display()),
+        })?;
+        self.stdout(WHAT, &["worktree", "remove", "--", shown])?;
+        // Only an empty parent goes: `remove_dir` never removes a folder that holds anything.
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::remove_dir(parent);
+        }
+        Ok(())
     }
-    fn worktree_git_dir(&self, _path: &Path) -> Result<PathBuf, ToolError> {
-        Err(ToolError::Failed {
-            what: "stub".into(),
-            detail: "stub".into(),
-        })
+
+    fn worktree_git_dir(&self, path: &Path) -> Result<PathBuf, ToolError> {
+        let worktree = GitCli {
+            project: path.to_owned(),
+            program: self.program.clone(),
+            environment: self.environment.clone(),
+        };
+        worktree.rev_parse_dir("--git-dir")
     }
-    fn delete_branch(&self, _branch: &str, _at: &Sha) -> Result<(), ToolError> {
-        Err(ToolError::Failed {
-            what: "stub".into(),
-            detail: "stub".into(),
-        })
+
+    fn delete_branch(&self, branch: &str, at: &Sha) -> Result<(), ToolError> {
+        let reference = format!("refs/heads/{branch}");
+        self.stdout(
+            "git update-ref",
+            &["update-ref", "-d", &reference, at.as_str()],
+        )
+        .map(|_| ())
     }
-    fn holds(&self, _branch: &str, _path: &str) -> Result<bool, ToolError> {
-        Err(ToolError::Failed {
-            what: "stub".into(),
-            detail: "stub".into(),
+
+    fn holds(&self, branch: &str, path: &str) -> Result<bool, ToolError> {
+        if path.is_empty() || path.starts_with('/') || path.split('/').any(|part| part == "..") {
+            return Ok(false);
+        }
+        const WHAT: &str = "git ls-tree";
+        let reference = format!("refs/heads/{branch}");
+        let stdout = self.stdout(
+            WHAT,
+            &[
+                "--literal-pathspecs",
+                "ls-tree",
+                "-z",
+                "--full-tree",
+                &reference,
+                "--",
+                path,
+            ],
+        )?;
+        let entries = records(WHAT, &stdout)?;
+        // Each entry is "<mode> SP <type> SP <object> TAB <path>".
+        Ok(match &entries[..] {
+            [entry] => entry
+                .split_once('\t')
+                .is_some_and(|(meta, name)| name == path && meta.split(' ').nth(1) == Some("blob")),
+            _ => false,
         })
     }
 }

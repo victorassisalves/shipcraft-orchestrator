@@ -402,93 +402,153 @@ pub fn run_pr(
     ports: &PrPorts<'_>,
     progress: &mut dyn FnMut(&str),
 ) -> Result<PrRun, Refusal> {
+    let run = ports.green.run;
+    let plan = dry_run(project, item, run.shipcraft, run.items)?;
+    behavior_lane(plan, base, timeout, poll, ports, progress)
+}
+
+/// `run_pr` from the plan `dry_run` gave: item 007's steps, then the PR stage with item 009's
+/// title and body.
+fn behavior_lane(
+    plan: Plan,
+    base: &str,
+    timeout: Duration,
+    poll: Duration,
+    ports: &PrPorts<'_>,
+    progress: &mut dyn FnMut(&str),
+) -> Result<PrRun, Refusal> {
     // 1. Item 007's steps, up to the closed lock.
     let GreenDone {
         plan,
         branch,
         lock,
         mut tracked,
-    } = green_steps(project, item, base, timeout, ports.green, progress)?;
+    } = green_steps(plan, base, timeout, ports.green, progress)?;
     let spec = plan.item();
     let id = spec.id();
-    let after = Stage::AfterBranch {
-        base,
-        branch: &branch,
-    };
 
-    // 2. The commit whose lock closed.
-    let text = ports.green.history.head().map_err(|e| after.tool(e))?;
-    let head = Sha::parse(&text).ok_or_else(|| {
-        after.refuse(
-            &format!("HEAD of {branch} is not a commit id: {text}"),
-            "orq reads CI and review only for a full commit id",
-            "",
-        )
-    })?;
-
-    // 3. `shipcraft pr`, with orq's title and body (choices 2 and 3).
+    // 3's title and body (choices 2 and 3).
     let title = format!("feat: item {id}, {}", spec.title());
     let body = format!(
         "Item {id}: {}\n\nItem file: {}\nOpened by orq run on {branch}. orq never merges; the owner does (ADR-009).\n",
         spec.title(),
         spec.path().unwrap_or_default()
     );
-    progress(&format!("orq: shipcraft pr started: {title}"));
-    let refused = match ports.pr.pr(&title, &body) {
-        Ok(()) => {
-            progress("orq: shipcraft pr ended: exit 0");
-            None
-        }
-        Err(ToolError::Refused(refusal)) => {
-            progress("orq: shipcraft pr ended: refused");
-            Some(refusal)
-        }
-        Err(error) => return Err(port_refusal(error, &pr_next(&branch))),
-    };
-
-    // 4 to 6. The facts, never Shipcraft's words (choices 5 and 6).
-    let judge = Judge {
-        hosting: ports.hosting,
+    let stage = PrStage {
+        ports,
+        base,
         branch: &branch,
-        head,
-        refused: refused.as_ref(),
-    };
-    let pr = match judge.judge(&mut tracked, progress) {
-        Ok(pr) => pr,
-        Err(Stop::Shipcraft(refusal) | Stop::Hosting(refusal)) => return Err(refusal),
-        Err(Stop::Orq(refusal)) => {
-            if let Some(shipcraft) = &refused {
-                progress("orq: shipcraft pr refused:");
-                for line in shipcraft.text().lines() {
-                    progress(&shown_line(line));
-                }
-            }
-            return Err(refusal);
-        }
-    };
-
-    // 7. The wait for the owner's merge (choice 10).
-    let wait = Wait {
-        hosting: ports.hosting,
-        clock: ports.clock,
+        id,
         poll,
-        branch: &branch,
-        head,
-        number: pr.number(),
-        url: safe(pr.url()),
     };
-    let merge_commit = wait.wait(&mut tracked, progress)?;
-    progress(&format!("orq: merged {}", merge_commit.as_str()));
-    progress(&format!("orq: done: item {id}"));
+    let done = stage.run(&title, &body, &mut tracked, progress)?;
     Ok(PrRun {
         item: spec.clone(),
         branch: branch.clone(),
         lock,
-        number: wait.number,
-        url: wait.url,
-        head,
-        merge_commit,
+        number: done.number,
+        url: done.url,
+        head: done.head,
+        merge_commit: done.merge_commit,
     })
+}
+
+/// What the PR stage leaves: the merged PR.
+struct PrDone {
+    number: u64,
+    url: String,
+    head: Sha,
+    merge_commit: Sha,
+}
+
+/// Item 009's steps 2 to 7, on either lane: the head, `shipcraft pr` with the caller's title
+/// and body, the PR and its statuses, and the wait, ending with `orq: done: item <id>`.
+struct PrStage<'s> {
+    ports: &'s PrPorts<'s>,
+    base: &'s str,
+    branch: &'s str,
+    id: &'s str,
+    poll: Duration,
+}
+impl PrStage<'_> {
+    fn run(
+        &self,
+        title: &str,
+        body: &str,
+        tracked: &mut Item,
+        progress: &mut dyn FnMut(&str),
+    ) -> Result<PrDone, Refusal> {
+        let (ports, branch) = (self.ports, self.branch);
+        let after = Stage::AfterBranch {
+            base: self.base,
+            branch,
+        };
+
+        // 2. The commit the green fact names.
+        let text = ports.green.history.head().map_err(|e| after.tool(e))?;
+        let head = Sha::parse(&text).ok_or_else(|| {
+            after.refuse(
+                &format!("HEAD of {branch} is not a commit id: {text}"),
+                "orq reads CI and review only for a full commit id",
+                "",
+            )
+        })?;
+
+        // 3. `shipcraft pr`, with orq's title and body.
+        progress(&format!("orq: shipcraft pr started: {title}"));
+        let refused = match ports.pr.pr(title, body) {
+            Ok(()) => {
+                progress("orq: shipcraft pr ended: exit 0");
+                None
+            }
+            Err(ToolError::Refused(refusal)) => {
+                progress("orq: shipcraft pr ended: refused");
+                Some(refusal)
+            }
+            Err(error) => return Err(port_refusal(error, &pr_next(branch))),
+        };
+
+        // 4 to 6. The facts, never Shipcraft's words (choices 5 and 6).
+        let judge = Judge {
+            hosting: ports.hosting,
+            branch,
+            head,
+            refused: refused.as_ref(),
+        };
+        let pr = match judge.judge(tracked, progress) {
+            Ok(pr) => pr,
+            Err(Stop::Shipcraft(refusal) | Stop::Hosting(refusal)) => return Err(refusal),
+            Err(Stop::Orq(refusal)) => {
+                if let Some(shipcraft) = &refused {
+                    progress("orq: shipcraft pr refused:");
+                    for line in shipcraft.text().lines() {
+                        progress(&shown_line(line));
+                    }
+                }
+                return Err(refusal);
+            }
+        };
+
+        // 7. The wait for the owner's merge (choice 10).
+        let wait = Wait {
+            hosting: ports.hosting,
+            clock: ports.clock,
+            poll: self.poll,
+            branch,
+            head,
+            number: pr.number(),
+            url: safe(pr.url()),
+        };
+        let merge_commit = wait.wait(tracked, progress)?;
+        progress(&format!("orq: merged {}", merge_commit.as_str()));
+        progress(&format!("orq: done: item {}", self.id));
+        Ok(PrDone {
+            number: wait.number,
+            url: wait.url,
+            head,
+            merge_commit,
+        })
+    }
 }
 
 /// How many failed reads in a row end the wait.
@@ -613,3 +673,7 @@ pub fn interrupted_pr_refusal(signal: &str, branch: &str, pr: Option<(u64, &str)
         ),
     }
 }
+
+// Item 010: the mechanical lane, and `run_item` on either lane.
+mod item;
+pub use item::*;

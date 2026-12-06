@@ -452,3 +452,43 @@ impl orq_core::VcsRange for GitCli {
         Ok(sorted(records(WHAT, &stdout)?))
     }
 }
+
+// Item 017 RED stubs.
+impl orq_core::Worktrees for GitCli {
+    fn list(&self) -> Result<Vec<orq_core::WorktreeEntry>, ToolError> {
+        Err(ToolError::Failed {
+            what: "stub".into(),
+            detail: "stub".into(),
+        })
+    }
+    fn add(&self, _path: &Path, _branch: &str, _from: Option<&str>) -> Result<(), ToolError> {
+        Err(ToolError::Failed {
+            what: "stub".into(),
+            detail: "stub".into(),
+        })
+    }
+    fn remove(&self, _path: &Path) -> Result<(), ToolError> {
+        Err(ToolError::Failed {
+            what: "stub".into(),
+            detail: "stub".into(),
+        })
+    }
+    fn worktree_git_dir(&self, _path: &Path) -> Result<PathBuf, ToolError> {
+        Err(ToolError::Failed {
+            what: "stub".into(),
+            detail: "stub".into(),
+        })
+    }
+    fn delete_branch(&self, _branch: &str, _at: &Sha) -> Result<(), ToolError> {
+        Err(ToolError::Failed {
+            what: "stub".into(),
+            detail: "stub".into(),
+        })
+    }
+    fn holds(&self, _branch: &str, _path: &str) -> Result<bool, ToolError> {
+        Err(ToolError::Failed {
+            what: "stub".into(),
+            detail: "stub".into(),
+        })
+    }
+}

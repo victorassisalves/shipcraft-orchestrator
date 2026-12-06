@@ -1932,3 +1932,6 @@ pub use resume::*;
 
 mod fix;
 pub use fix::*;
+
+mod worktree;
+pub use worktree::*;

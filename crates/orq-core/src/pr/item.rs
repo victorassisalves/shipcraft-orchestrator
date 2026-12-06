@@ -67,6 +67,26 @@ pub struct ItemRun {
     merge_commit: Sha,
 }
 impl ItemRun {
+    pub fn new(
+        item: ItemSpec,
+        branch: &str,
+        lock: Option<&str>,
+        number: u64,
+        url: &str,
+        head: Sha,
+        merge_commit: Sha,
+    ) -> ItemRun {
+        Self {
+            item,
+            branch: branch.into(),
+            lock: lock.map(str::to_owned),
+            number,
+            url: url.into(),
+            head,
+            merge_commit,
+        }
+    }
+
     pub fn item(&self) -> &ItemSpec {
         &self.item
     }

@@ -19,5 +19,7 @@ orq-adapter-item-files = { path = "../orq-adapter-item-files" }
 orq-adapter-agent = { path = "../orq-adapter-agent" }
 orq-adapter-git = { path = "../orq-adapter-git" }
 
+signal-hook = "0.4"
+
 [lints]
 workspace = true

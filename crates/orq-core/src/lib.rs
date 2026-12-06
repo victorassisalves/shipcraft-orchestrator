@@ -1623,13 +1623,30 @@ impl GreenFacts<'_> {
     }
 }
 
-/// Builds the interruption refusal (item 008); RED stub.
+/// The refusal `orq run` writes when SIGINT, SIGTERM or SIGHUP interrupts it (item 008
+/// choice 9). `signal` is the signal's name as written ("SIGINT"); `session` is the phase and
+/// agent of the session that was stopped, or `None`; `branch` is the item's branch once it
+/// was created, else `None`; `base` is used only with a branch. Pure: reads nothing.
 pub fn interrupted_refusal(
     signal: &str,
     session: Option<(Phase, &str)>,
     branch: Option<&str>,
     base: &str,
 ) -> Refusal {
-    let _ = (signal, session, branch, base);
-    Refusal::new("orq", "stub", "stub", "stub")
+    let why = match session {
+        Some((phase, agent)) => format!(
+            "orq got {signal} during the {} session ({agent}) and stopped that session's process group",
+            phase.name()
+        ),
+        None => format!("orq got {signal} while no agent session ran"),
+    };
+    let stage = match branch {
+        Some(branch) => Stage::AfterBranch { base, branch },
+        None => Stage::BeforeBranch,
+    };
+    stage.refuse(
+        "orq run was interrupted",
+        &why,
+        "run orq run again; if it refuses because the item's branch exists, follow its Next line",
+    )
 }

@@ -24,11 +24,71 @@ pub struct AgentCli {
     claude: PathBuf,
     /// `None`: orq's own environment, read when a session starts.
     environment: Option<Vec<(OsString, OsString)>>,
+    /// The session this runner runs, and whether `stop_session` was called (item 008).
+    state: Mutex<State>,
 }
+
+/// How long `stop_session` waits after the group's SIGTERM before its SIGKILL.
+const STOP_GRACE: Duration = Duration::from_secs(3);
+
+/// A session `run` started and has not finished yet.
+#[derive(Clone)]
+struct Running {
+    pgid: u32,
+    phase: Phase,
+    agent: Agent,
+    /// Codex's `-o` folder, which a stopped `run` never removes.
+    output: Option<PathBuf>,
+}
+
+#[derive(Default)]
+struct State {
+    stopped: bool,
+    running: Option<Running>,
+}
+
 impl AgentCli {
-    /// Stops the current session (item 008); inert RED stub.
+    /// Marks this runner stopped. If it is running a session: sends SIGTERM to the session's
+    /// process group, then SIGKILL to the group after 3 s if anything is left, removes codex's
+    /// `-o` folder, and returns the phase and agent ("codex" or "claude") of that session once
+    /// the group is empty or the SIGKILL was sent. Returns `None` at once when no session runs,
+    /// and on any call after the first. From the first call on, `run` never returns and starts
+    /// no session.
     pub fn stop_session(&self) -> Option<(Phase, &'static str)> {
-        None
+        let running = {
+            let mut state = self.lock();
+            if state.stopped {
+                return None;
+            }
+            state.stopped = true;
+            state.running.clone()?
+        };
+        signal_group("TERM", running.pgid);
+        let until = Instant::now() + STOP_GRACE;
+        loop {
+            if group_is_empty(running.pgid) {
+                break;
+            }
+            if Instant::now() >= until {
+                signal_group("KILL", running.pgid);
+                break;
+            }
+            std::thread::sleep(POLL);
+        }
+        if let Some(output) = &running.output {
+            let _ = fs::remove_dir_all(output);
+        }
+        Some((running.phase, running.agent.name()))
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, State> {
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn is_stopped(&self) -> bool {
+        self.lock().stopped
     }
 
     /// `codex` and `claude` from the PATH of the child's environment (`Missing { program: "codex" }`
@@ -38,6 +98,7 @@ impl AgentCli {
             codex: PathBuf::from("codex"),
             claude: PathBuf::from("claude"),
             environment: None,
+            state: Mutex::default(),
         }
     }
     /// Runs these programs; a missing one is `Missing { program: <that path> }`.
@@ -46,6 +107,7 @@ impl AgentCli {
             codex: codex.to_owned(),
             claude: claude.to_owned(),
             environment: None,
+            state: Mutex::default(),
         }
     }
     /// The child's base environment is exactly these variables, minus every `SHIPCRAFT_*` one.
@@ -104,8 +166,31 @@ fn option(value: &Option<String>) -> Option<&str> {
     value.as_deref().filter(|text| !text.trim().is_empty())
 }
 
+/// Parks the calling thread for good: a stopped runner's `run` never returns (item 008 choice 6).
+fn wait_forever() -> ! {
+    loop {
+        std::thread::park();
+    }
+}
+
 impl AgentRunner for AgentCli {
     fn run(&self, request: &SessionRequest) -> Result<SessionEnd, ToolError> {
+        if self.is_stopped() {
+            wait_forever();
+        }
+        let result = self.run_session(request);
+        let mut state = self.lock();
+        if state.stopped {
+            drop(state);
+            wait_forever();
+        }
+        state.running = None;
+        result
+    }
+}
+
+impl AgentCli {
+    fn run_session(&self, request: &SessionRequest) -> Result<SessionEnd, ToolError> {
         let role = request.role();
         let agent = match role.agent.as_str() {
             "codex" => Agent::Codex,
@@ -178,9 +263,25 @@ impl AgentRunner for AgentCli {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .process_group(0);
+        // The check and the spawn share one locked step, so a session never starts unseen.
+        let mut state = self.lock();
+        if state.stopped {
+            drop(state);
+            drop(output_dir);
+            wait_forever();
+        }
         let started = Instant::now();
         let child = match command.spawn() {
-            Ok(child) => child,
+            Ok(child) => {
+                state.running = Some(Running {
+                    pgid: child.id(),
+                    phase: request.phase(),
+                    agent,
+                    output: output_dir.as_ref().map(|out| out.path.clone()),
+                });
+                drop(state);
+                child
+            }
             Err(error) if error.kind() == ErrorKind::NotFound => {
                 return Err(ToolError::Missing {
                     program: program.to_string_lossy().into_owned(),
@@ -194,7 +295,7 @@ impl AgentRunner for AgentCli {
             }
         };
         let deadline = started.checked_add(request.timeout());
-        let session = supervise(child, deadline);
+        let session = self.supervise(child, deadline);
 
         let end = match agent {
             Agent::Codex => {
@@ -357,51 +458,82 @@ const SIGKILL: i32 = 9;
 
 /// Kills the whole process group with SIGKILL, once, ignoring any failure.
 fn kill_group(pgid: u32) {
-    let _ = Command::new("/bin/kill")
-        .args(["-s", "KILL", "--", &format!("-{pgid}")])
+    signal_group("KILL", pgid);
+}
+
+/// `/bin/kill -s <signal> -- -<pgid>` with no standard streams; its result.
+fn group_kill(signal: &str, pgid: u32) -> std::io::Result<ExitStatus> {
+    Command::new("/bin/kill")
+        .args(["-s", signal, "--", &format!("-{pgid}")])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .status();
+        .status()
 }
 
-/// Waits for the session's end or its deadline, reading both pipes meanwhile, then kills
-/// what remains of its process group. The session timed out only when the deadline passed,
-/// orq sent the kill, and the process ended by SIGKILL; an end with an exit code, or by
-/// another signal, is never a timeout.
-fn supervise(mut child: Child, deadline: Option<Instant>) -> Session {
-    let pgid = child.id();
-    let stdout: Option<Drain> = drain(child.stdout.take());
-    let stderr: Option<Drain> = drain(child.stderr.take());
-    let mut timed_out = false;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                kill_group(pgid);
-                break Some(status);
-            }
-            Ok(None) => {}
-            Err(_) => {
-                kill_group(pgid);
-                break child.wait().ok();
-            }
+/// Sends `signal` to the whole process group, once, ignoring any failure.
+fn signal_group(signal: &str, pgid: u32) {
+    let _ = group_kill(signal, pgid);
+}
+
+/// The group is empty (or holds only an unreaped leader on macOS) when the probe ran and
+/// failed; a probe that cannot be started counts as "not empty".
+fn group_is_empty(pgid: u32) -> bool {
+    group_kill("0", pgid).is_ok_and(|status| !status.success())
+}
+
+impl AgentCli {
+    /// Kills the session's group unless the runner was stopped, in the same locked step, so
+    /// a group that `stop_session` is stopping keeps its whole grace (item 008 choice 5).
+    fn kill_group_unless_stopped(&self, pgid: u32) -> bool {
+        let state = self.lock();
+        if state.stopped {
+            return false;
         }
-        if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
-            kill_group(pgid);
-            let status = child.wait().ok();
-            // The session may have exited by itself between `try_wait` and the kill's
-            // delivery: only an end by SIGKILL is the timeout's doing.
-            timed_out = status.is_some_and(|status| status.signal() == Some(SIGKILL));
-            break status;
+        kill_group(pgid);
+        true
+    }
+
+    /// Waits for the session's end or its deadline, reading both pipes meanwhile, then kills
+    /// what remains of its process group. The session timed out only when the deadline passed,
+    /// orq sent the kill, and the process ended by SIGKILL; an end with an exit code, or by
+    /// another signal, is never a timeout. Once the runner is stopped, it sends no kill and
+    /// only reaps the leader.
+    fn supervise(&self, mut child: Child, deadline: Option<Instant>) -> Session {
+        let pgid = child.id();
+        let stdout: Option<Drain> = drain(child.stdout.take());
+        let stderr: Option<Drain> = drain(child.stderr.take());
+        let mut timed_out = false;
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => {
+                    self.kill_group_unless_stopped(pgid);
+                    break Some(status);
+                }
+                Ok(None) => {}
+                Err(_) => {
+                    self.kill_group_unless_stopped(pgid);
+                    break child.wait().ok();
+                }
+            }
+            if deadline.is_some_and(|deadline| Instant::now() >= deadline)
+                && self.kill_group_unless_stopped(pgid)
+            {
+                let status = child.wait().ok();
+                // The session may have exited by itself between `try_wait` and the kill's
+                // delivery: only an end by SIGKILL is the timeout's doing.
+                timed_out = status.is_some_and(|status| status.signal() == Some(SIGKILL));
+                break status;
+            }
+            std::thread::sleep(POLL);
+        };
+        let until = Instant::now() + OUTPUT_GRACE;
+        Session {
+            status,
+            timed_out,
+            stdout: stdout.map(|d| d.finish(until)).unwrap_or_default(),
+            stderr: stderr.map(|d| d.finish(until)).unwrap_or_default(),
         }
-        std::thread::sleep(POLL);
-    };
-    let until = Instant::now() + OUTPUT_GRACE;
-    Session {
-        status,
-        timed_out,
-        stdout: stdout.map(|d| d.finish(until)).unwrap_or_default(),
-        stderr: stderr.map(|d| d.finish(until)).unwrap_or_default(),
     }
 }
 

@@ -5,7 +5,7 @@ use orq_adapter_agent::AgentCli;
 use orq_adapter_git::GitCli;
 use orq_adapter_item_files::ItemFiles;
 use orq_adapter_shipcraft::ShipcraftCli;
-use orq_core::RunPorts;
+use orq_core::{GreenPorts, RunPorts};
 use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
@@ -14,8 +14,8 @@ use std::time::Duration;
 const USAGE: &str = "orq: usage: orq run <project> <item> [--dry-run] | orq --version";
 /// The branch every item starts from in 0.1 (a later item adds `--base`).
 const BASE: &str = "main";
-/// How long the RED session may run in 0.1.
-const RED_TIMEOUT: Duration = Duration::from_secs(60 * 60);
+/// How long each session (the RED, then the GREEN) may run in 0.1.
+const SESSION_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 
 fn usage() -> ExitCode {
     eprintln!("{USAGE}");
@@ -46,12 +46,20 @@ fn run(args: &[String]) -> ExitCode {
         let ports = RunPorts::new(
             &shipcraft, &shipcraft, &shipcraft, &items, &git, &git, &agents,
         );
+        let ports = GreenPorts::new(&ports, &git);
         let mut progress = |line: &str| {
             let mut stdout = std::io::stdout().lock();
             let _ = writeln!(stdout, "{line}");
             let _ = stdout.flush();
         };
-        return match orq_core::run_red(project, item, BASE, RED_TIMEOUT, &ports, &mut progress) {
+        return match orq_core::run_green(
+            project,
+            item,
+            BASE,
+            SESSION_TIMEOUT,
+            &ports,
+            &mut progress,
+        ) {
             Ok(_) => ExitCode::SUCCESS,
             Err(refusal) => {
                 eprintln!("{refusal}");

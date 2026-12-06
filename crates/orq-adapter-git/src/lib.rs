@@ -1,10 +1,10 @@
-//! Adapter: version control through the `git` program, behind the core's `VcsRead` and
-//! `VcsWrite` ports (ADR-004). Every git child runs in the project with standard input
+//! Adapter: version control through the `git` program, behind the core's `VcsRead`,
+//! `VcsWrite` and `VcsHistory` ports (ADR-004). Every git child runs in the project with standard input
 //! `/dev/null`, every inherited `GIT_*` variable removed, and `GIT_CEILING_DIRECTORIES`
 //! set to the canonical parent of the canonical project, so git never finds a repository
 //! above the project.
 
-use orq_core::{Refusal, ToolError, VcsRead, VcsWrite};
+use orq_core::{Refusal, Sha, ToolError, VcsHistory, VcsRead, VcsWrite};
 use std::ffi::OsString;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -343,14 +343,56 @@ fn one_line(text: &str, fallback: &str) -> String {
     }
 }
 
-impl orq_core::VcsHistory for GitCli {
+impl VcsHistory for GitCli {
     fn head(&self) -> Result<String, ToolError> {
-        todo!("item 007 RED stub")
+        const WHAT: &str = "git rev-parse";
+        let stdout = self.stdout(WHAT, &["rev-parse", "--verify", "HEAD^{commit}"])?;
+        let id = String::from_utf8(stdout).map_err(|_| ToolError::Failed {
+            what: WHAT.into(),
+            detail: "the commit id is not UTF-8".into(),
+        })?;
+        let id = id.trim_end_matches(['\n', '\r']);
+        if id.is_empty() {
+            return Err(ToolError::Failed {
+                what: WHAT.into(),
+                detail: "git printed no commit id".into(),
+            });
+        }
+        Ok(id.to_owned())
     }
-    fn contains(&self, _commit: &str) -> Result<bool, ToolError> {
-        todo!("item 007 RED stub")
+
+    fn contains(&self, commit: &str) -> Result<bool, ToolError> {
+        // Only a full commit id reaches git, so no argument can start with `-`.
+        if Sha::parse(commit).is_none() {
+            return Ok(false);
+        }
+        const WHAT: &str = "git merge-base";
+        let output = self.run(WHAT, &["merge-base", "--is-ancestor", commit, "HEAD"])?;
+        match output.status.code() {
+            Some(0) => Ok(true),
+            Some(1) => Ok(false),
+            _ => Err(ToolError::Failed {
+                what: WHAT.into(),
+                detail: ended(&output),
+            }),
+        }
     }
+
     fn changed_by_head(&self) -> Result<Vec<String>, ToolError> {
-        todo!("item 007 RED stub")
+        const WHAT: &str = "git diff-tree";
+        let stdout = self.stdout(
+            WHAT,
+            &[
+                "diff-tree",
+                "--root",
+                "--no-commit-id",
+                "--name-only",
+                "-r",
+                "-z",
+                "--no-renames",
+                "HEAD",
+            ],
+        )?;
+        records(WHAT, &stdout)
     }
 }

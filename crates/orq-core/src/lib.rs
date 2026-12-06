@@ -1001,6 +1001,49 @@ pub fn run_red(
     ports: &RunPorts<'_>,
     progress: &mut dyn FnMut(&str),
 ) -> Result<RedRun, Refusal> {
+    let red = red_steps(project, item, base, timeout, ports, false, progress)?;
+    let path = red.path();
+    progress("orq: stopped at green: orq run starts the GREEN session in a later version");
+    progress(&format!(
+        "orq: next: start the GREEN session by hand as AGENTS.md says, with the [roles] green agent ({}), .shipcraft/briefs/green.md, and the frozen interface of {path} in its prompt",
+        red.plan.green()
+    ));
+    Ok(RedRun {
+        item: red.plan.item().clone(),
+        branch: red.branch,
+        lock: red.lock,
+    })
+}
+
+/// What the RED steps leave: state green, after the RED fact.
+struct RedDone {
+    plan: Plan,
+    branch: String,
+    root: PathBuf,
+    lock: String,
+    /// Read only when the caller asked for it, right after the RED brief.
+    green_brief: Option<String>,
+    tracked: Item,
+}
+impl RedDone {
+    fn path(&self) -> &str {
+        // The RED steps refuse an item with no path before the branch.
+        self.plan.item().path().unwrap_or_default()
+    }
+}
+
+/// Item 006's steps, up to and including the progress line `orq: red committed: lock <lock>`.
+/// With `green`, the GREEN brief is read right after the RED brief, and a missing one is
+/// refused before the branch.
+fn red_steps(
+    project: &str,
+    item: &str,
+    base: &str,
+    timeout: Duration,
+    ports: &RunPorts<'_>,
+    green: bool,
+    progress: &mut dyn FnMut(&str),
+) -> Result<RedDone, Refusal> {
     // 1. Every check of the dry run, unchanged.
     let plan = dry_run(project, item, ports.shipcraft, ports.items)?;
     let spec = plan.item();
@@ -1108,6 +1151,22 @@ pub fn run_red(
                 "run `shipcraft init` (or update Shipcraft) so it writes .shipcraft/briefs/red.md, then run again",
             )
         })?;
+    let green_brief = if green {
+        let brief = ports
+            .briefs
+            .brief(Phase::Green)
+            .map_err(|e| before.tool(e))?
+            .ok_or_else(|| {
+                before.refuse(
+                    "no GREEN brief (.shipcraft/briefs/green.md)",
+                    "the GREEN session's prompt starts with Shipcraft's GREEN brief",
+                    "run `shipcraft init` (or update Shipcraft) so it writes .shipcraft/briefs/green.md, then run again",
+                )
+            })?;
+        Some(brief)
+    } else {
+        None
+    };
 
     // 11. The branch, and the facts it gives.
     ports
@@ -1241,35 +1300,43 @@ pub fn run_red(
     // 19. State green.
     tracked.apply(Fact::RedCommitted);
     progress(&format!("orq: red committed: lock {lock}"));
-    progress("orq: stopped at green: orq run starts the GREEN session in a later version");
-    progress(&format!(
-        "orq: next: start the GREEN session by hand as AGENTS.md says, with the [roles] green agent ({}), .shipcraft/briefs/green.md, and the frozen interface of {path} in its prompt",
-        plan.green()
-    ));
-    Ok(RedRun {
-        item: spec.clone(),
+    let lock = lock.to_owned();
+    Ok(RedDone {
+        plan,
         branch,
-        lock: lock.to_owned(),
+        root,
+        lock,
+        green_brief,
+        tracked,
     })
 }
 
-/// Port for reading HEAD and its ancestry.
+// Item 007: `orq run` through the GREEN, up to the closed lock.
+
+/// Port: what orq reads of the commit history. Never gains a required method.
 pub trait VcsHistory {
+    /// HEAD's full commit id.
     fn head(&self) -> Result<String, ToolError>;
+    /// Whether `commit`, a full commit id (40 or 64 hex digits, as `head` returns),
+    /// is HEAD or one of its ancestors. Anything else is `Ok(false)`.
     fn contains(&self, commit: &str) -> Result<bool, ToolError>;
+    /// The paths HEAD's own commit changed against its parent (all its files for a
+    /// first commit). A merge at HEAD is not covered.
     fn changed_by_head(&self) -> Result<Vec<String>, ToolError>;
 }
-/// Ports for the RED through GREEN slice.
+
+/// The ports `run_green` uses: `run_red`'s ports and the history. Never grows.
 pub struct GreenPorts<'a> {
-    _run: &'a RunPorts<'a>,
-    _history: &'a dyn VcsHistory,
+    run: &'a RunPorts<'a>,
+    history: &'a dyn VcsHistory,
 }
 impl<'a> GreenPorts<'a> {
-    pub fn new(_run: &'a RunPorts<'a>, _history: &'a dyn VcsHistory) -> GreenPorts<'a> {
-        todo!("item 007 RED stub")
+    pub fn new(run: &'a RunPorts<'a>, history: &'a dyn VcsHistory) -> GreenPorts<'a> {
+        Self { run, history }
     }
 }
-/// The closed-lock result at state pr.
+
+/// Where `run_green` stopped: state pr, after the GREEN commit, with the RED's lock closed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GreenRun {
     item: ItemSpec,
@@ -1278,22 +1345,280 @@ pub struct GreenRun {
 }
 impl GreenRun {
     pub fn item(&self) -> &ItemSpec {
-        todo!("item 007 RED stub")
+        &self.item
     }
+    /// "item/<id>-<slug>".
     pub fn branch(&self) -> &str {
-        todo!("item 007 RED stub")
+        &self.branch
     }
+    /// The RED's lock, now closed, as `shipcraft status` printed it when it was open.
     pub fn lock(&self) -> &str {
-        todo!("item 007 RED stub")
+        &self.lock
     }
 }
+
+/// A line of a session's final message, safe to print after `orq: > `: every control
+/// character but tab dropped, so it cannot move the cursor or forge an `orq:` line.
+fn shown_line(line: &str) -> String {
+    let line: String = line
+        .chars()
+        .filter(|c| *c == '\t' || !c.is_control())
+        .collect();
+    if line.is_empty() {
+        "orq: >".to_owned()
+    } else {
+        format!("orq: > {line}")
+    }
+}
+
+/// `orq run` without `--dry-run`: the RED, then the GREEN, up to the closed lock,
+/// in the order under Behavior. `timeout` applies to each session.
+/// `progress` gets each progress line, without a newline, as it happens.
 pub fn run_green(
-    _project: &str,
-    _item: &str,
-    _base: &str,
-    _timeout: Duration,
-    _ports: &GreenPorts<'_>,
-    _progress: &mut dyn FnMut(&str),
+    project: &str,
+    item: &str,
+    base: &str,
+    timeout: Duration,
+    ports: &GreenPorts<'_>,
+    progress: &mut dyn FnMut(&str),
 ) -> Result<GreenRun, Refusal> {
-    todo!("item 007 RED stub")
+    let run = ports.run;
+    let history = ports.history;
+
+    // 1 to 3. The RED, with the GREEN brief read before the branch.
+    let RedDone {
+        plan,
+        branch,
+        root,
+        lock,
+        green_brief,
+        mut tracked,
+    } = red_steps(project, item, base, timeout, run, true, progress)?;
+    let spec = plan.item();
+    let id = spec.id();
+    let path = spec.path().unwrap_or_default();
+    let green_brief = green_brief.unwrap_or_default();
+    let after = Stage::AfterBranch {
+        base,
+        branch: &branch,
+    };
+
+    // 4. The RED commit, read before the GREEN starts.
+    let red = history.head().map_err(|e| after.tool(e))?;
+
+    // 5 and 6. The GREEN session.
+    let green_role = plan.green();
+    progress(&format!("orq: green started: {green_role}"));
+    let prompt = PhasePrompt::new(Phase::Green, &green_brief, spec, path).to_string();
+    let request = SessionRequest::new(green_role, Phase::Green, &root, &prompt, timeout);
+    let end = run.agents.run(&request).map_err(|e| after.tool(e))?;
+    let how = session_how(&end, request.timeout());
+    progress(&format!("orq: green ended: {how}"));
+
+    // 7 to 11. The facts, never the session's words; its final message precedes a refusal.
+    let facts = GreenFacts {
+        ports,
+        after: &after,
+        branch: &branch,
+        lock: &lock,
+        id,
+        red: &red,
+        agent: &green_role.agent,
+        how: &how,
+        end: &end,
+    };
+    if let Err(refusal) = facts.check(progress) {
+        if let Some(message) = end.final_message() {
+            progress("orq: green final message:");
+            for line in message.lines() {
+                progress(&shown_line(line));
+            }
+        }
+        return Err(refusal);
+    }
+
+    // 12. State pr.
+    tracked.apply(Fact::GreenCommitted);
+    progress(&format!("orq: green committed: lock {lock} closed"));
+    progress("orq: stopped at pr: orq run opens the PR in a later version");
+    progress(&format!(
+        "orq: next: run shipcraft pr on {branch} to open the PR"
+    ));
+    Ok(GreenRun {
+        item: spec.clone(),
+        branch,
+        lock,
+    })
+}
+
+/// What `run_green` checks after the GREEN session ended (its steps 7 to 11).
+struct GreenFacts<'f> {
+    ports: &'f GreenPorts<'f>,
+    after: &'f Stage<'f>,
+    branch: &'f str,
+    lock: &'f str,
+    id: &'f str,
+    red: &'f str,
+    agent: &'f str,
+    how: &'f str,
+    end: &'f SessionEnd,
+}
+impl GreenFacts<'_> {
+    fn check(&self, progress: &mut dyn FnMut(&str)) -> Result<(), Refusal> {
+        let (vcs, history, after) = (self.ports.run.vcs, self.ports.history, self.after);
+        let (branch, agent, how) = (self.branch, self.agent, self.how);
+
+        // 7. Still on the item's branch.
+        let current = vcs.current_branch().map_err(|e| after.tool(e))?;
+        if current != branch {
+            return Err(after.refuse(
+                &format!("the green session left {branch}: {current} is checked out"),
+                "orq reads the GREEN's facts only on the item's branch",
+                "",
+            ));
+        }
+
+        // 8. The RED commit is still on the branch.
+        let head = history.head().map_err(|e| after.tool(e))?;
+        let moved = head != self.red;
+        if moved && !history.contains(self.red).map_err(|e| after.tool(e))? {
+            return Err(after.refuse(
+                &format!(
+                    "the green session rewrote {branch}: the RED commit {} is no longer on it",
+                    self.red
+                ),
+                "a GREEN adds commits after the RED commit and never rewrites it",
+                "",
+            ));
+        }
+
+        // 9. What the session left, by the facts (choice 6's table).
+        let dirty = vcs.changed_paths().map_err(|e| after.tool(e))?;
+        let orq_commits = match (moved, dirty.is_empty()) {
+            (false, true) => return Err(self.nothing()),
+            (true, false) => {
+                return Err(after.refuse(
+                    &format!("the green session left a partial GREEN ({agent}, {how})"),
+                    &format!(
+                        "it committed after the RED commit and left {} changed path(s) uncommitted, and orq cannot tell which belong with its commits",
+                        dirty.len()
+                    ),
+                    "",
+                ));
+            }
+            (true, true) => false,
+            (false, false) => true,
+        };
+
+        if orq_commits {
+            if self.end.timed_out() || self.end.exit_code() != Some(0) {
+                return Err(after.refuse(
+                    &format!("the green session left changes and no commit ({agent}, {how})"),
+                    "orq commits a GREEN's files only after a session that exited 0 within its time",
+                    "",
+                ));
+            }
+            if let Some(lock) = dirty.iter().find(|p| is_lock_path(p)) {
+                return Err(after.refuse(
+                    &format!("the green session changed {lock}, which orq never commits"),
+                    "a GREEN never writes a lock: only Shipcraft's hook closes one",
+                    "",
+                ));
+            }
+            // 10. The GREEN commit; the hooks run.
+            let message = format!("feat: GREEN for item {}", self.id);
+            let write = self.ports.run.vcs_write;
+            write.stage_all().map_err(|e| after.tool(e))?;
+            write.commit(&message).map_err(|e| after.tool(e))?;
+            progress(&format!("orq: commit: {message}"));
+        }
+
+        // 11. The lock-closed fact.
+        self.lock_closed(orq_commits)
+    }
+
+    /// Row (c): no commit after the RED commit and a clean tree.
+    fn nothing(&self) -> Refusal {
+        let (branch, agent, how) = (self.branch, self.agent, self.how);
+        let next = if self.end.final_message().is_some() {
+            format!(
+                "read the green session's final message above; if it reports a wrong test, repair it as AGENTS.md says, otherwise start the GREEN again by hand on {branch}"
+            )
+        } else {
+            format!(
+                "the green session left no final message; start the GREEN again by hand on {branch} with the [roles] green agent"
+            )
+        };
+        Refusal::new(
+            "orq",
+            &format!("the green session changed nothing ({agent}, {how})"),
+            "no commit after the RED commit and no change in the working tree; a GREEN that finds a locked test wrong stops and reports it",
+            &next,
+        )
+    }
+
+    /// Choice 7, in its order: a clean tree after orq's commit, the lock in HEAD's tree, no
+    /// open lock for `shipcraft status`, and HEAD's own commit the one that closed the lock.
+    fn lock_closed(&self, orq_committed: bool) -> Result<(), Refusal> {
+        let (vcs, after, branch, lock) = (self.ports.run.vcs, self.after, self.branch, self.lock);
+        if orq_committed && !vcs.changed_paths().map_err(|e| after.tool(e))?.is_empty() {
+            return Err(after.refuse(
+                "the working tree has changes after the GREEN commit",
+                "the GREEN commit must hold every change of the session",
+                "",
+            ));
+        }
+        if !vcs.is_committed(lock).map_err(|e| after.tool(e))? {
+            return Err(after.refuse(
+                &format!("lock {lock} is not committed on {branch}"),
+                "the RED's lock must stay in the branch's tree for Shipcraft to judge it",
+                "",
+            ));
+        }
+        let status = self
+            .ports
+            .run
+            .shipcraft
+            .status()
+            .map_err(|e| after.tool(e))?;
+        let open = status.open_locks();
+        if open.iter().any(|open| open == lock) {
+            let what = format!("lock {lock} is still open after the green commit");
+            let why =
+                "Shipcraft's commit hook keeps a lock open while one of its locked cases fails";
+            return Err(if orq_committed {
+                Refusal::new(
+                    "orq",
+                    &what,
+                    why,
+                    &format!(
+                        "HEAD is orq's commit feat: GREEN for item {} with the green session's files; if the session reported a wrong test, undo that commit with git reset --soft HEAD~1 and repair the test as AGENTS.md says, otherwise fix the code on {branch} and commit again",
+                        self.id
+                    ),
+                )
+            } else {
+                after.refuse(&what, why, "")
+            });
+        }
+        if !open.is_empty() {
+            return Err(after.refuse(
+                &format!("open locks after the green commit: {}", open.join(", ")),
+                "a GREEN closes only its RED's lock, and no other lock may be open on the branch",
+                "",
+            ));
+        }
+        let changed = self
+            .ports
+            .history
+            .changed_by_head()
+            .map_err(|e| after.tool(e))?;
+        if !changed.iter().any(|path| path == lock) {
+            return Err(after.refuse(
+                &format!("HEAD on {branch} is not the commit that closed lock {lock}"),
+                "Shipcraft's hook judges no commit made after a lock closes",
+                "",
+            ));
+        }
+        Ok(())
+    }
 }

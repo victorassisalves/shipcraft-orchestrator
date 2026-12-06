@@ -1072,7 +1072,7 @@ fn checkout(plan: &Plan, base: &str, vcs: &dyn VcsRead) -> Result<Checkout, Refu
     })?;
     let branch = format!("item/{id}-{slug}");
 
-    // 4 to 10. The checkout, read before any change.
+    // Item 006's steps 3 to 9. The checkout, read before any change.
     let root = vcs.root().map_err(|e| before.tool(e))?;
     let current = vcs.current_branch().map_err(|e| before.tool(e))?;
     if current != base {

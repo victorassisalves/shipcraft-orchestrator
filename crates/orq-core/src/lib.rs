@@ -1622,3 +1622,14 @@ impl GreenFacts<'_> {
         Ok(())
     }
 }
+
+/// Builds the interruption refusal (item 008); RED stub.
+pub fn interrupted_refusal(
+    signal: &str,
+    session: Option<(Phase, &str)>,
+    branch: Option<&str>,
+    base: &str,
+) -> Refusal {
+    let _ = (signal, session, branch, base);
+    Refusal::new("orq", "stub", "stub", "stub")
+}

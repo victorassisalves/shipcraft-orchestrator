@@ -1,4 +1,4 @@
-use orq_core::{AgentRunner, Refusal, SessionEnd, SessionRequest, Tokens, ToolError};
+use orq_core::{AgentRunner, Phase, Refusal, SessionEnd, SessionRequest, Tokens, ToolError};
 use serde_json::Value;
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -26,6 +26,11 @@ pub struct AgentCli {
     environment: Option<Vec<(OsString, OsString)>>,
 }
 impl AgentCli {
+    /// Stops the current session (item 008); inert RED stub.
+    pub fn stop_session(&self) -> Option<(Phase, &'static str)> {
+        None
+    }
+
     /// `codex` and `claude` from the PATH of the child's environment (`Missing { program: "codex" }`
     /// or `"claude"`); the child gets orq's environment minus every `SHIPCRAFT_*` variable.
     pub fn new() -> AgentCli {

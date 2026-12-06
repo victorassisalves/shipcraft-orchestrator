@@ -469,6 +469,15 @@ fn tokens(doc: &toml::Table, key: &str) -> Result<Vec<String>, ToolError> {
         Some(toml::Value::String(text)) => Ok(text
             .split_whitespace()
             .filter(|token| *token != "{junit}")
+            .map(|token| {
+                // Item 016 choice 3: Shipcraft runs `./x.sh` as the file `x.sh`.
+                let mut token = token;
+                while let Some(rest) = token.strip_prefix("./") {
+                    token = rest;
+                }
+                token
+            })
+            .filter(|token| !token.is_empty())
             .map(str::to_owned)
             .collect()),
         Some(_) => Err(fix_config_failed(format!("{key} is not a string"))),

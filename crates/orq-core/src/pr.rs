@@ -230,7 +230,8 @@ pub(crate) struct RoundAt<'r> {
 /// point keeps item 009's table and refusals.
 pub(crate) trait Fixes {
     /// Once per run, right before the PR stage's first judgement: the item's fix rows since its
-    /// last green start replayed into `tracked`, except the rows at `head` (choice 13).
+    /// last green start, the newest row of each head, replayed into `tracked`, except the rows at
+    /// `head` (item 015 choice 13, item 016 choice 1).
     fn replay(&mut self, tracked: &mut Item, head: Sha);
     /// Shipcraft's CI record at `head`, which a `shipcraft/ci` error is judged by (choice 4).
     fn ci_record(&mut self, branch: &str, head: Sha) -> Result<Option<CiRecord>, ToolError>;

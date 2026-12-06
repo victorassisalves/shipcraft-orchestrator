@@ -5,7 +5,12 @@
 use super::item::item_lane;
 use super::*;
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
+
+// Item 013: `run_resumable`, which resumes an item on its checked-out branch.
+mod resumable;
+pub use resumable::*;
 
 /// The ports `run_journaled` uses: `run_item`'s and the four journal ports. Never grows.
 pub struct JournalPorts<'a> {
@@ -45,6 +50,20 @@ pub fn run_journaled(
     ports: &JournalPorts<'_>,
     progress: &mut dyn FnMut(&str),
 ) -> Result<ItemRun, Refusal> {
+    locked(project, item, ports, |plan, _git_dir| {
+        journaled(plan, base, timeout, poll, ports, progress)
+    })
+}
+
+/// Steps 1 to 3 and 8: `dry_run`, the git dir and the run lock, then `body` with the plan and
+/// the git dir while the lock is held; every return of `body` releases the lock, as the last
+/// port call.
+fn locked<T>(
+    project: &str,
+    item: &str,
+    ports: &JournalPorts<'_>,
+    body: impl FnOnce(Plan, &Path) -> Result<T, Refusal>,
+) -> Result<T, Refusal> {
     let run = ports.pr.green.run;
     // 1. Every check of the dry run, once; no journal port before it.
     let plan = dry_run(project, item, run.shipcraft, run.items)?;
@@ -71,7 +90,7 @@ pub fn run_journaled(
     }
 
     // 4 to 7. Every return from here releases the lock, as the last port call (8).
-    let result = journaled(plan, &id, base, timeout, poll, ports, progress);
+    let result = body(plan, &git_dir);
     ports.lock.release();
     result
 }
@@ -102,13 +121,29 @@ fn held(holder: &RunHolder) -> Refusal {
 /// Steps 4 to 7, with the lock held: the journal, then the lane with its rows.
 fn journaled(
     plan: Plan,
-    id: &str,
     base: &str,
     timeout: Duration,
     poll: Duration,
     ports: &JournalPorts<'_>,
     progress: &mut dyn FnMut(&str),
 ) -> Result<ItemRun, Refusal> {
+    let read = open_journal(ports, progress)?;
+    let id = plan.item().id().to_owned();
+    let mut rows = JournalRows::new(ports, &id, read.rows());
+    let begin = Begin::fresh(plan);
+    let result = item_lane(begin, base, timeout, poll, ports.pr, &mut rows, progress);
+    if result.is_err() {
+        // 6. A refused phase's attempt ends after every progress line of that phase.
+        rows.close(progress);
+    }
+    result
+}
+
+/// Step 4: the git common dir, the journal and its skipped-line notices.
+fn open_journal(
+    ports: &JournalPorts<'_>,
+    progress: &mut dyn FnMut(&str),
+) -> Result<JournalRead, Refusal> {
     let before = Stage::BeforeBranch;
     let common = ports.dirs.common_dir().map_err(|e| before.tool(e))?;
     let read = match ports.journal.open(&common) {
@@ -129,13 +164,7 @@ fn journaled(
             safe(read.path())
         ));
     }
-    let mut rows = JournalRows::new(ports, id, read.rows());
-    let result = item_lane(plan, base, timeout, poll, ports.pr, &mut rows, progress);
-    if result.is_err() {
-        // 6. A refused phase's attempt ends after every progress line of that phase.
-        rows.close(progress);
-    }
-    result
+    Ok(read)
 }
 
 /// The attempt a start row opened and no end row closed yet.
@@ -152,6 +181,8 @@ struct JournalRows<'j> {
     /// The highest attempt of each phase of this item, read or appended (choice 15).
     highest: HashMap<Phase, u32>,
     open: Option<Open>,
+    /// The git dir every session request carries; only `run_resumable` sets it.
+    session_dir: Option<PathBuf>,
 }
 impl<'j> JournalRows<'j> {
     fn new(ports: &JournalPorts<'j>, item: &str, read: &[JournalRow]) -> Self {
@@ -169,7 +200,14 @@ impl<'j> JournalRows<'j> {
             item: item.to_owned(),
             highest,
             open: None,
+            session_dir: None,
         }
+    }
+
+    /// Every session request carries `git_dir` (item 013 choice 8).
+    fn with_session_dir(mut self, git_dir: &Path) -> Self {
+        self.session_dir = Some(git_dir.to_owned());
+        self
     }
 
     /// Step 6: the open attempt's end row after a refusal, `failed` or `refused` (choice 9).
@@ -251,5 +289,9 @@ impl Rows for JournalRows<'_> {
             }
         }
         self.journal.append(&JournalRow::End(row))
+    }
+
+    fn session_dir(&self) -> Option<&Path> {
+        self.session_dir.as_deref()
     }
 }

@@ -1,8 +1,11 @@
-use orq_core::{AgentRunner, Phase, Refusal, SessionEnd, SessionRequest, Tokens, ToolError};
+use orq_core::{
+    AgentRunner, LiveSession, Phase, Refusal, SessionEnd, SessionProbe, SessionRequest, Tokens,
+    ToolError,
+};
 use serde_json::Value;
 use std::ffi::{OsStr, OsString};
-use std::fs;
-use std::io::{ErrorKind, Read};
+use std::fs::{self, File, OpenOptions};
+use std::io::{ErrorKind, Read, Write};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -39,6 +42,8 @@ struct Running {
     agent: Agent,
     /// Codex's `-o` folder, which a stopped `run` never removes.
     output: Option<PathBuf>,
+    /// The session file naming this session's group, emptied once the group is gone.
+    session_file: Option<PathBuf>,
 }
 
 #[derive(Default)]
@@ -77,6 +82,9 @@ impl AgentCli {
         }
         if let Some(output) = &running.output {
             let _ = fs::remove_dir_all(output);
+        }
+        if let Some(path) = &running.session_file {
+            empty_session_file(path);
         }
         Some((running.phase, running.agent.name()))
     }
@@ -252,6 +260,11 @@ impl AgentCli {
             Agent::Claude => &self.claude,
         };
         let args = arguments(agent, request, &dir, output_dir.as_ref());
+        // Prepared before the spawn: a failure here starts no process (item 013 choice 8).
+        let session_file = match request.session_dir() {
+            Some(git_dir) => Some(SessionFile::prepare(git_dir)?),
+            None => None,
+        };
 
         let mut command = Command::new(program);
         command
@@ -271,31 +284,51 @@ impl AgentCli {
             wait_forever();
         }
         let started = Instant::now();
-        let child = match command.spawn() {
-            Ok(child) => {
-                state.running = Some(Running {
-                    pgid: child.id(),
-                    phase: request.phase(),
-                    agent,
-                    output: output_dir.as_ref().map(|out| out.path.clone()),
-                });
-                drop(state);
-                child
-            }
-            Err(error) if error.kind() == ErrorKind::NotFound => {
-                return Err(ToolError::Missing {
-                    program: program.to_string_lossy().into_owned(),
-                });
-            }
+        let spawned = command.spawn();
+        let mut child = match spawned {
+            Ok(child) => child,
             Err(error) => {
+                if let Some(file) = session_file {
+                    file.discard();
+                }
+                if error.kind() == ErrorKind::NotFound {
+                    return Err(ToolError::Missing {
+                        program: program.to_string_lossy().into_owned(),
+                    });
+                }
                 return Err(failed(
                     agent,
                     format!("cannot start {}: {error}", program.display()),
                 ));
             }
         };
+        let pgid = child.id();
+        let recorded = session_file.map(|file| file.record(pgid, request.phase()));
+        state.running = Some(Running {
+            pgid,
+            phase: request.phase(),
+            agent,
+            output: output_dir.as_ref().map(|out| out.path.clone()),
+            session_file: match &recorded {
+                Some(Ok(path)) => Some(path.clone()),
+                _ => None,
+            },
+        });
+        drop(state);
+        if let Some(Err(detail)) = recorded {
+            // A session this process started: killed and reaped, never left unseen.
+            kill_group(pgid);
+            let _ = child.wait();
+            drop(output_dir);
+            return Ok(SessionEnd::new(None, false).with_error(&format!("session file: {detail}")));
+        }
+        let session_file = recorded.and_then(Result::ok);
         let deadline = started.checked_add(request.timeout());
         let session = self.supervise(child, deadline);
+        // Once stopped, `stop_session` empties the file when the whole group is gone.
+        if let Some(path) = session_file.as_ref().filter(|_| !self.is_stopped()) {
+            empty_session_file(path);
+        }
 
         let end = match agent {
             Agent::Codex => {
@@ -309,6 +342,113 @@ impl AgentCli {
         };
         drop(output_dir);
         Ok(end)
+    }
+}
+
+/// The session file of a git dir and its temporary file (item 013 choice 8).
+struct SessionFile {
+    path: PathBuf,
+    tmp: PathBuf,
+    file: File,
+}
+impl SessionFile {
+    /// Creates `<git dir>/orq` when missing and creates (or truncates) the temporary file.
+    fn prepare(git_dir: &Path) -> Result<SessionFile, ToolError> {
+        let dir = git_dir.join("orq");
+        let path = dir.join("session.json");
+        let tmp = dir.join("session.json.tmp");
+        let cannot = |error: std::io::Error| ToolError::Failed {
+            what: "session file".into(),
+            detail: format!("cannot write {}: {error}", path.display()),
+        };
+        fs::create_dir_all(&dir).map_err(cannot)?;
+        let file = File::create(&tmp).map_err(cannot)?;
+        Ok(SessionFile { path, tmp, file })
+    }
+
+    /// Writes the session's line to the temporary file and renames it over the session file,
+    /// so a reader never sees half a line. `Ok`: the session file's path; `Err`: the detail.
+    fn record(mut self, pgid: u32, phase: Phase) -> Result<PathBuf, String> {
+        let line = format!(
+            "{{\"v\":1,\"pgid\":{pgid},\"phase\":\"{}\"}}\n",
+            phase.name()
+        );
+        let written = self
+            .file
+            .write_all(line.as_bytes())
+            .and_then(|()| self.file.sync_data())
+            .and_then(|()| fs::rename(&self.tmp, &self.path));
+        match written {
+            Ok(()) => Ok(self.path),
+            Err(error) => {
+                let _ = fs::remove_file(&self.tmp);
+                Err(format!("cannot write {}: {error}", self.path.display()))
+            }
+        }
+    }
+
+    /// The spawn failed: the temporary file goes, and the session file is left as it was.
+    fn discard(self) {
+        let _ = fs::remove_file(&self.tmp);
+    }
+}
+
+/// Empties a session file once its session ended; an error is ignored.
+fn empty_session_file(path: &Path) {
+    if let Ok(file) = OpenOptions::new().write(true).open(path) {
+        let _ = file.set_len(0);
+    }
+}
+
+/// The process group a session file names, when it is exactly the line orq writes.
+fn session_line(bytes: &[u8]) -> Option<u32> {
+    let text = std::str::from_utf8(bytes).ok()?.strip_suffix('\n')?;
+    if text.contains(['\n', '\r']) {
+        return None;
+    }
+    let Ok(Value::Object(line)) = serde_json::from_str::<Value>(text) else {
+        return None;
+    };
+    let phase = line.get("phase").and_then(Value::as_str)?;
+    let pgid = line.get("pgid").and_then(Value::as_u64)?;
+    let fits = line.len() == 3
+        && line.get("v").and_then(Value::as_u64) == Some(1)
+        && Phase::parse(phase).is_some();
+    // A group id below 2 is never probed: `kill -0 -- -1` would test every process.
+    let pgid = u32::try_from(pgid)
+        .ok()
+        .filter(|p| (2..=i32::MAX as u32).contains(p))?;
+    fits.then_some(pgid)
+}
+
+impl SessionProbe for AgentCli {
+    /// Reads `<git dir>/orq/session.json` and probes the group it names with
+    /// `/bin/kill -s 0 -- -<pgid>`, which sends no signal.
+    fn running(&self, git_dir: &Path) -> Result<Option<LiveSession>, ToolError> {
+        let path = git_dir.join("orq").join("session.json");
+        let shown = path.display().to_string();
+        let failed = |detail: String| ToolError::Failed {
+            what: "session file".into(),
+            detail,
+        };
+        let bytes = match fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(failed(format!("cannot read {shown}: {error}"))),
+        };
+        if bytes.is_empty() {
+            return Ok(None);
+        }
+        let pgid = session_line(&bytes).ok_or_else(|| {
+            failed(format!(
+                "cannot read {shown}: not a session line orq wrote; empty it once no orq session runs"
+            ))
+        })?;
+        match group_kill("0", pgid) {
+            Ok(status) if status.success() => Ok(Some(LiveSession::new(pgid, &shown))),
+            Ok(_) => Ok(None),
+            Err(error) => Err(failed(format!("cannot run /bin/kill: {error}"))),
+        }
     }
 }
 

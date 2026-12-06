@@ -670,6 +670,7 @@ pub struct SessionRequest {
     prompt: String,
     timeout: Duration,
     permission: PermissionMode,
+    session_dir: Option<PathBuf>,
 }
 impl SessionRequest {
     /// Permission mode `Auto`. The accessors return exactly what was given.
@@ -687,7 +688,17 @@ impl SessionRequest {
             prompt: prompt.into(),
             timeout,
             permission: PermissionMode::Auto,
+            session_dir: None,
         }
+    }
+    /// The checkout's git dir, in which the runner records the session's process group while
+    /// it runs (item 013 choice 8); the runner names the file. `new` leaves it `None`.
+    pub fn with_session_dir(mut self, git_dir: &Path) -> SessionRequest {
+        self.session_dir = Some(git_dir.to_owned());
+        self
+    }
+    pub fn session_dir(&self) -> Option<&Path> {
+        self.session_dir.as_deref()
     }
     pub fn with_permission(mut self, mode: PermissionMode) -> SessionRequest {
         self.permission = mode;
@@ -990,6 +1001,62 @@ trait Rows {
     fn session(&mut self, end: &SessionEnd);
     /// The phase's fact was reached. `red`: the RED's lock and commit, on a RED's row.
     fn ok(&mut self, red: Option<(&str, Option<Sha>)>) -> Result<(), ToolError>;
+    /// The git dir every session request carries (item 013 choice 8); `None` leaves the
+    /// requests as the earlier entry points make them.
+    fn session_dir(&self) -> Option<&Path> {
+        None
+    }
+}
+
+/// A phase's session request, with the session dir `rows` gives.
+fn session_request(rows: &dyn Rows, request: SessionRequest) -> SessionRequest {
+    match rows.session_dir() {
+        Some(dir) => request.with_session_dir(dir),
+        None => request,
+    }
+}
+
+/// How a lane reaches the item's branch.
+enum Entry {
+    /// Item 006's checkout, then the branch created: every entry point but `run_resumable`.
+    Checkout,
+    /// The checkout `run_resumable` already read; the branch is still to create.
+    Checked(Checkout),
+    /// The item's branch, checked out and resumed (item 013): no branch to create, the item's
+    /// lines already printed, and the tracked item rebuilt from the decision.
+    Resumed { checkout: Checkout, tracked: Item },
+}
+
+/// The plan `dry_run` gave, and how the lane reaches the item's branch.
+struct Begin {
+    plan: Plan,
+    entry: Entry,
+}
+impl Begin {
+    /// Item 006's checkout, then the branch created.
+    fn fresh(plan: Plan) -> Begin {
+        Begin {
+            plan,
+            entry: Entry::Checkout,
+        }
+    }
+    /// The checkout and the branch: read, given, or resumed. `None` when the branch is to be
+    /// created; else the tracked item a resume rebuilt.
+    fn checkout(
+        self,
+        base: &str,
+        vcs: &dyn VcsRead,
+    ) -> Result<(Plan, Checkout, Option<Item>), Refusal> {
+        let Begin { plan, entry } = self;
+        match entry {
+            Entry::Checkout => {
+                let checkout = checkout(&plan, base, vcs)?;
+                Ok((plan, checkout, None))
+            }
+            Entry::Checked(checkout) => Ok((plan, checkout, None)),
+            Entry::Resumed { checkout, tracked } => Ok((plan, checkout, Some(tracked))),
+        }
+    }
 }
 
 /// No journal: every row is dropped.
@@ -1039,7 +1106,15 @@ pub fn run_red(
     progress: &mut dyn FnMut(&str),
 ) -> Result<RedRun, Refusal> {
     let plan = dry_run(project, item, ports.shipcraft, ports.items)?;
-    let red = red_steps(plan, base, timeout, ports, false, &mut NoRows, progress)?;
+    let red = red_steps(
+        Begin::fresh(plan),
+        base,
+        timeout,
+        ports,
+        false,
+        &mut NoRows,
+        progress,
+    )?;
     let path = red.path();
     progress("orq: stopped at green: orq run starts the GREEN session in a later version");
     progress(&format!(
@@ -1080,6 +1155,27 @@ struct Checkout {
 /// current branch, a clean tree, the item file committed, no open lock in the plan's status,
 /// and no existing branch. Reads nothing else and changes nothing.
 fn checkout(plan: &Plan, base: &str, vcs: &dyn VcsRead) -> Result<Checkout, Refusal> {
+    match checkout_in(plan, base, vcs, false)? {
+        Checked::Fresh(checkout) | Checked::Resume(checkout) => Ok(checkout),
+    }
+}
+
+/// What item 006's checkout found: a fresh item, or (only for a resumable run) the item's
+/// own branch checked out.
+enum Checked {
+    Fresh(Checkout),
+    Resume(Checkout),
+}
+
+/// Item 006's steps 3 to 9. With `resumable` (item 013 choices 1 and 11), the item's branch
+/// checked out is `Resume` right after the current branch is read, and an existing branch
+/// with `base` checked out has `run_resumable`'s own refusal.
+fn checkout_in(
+    plan: &Plan,
+    base: &str,
+    vcs: &dyn VcsRead,
+    resumable: bool,
+) -> Result<Checked, Refusal> {
     let spec = plan.item();
     let id = spec.id();
     let before = Stage::BeforeBranch;
@@ -1112,6 +1208,9 @@ fn checkout(plan: &Plan, base: &str, vcs: &dyn VcsRead) -> Result<Checkout, Refu
     // Item 006's steps 3 to 9. The checkout, read before any change.
     let root = vcs.root().map_err(|e| before.tool(e))?;
     let current = vcs.current_branch().map_err(|e| before.tool(e))?;
+    if resumable && current == branch {
+        return Ok(Checked::Resume(Checkout { branch, root }));
+    }
     if current != base {
         return Err(before.refuse(
             &format!("orq run starts from {base}, and {current} is checked out"),
@@ -1149,6 +1248,16 @@ fn checkout(plan: &Plan, base: &str, vcs: &dyn VcsRead) -> Result<Checkout, Refu
         ));
     }
     if vcs.branch_exists(&branch).map_err(|e| before.tool(e))? {
+        if resumable {
+            return Err(Refusal::new(
+                "orq",
+                &format!("branch {branch} already exists, and {base} is checked out"),
+                "orq run resumes an item only on its own branch",
+                &format!(
+                    "git switch {branch}, then run orq run again; or start over with git branch -D {branch} (this drops any commit on it)"
+                ),
+            ));
+        }
         return Err(Refusal::new(
             "orq",
             &format!("branch {branch} already exists"),
@@ -1158,14 +1267,30 @@ fn checkout(plan: &Plan, base: &str, vcs: &dyn VcsRead) -> Result<Checkout, Refu
             ),
         ));
     }
-    Ok(Checkout { branch, root })
+    Ok(Checked::Fresh(Checkout { branch, root }))
+}
+
+/// The GREEN brief, or item 007's refusal when it is missing.
+fn green_brief(ports: &RunPorts<'_>) -> Result<String, Refusal> {
+    let before = Stage::BeforeBranch;
+    ports
+        .briefs
+        .brief(Phase::Green)
+        .map_err(|e| before.tool(e))?
+        .ok_or_else(|| {
+            before.refuse(
+                "no GREEN brief (.shipcraft/briefs/green.md)",
+                "the GREEN session's prompt starts with Shipcraft's GREEN brief",
+                "run `shipcraft init` (or update Shipcraft) so it writes .shipcraft/briefs/green.md, then run again",
+            )
+        })
 }
 
 /// Item 006's steps 2 to 19, from the plan `dry_run` gave (step 1), up to and including the
 /// progress line `orq: red committed: lock <lock>`. With `green`, the GREEN brief is read
 /// right after the RED brief, and a missing one is refused before the branch.
 fn red_steps(
-    plan: Plan,
+    begin: Begin,
     base: &str,
     timeout: Duration,
     ports: &RunPorts<'_>,
@@ -1173,24 +1298,28 @@ fn red_steps(
     rows: &mut dyn Rows,
     progress: &mut dyn FnMut(&str),
 ) -> Result<RedDone, Refusal> {
-    let spec = plan.item();
-    let id = spec.id();
     let before = Stage::BeforeBranch;
 
     // 2. Lane.
-    let red_role = match (spec.lane(), plan.red()) {
-        (Lane::Behavior, Some(role)) => role,
+    let red_role = match (begin.plan.item().lane(), begin.plan.red()) {
+        (Lane::Behavior, Some(role)) => role.clone(),
         _ => {
             return Err(before.refuse(
-                &format!("item {id} is on the mechanical lane, which orq run does not take yet"),
+                &format!(
+                    "item {} is on the mechanical lane, which orq run does not take yet",
+                    begin.plan.item().id()
+                ),
                 "a mechanical change is committed directly, so its branch and its commit are one step",
                 "commit it directly once its tests pass, as AGENTS.md's mechanical lane says",
             ));
         }
     };
+    let red_role = &red_role;
 
-    // 3 to 9. The checkout, read before any change.
-    let Checkout { branch, root } = checkout(&plan, base, ports.vcs)?;
+    // 3 to 9. The checkout, read before any change (or read already, or resumed).
+    let (plan, Checkout { branch, root }, resumed) = begin.checkout(base, ports.vcs)?;
+    let spec = plan.item();
+    let id = spec.id();
     let path = spec.path().unwrap_or_default();
 
     // 10. The briefs.
@@ -1206,41 +1335,39 @@ fn red_steps(
             )
         })?;
     let green_brief = if green {
-        let brief = ports
-            .briefs
-            .brief(Phase::Green)
-            .map_err(|e| before.tool(e))?
-            .ok_or_else(|| {
-                before.refuse(
-                    "no GREEN brief (.shipcraft/briefs/green.md)",
-                    "the GREEN session's prompt starts with Shipcraft's GREEN brief",
-                    "run `shipcraft init` (or update Shipcraft) so it writes .shipcraft/briefs/green.md, then run again",
-                )
-            })?;
-        Some(brief)
+        Some(green_brief(ports)?)
     } else {
         None
     };
 
-    // 11. The branch, and the facts it gives.
-    ports
-        .vcs_write
-        .create_branch(&branch)
-        .map_err(|e| before.tool(e))?;
+    // 11. The branch, and the facts it gives; a resumed item's branch exists already.
+    let mut tracked = match resumed {
+        Some(tracked) => tracked,
+        None => {
+            ports
+                .vcs_write
+                .create_branch(&branch)
+                .map_err(|e| before.tool(e))?;
+            let mut tracked = Item::tracked(Lane::Behavior, Caps { ci: 2, review: 2 });
+            progress(&format!("orq: item {id}: {}", spec.title()));
+            progress(&format!("orq: branch {branch} created from {base}"));
+            tracked.apply(Fact::Started);
+            tracked.apply(Fact::SpecReady);
+            tracked
+        }
+    };
     let after = Stage::AfterBranch {
         base,
         branch: &branch,
     };
-    let mut tracked = Item::tracked(Lane::Behavior, Caps { ci: 2, review: 2 });
-    progress(&format!("orq: item {id}: {}", spec.title()));
-    progress(&format!("orq: branch {branch} created from {base}"));
-    tracked.apply(Fact::Started);
-    tracked.apply(Fact::SpecReady);
 
     // 12 and 13. The RED session.
     progress(&format!("orq: red started: {red_role}"));
     let prompt = PhasePrompt::new(Phase::Red, &brief, spec, path).to_string();
-    let request = SessionRequest::new(red_role, Phase::Red, &root, &prompt, timeout);
+    let request = session_request(
+        &*rows,
+        SessionRequest::new(red_role, Phase::Red, &root, &prompt, timeout),
+    );
     rows.start(Phase::Red, red_role, None)
         .map_err(|e| after.tool(e))?;
     let end = ports.agents.run(&request).map_err(|e| after.tool(e))?;
@@ -1440,7 +1567,14 @@ pub fn run_green(
     progress: &mut dyn FnMut(&str),
 ) -> Result<GreenRun, Refusal> {
     let plan = dry_run(project, item, ports.run.shipcraft, ports.run.items)?;
-    let green = green_steps(plan, base, timeout, ports, &mut NoRows, progress)?;
+    let green = green_steps(
+        Begin::fresh(plan),
+        base,
+        timeout,
+        ports,
+        &mut NoRows,
+        progress,
+    )?;
     let branch = green.branch;
     progress("orq: stopped at pr: orq run opens the PR in a later version");
     progress(&format!(
@@ -1464,7 +1598,23 @@ struct GreenDone {
 /// Item 007's steps 1 to 12, from the plan `dry_run` gave, up to and including the progress
 /// line `orq: green committed: lock <lock> closed`.
 fn green_steps(
-    plan: Plan,
+    begin: Begin,
+    base: &str,
+    timeout: Duration,
+    ports: &GreenPorts<'_>,
+    rows: &mut dyn Rows,
+    progress: &mut dyn FnMut(&str),
+) -> Result<GreenDone, Refusal> {
+    // 1 to 3. The RED, with the GREEN brief read before the branch.
+    let red = red_steps(begin, base, timeout, ports.run, true, rows, progress)?;
+    green_after_red(red, base, timeout, ports, rows, progress)
+}
+
+/// Item 007's steps 4 to 12, after the RED: the RED commit read, then the GREEN session and
+/// its facts, up to and including `orq: green committed: lock <lock> closed`. A resumed GREEN
+/// (item 013) starts here from a `RedDone` its caller built from the branch's facts.
+fn green_after_red(
+    red: RedDone,
     base: &str,
     timeout: Duration,
     ports: &GreenPorts<'_>,
@@ -1473,8 +1623,6 @@ fn green_steps(
 ) -> Result<GreenDone, Refusal> {
     let run = ports.run;
     let history = ports.history;
-
-    // 1 to 3. The RED, with the GREEN brief read before the branch.
     let RedDone {
         plan,
         branch,
@@ -1482,7 +1630,7 @@ fn green_steps(
         lock,
         green_brief,
         mut tracked,
-    } = red_steps(plan, base, timeout, run, true, rows, progress)?;
+    } = red;
     let spec = plan.item();
     let id = spec.id();
     let path = spec.path().unwrap_or_default();
@@ -1509,7 +1657,10 @@ fn green_steps(
     let green_role = plan.green();
     progress(&format!("orq: green started: {green_role}"));
     let prompt = PhasePrompt::new(Phase::Green, &green_brief, spec, path).to_string();
-    let request = SessionRequest::new(green_role, Phase::Green, &root, &prompt, timeout);
+    let request = session_request(
+        &*rows,
+        SessionRequest::new(green_role, Phase::Green, &root, &prompt, timeout),
+    );
     rows.start(Phase::Green, green_role, Some((&lock, red_commit)))
         .map_err(|e| after.tool(e))?;
     let end = run.agents.run(&request).map_err(|e| after.tool(e))?;
@@ -1764,3 +1915,6 @@ impl Sha {
 
 mod journal;
 pub use journal::*;
+
+mod resume;
+pub use resume::*;

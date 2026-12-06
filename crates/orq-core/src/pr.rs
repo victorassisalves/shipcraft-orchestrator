@@ -256,8 +256,7 @@ impl Judge<'_> {
         tracked: &mut Item,
         progress: &mut dyn FnMut(&str),
     ) -> Result<PullRequest, Stop> {
-        let (branch, head) = (self.branch, self.head);
-        let h = head.as_str();
+        let branch = self.branch;
         let next = pr_next(branch);
 
         // 4. The PR of the branch.
@@ -275,6 +274,19 @@ impl Judge<'_> {
                 &next,
             ));
         };
+        self.found(pr, tracked, progress)
+    }
+
+    /// Steps 5 and 6 on the PR of the branch. `Ok` is the open PR to wait on.
+    fn found(
+        &self,
+        pr: PullRequest,
+        tracked: &mut Item,
+        progress: &mut dyn FnMut(&str),
+    ) -> Result<PullRequest, Stop> {
+        let (branch, head) = (self.branch, self.head);
+        let h = head.as_str();
+        let next = pr_next(branch);
         let n = pr.number();
         let url = safe(pr.url());
 
@@ -404,13 +416,21 @@ pub fn run_pr(
 ) -> Result<PrRun, Refusal> {
     let run = ports.green.run;
     let plan = dry_run(project, item, run.shipcraft, run.items)?;
-    behavior_lane(plan, base, timeout, poll, ports, &mut NoRows, progress)
+    behavior_lane(
+        Begin::fresh(plan),
+        base,
+        timeout,
+        poll,
+        ports,
+        &mut NoRows,
+        progress,
+    )
 }
 
 /// `run_pr` from the plan `dry_run` gave: item 007's steps, then the PR stage with item 009's
 /// title and body.
 fn behavior_lane(
-    plan: Plan,
+    begin: Begin,
     base: &str,
     timeout: Duration,
     poll: Duration,
@@ -419,22 +439,41 @@ fn behavior_lane(
     progress: &mut dyn FnMut(&str),
 ) -> Result<PrRun, Refusal> {
     // 1. Item 007's steps, up to the closed lock.
-    let GreenDone {
-        plan,
-        branch,
-        lock,
-        mut tracked,
-    } = green_steps(plan, base, timeout, ports.green, rows, progress)?;
-    let spec = plan.item();
-    let id = spec.id();
+    let done = green_steps(begin, base, timeout, ports.green, rows, progress)?;
+    behavior_pr(done, base, poll, ports, progress)
+}
 
-    // 3's title and body (choices 2 and 3).
+/// Item 009's title and body of the behavior lane's PR (choices 2 and 3).
+fn behavior_text(spec: &ItemSpec, branch: &str) -> (String, String) {
+    let id = spec.id();
     let title = format!("feat: item {id}, {}", spec.title());
     let body = format!(
         "Item {id}: {}\n\nItem file: {}\nOpened by orq run on {branch}. orq never merges; the owner does (ADR-009).\n",
         spec.title(),
         spec.path().unwrap_or_default()
     );
+    (title, body)
+}
+
+/// The behavior lane's PR stage after the closed lock (item 009 steps 2 to 7).
+fn behavior_pr(
+    done: GreenDone,
+    base: &str,
+    poll: Duration,
+    ports: &PrPorts<'_>,
+    progress: &mut dyn FnMut(&str),
+) -> Result<PrRun, Refusal> {
+    let GreenDone {
+        plan,
+        branch,
+        lock,
+        mut tracked,
+    } = done;
+    let spec = plan.item();
+    let id = spec.id();
+
+    // 3's title and body (choices 2 and 3).
+    let (title, body) = behavior_text(spec, &branch);
     let stage = PrStage {
         ports,
         base,
@@ -479,21 +518,80 @@ impl PrStage<'_> {
         tracked: &mut Item,
         progress: &mut dyn FnMut(&str),
     ) -> Result<PrDone, Refusal> {
-        let (ports, branch) = (self.ports, self.branch);
+        let head = self.head()?;
+        self.pr_steps(title, body, head, tracked, progress)
+    }
+
+    /// Step 2: the commit the green fact names.
+    fn head(&self) -> Result<Sha, Refusal> {
+        let branch = self.branch;
         let after = Stage::AfterBranch {
             base: self.base,
             branch,
         };
-
-        // 2. The commit the green fact names.
-        let text = ports.green.history.head().map_err(|e| after.tool(e))?;
-        let head = Sha::parse(&text).ok_or_else(|| {
+        let text = self.ports.green.history.head().map_err(|e| after.tool(e))?;
+        Sha::parse(&text).ok_or_else(|| {
             after.refuse(
                 &format!("HEAD of {branch} is not a commit id: {text}"),
                 "orq reads CI and review only for a full commit id",
                 "",
             )
-        })?;
+        })
+    }
+
+    /// Item 013 choice 9: the PR stage of a resumed item. HEAD, then the branch's PR, read
+    /// once: no PR runs steps 3 to 7; an open PR runs steps 5 to 7 with it; a PR merged at
+    /// HEAD ends at once with its merge commit, or waits for it; any other state is step 5's
+    /// refusal.
+    fn resume(
+        &self,
+        title: &str,
+        body: &str,
+        tracked: &mut Item,
+        progress: &mut dyn FnMut(&str),
+    ) -> Result<PrDone, Refusal> {
+        let head = self.head()?;
+        let judge = Judge {
+            hosting: self.ports.hosting,
+            branch: self.branch,
+            head,
+            refused: None,
+        };
+        let found = match self.ports.hosting.pull_request(self.branch) {
+            Ok(found) => found,
+            Err(error) => return Err(stopped(judge.port(error))),
+        };
+        let Some(pr) = found else {
+            return self.pr_steps(title, body, head, tracked, progress);
+        };
+        let open = match (pr.state(), pr.merge_commit()) {
+            (PrState::Merged, Some(merge_commit)) if pr.head() == head => {
+                progress(&format!("orq: merged {}", merge_commit.as_str()));
+                progress(&format!("orq: done: item {}", self.id));
+                return Ok(PrDone {
+                    number: pr.number(),
+                    url: safe(pr.url()),
+                    head,
+                    merge_commit,
+                });
+            }
+            // Merged with no merge commit yet: the wait reads it again (step 7).
+            (PrState::Merged, None) if pr.head() == head => pr,
+            _ => judge.found(pr, tracked, progress).map_err(stopped)?,
+        };
+        self.wait(open, head, tracked, progress)
+    }
+
+    /// Steps 3 to 7 at `head`: `shipcraft pr`, the facts and the wait.
+    fn pr_steps(
+        &self,
+        title: &str,
+        body: &str,
+        head: Sha,
+        tracked: &mut Item,
+        progress: &mut dyn FnMut(&str),
+    ) -> Result<PrDone, Refusal> {
+        let (ports, branch) = (self.ports, self.branch);
 
         // 3. `shipcraft pr`, with orq's title and body.
         progress(&format!("orq: shipcraft pr started: {title}"));
@@ -530,12 +628,22 @@ impl PrStage<'_> {
             }
         };
 
-        // 7. The wait for the owner's merge (choice 10).
+        self.wait(pr, head, tracked, progress)
+    }
+
+    /// Step 7: the wait for the owner's merge (choice 10), then the last two lines.
+    fn wait(
+        &self,
+        pr: PullRequest,
+        head: Sha,
+        tracked: &mut Item,
+        progress: &mut dyn FnMut(&str),
+    ) -> Result<PrDone, Refusal> {
         let wait = Wait {
-            hosting: ports.hosting,
-            clock: ports.clock,
+            hosting: self.ports.hosting,
+            clock: self.ports.clock,
             poll: self.poll,
-            branch,
+            branch: self.branch,
             head,
             number: pr.number(),
             url: safe(pr.url()),
@@ -549,6 +657,13 @@ impl PrStage<'_> {
             head,
             merge_commit,
         })
+    }
+}
+
+/// A stop of steps 4 to 6 when `shipcraft pr` did not run (a resumed PR stage): the refusal.
+fn stopped(stop: Stop) -> Refusal {
+    match stop {
+        Stop::Shipcraft(refusal) | Stop::Orq(refusal) | Stop::Hosting(refusal) => refusal,
     }
 }
 

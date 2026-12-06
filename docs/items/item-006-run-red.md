@@ -390,3 +390,5 @@ The rule is now: a branch name is always a branch. `current_branch` reads the fu
 32. A repository whose `main` has two commits, a tag `main` on the first, and a branch `item/002-x` made from the second with one commit that adds `t.rs`: `changed_since("main")` is exactly `t.rs` (with the tag as base it would also list the second commit's file).
 
 Size: 2 new cases, 35 in all, under the cap of 36, in a new file `crates/orq-adapter-git/tests/git_tags.rs` (the item's git test file is locked), following the same rules for temporary repositories.
+
+Repair of criterion 25 (found by the round 2 GREEN): criterion 25's recording fake `git` pinned the old command. With the round 2 rule, `current_branch` runs `git symbolic-ref --quiet HEAD` (no `--short`) and reads `refs/heads/<name>`. So in criterion 25 the fake prints `refs/heads/main`, `current_branch()` is still `main`, and the recorded arguments are exactly `symbolic-ref`, `--quiet`, `HEAD`. Output without the exact `refs/heads/` prefix is `Failed { what: "git symbolic-ref", .. }`. Nothing else in criterion 25 changes.

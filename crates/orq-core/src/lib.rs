@@ -770,7 +770,7 @@ pub struct SessionEnd {
     session_id: Option<String>,
 }
 impl SessionEnd {
-    /// No final message, no error, zero tokens, no cost.
+    /// No final message, no error, no session id, zero tokens, no cost.
     pub fn new(exit_code: Option<i32>, timed_out: bool) -> SessionEnd {
         Self {
             exit_code,

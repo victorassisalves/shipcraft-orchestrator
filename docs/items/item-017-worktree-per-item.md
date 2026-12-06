@@ -216,9 +216,10 @@ Checked on 2026-12-06 on macOS (Darwin 27.2.0) with git 2.54.0 (Apple Git-157), 
    - `trees.add(W, B, from)`, where `from` is `None` when `B` exists and `Some(base)` when it does not. A `Failed` error is refused as `orq refused: git worktree add failed` / `Why: <detail>` / `Next: fix what git worktree add reported (move or delete <W> if nothing in it is yours), then run orq run <project> <id> --worktree again`; `Missing` and `Refused` as item 006's.
    - Progress `orq: worktree <W> created for <B>` (`None`) or `orq: worktree <W> created for <B> from <base>` (`Some`).
    - `trees.list()` again. The record of `W` with branch `B` gives the commit `C` it starts at. When that list fails, or has no such record, or the record has no head, `C` is unknown: the run goes on, and step 8 keeps `W`.
-6. `checkout.run(<CheckoutRun: dir W, item, base, isolated true>)`, with `progress` passed through. The item is not the argument as given (an absolute path to the item file names the project checkout, not `W`). It is (review round 1):
-   - the loaded spec's `path()` (relative to the project, so the same file in `W`) when it is `Some` and does not start with `docs/items/`, for an item file committed elsewhere in the project, such as `plans/item-901-word.md` (item 003: `<item>` may be a path);
-   - the item's id otherwise.
+6. `checkout.run(<CheckoutRun: dir W, item, base, isolated true>)`, with `progress` passed through. The item is not the argument as given (an absolute path to the item file names the project checkout, not `W`). It is (review round 2, which replaces round 1's rule):
+   - the item's id when the argument is an id (item 003: neither contains `/` nor ends in `.md`);
+   - otherwise the loaded spec's `path()` (relative to the project, so the same file in `W`), whatever folder it is in: what the person typed names one file, and an id could name another (a file in a subfolder of `docs/items`, or a second file with the same id);
+   - the id when the argument is a path and `path()` is `None`.
 7. `Ok(run)`: the removal of choice 7.
    - `trees.worktree_git_dir(W)`, `wall.now()`, then `lock.acquire(<that git dir>, <id>, <now>)`.
      - `Ok(Some(holder))`: progress `orq: worktree <W> kept: another orq run holds it (<holder.path()>)`, and stop.
@@ -334,8 +335,8 @@ pub struct CheckoutRun { /* private */ }
 impl CheckoutRun {
     /// The checkout: `W`, or the project as given (choice 4, row 6).
     pub fn dir(&self) -> &str;
-    /// What the inner run loads: in `W`, the item's id, or its path relative to the project when
-    /// the file is outside `docs/items`; in the project (row 6), the argument as given.
+    /// What the inner run loads: in `W`, the item's id when the argument is an id, else the item
+    /// file's path relative to the project; in the project (row 6), the argument as given.
     pub fn item(&self) -> &str;
     /// `run_in_worktree`'s `base`.
     pub fn base(&self) -> &str;
@@ -593,3 +594,13 @@ Codex's review found one Blocking finding: an item file committed outside `docs/
 29. In `orq-cli` (`crates/orq-cli/tests/run_worktree_paths.rs`, copying criterion 21's setup from the locked `run_worktree.rs`): the item file is `plans/item-901-readme-word.md` (the setup's item file, moved there and committed on `main` before the run) and the argument is its absolute path. `orq run <P> <P>/plans/item-901-readme-word.md --worktree` exits 0 with empty stderr, its stdout's first line is `orq: worktree <W> created for <B> from main` and its last two lines are `orq: done: item 901` and `orq: worktree <W> removed; <B> stays`, and the project is untouched.
 
 Budget for this round: 3 cases (criterion 28: at most 2; criterion 29: 1).
+
+## Review round 2 (PR 24)
+
+Codex's second review found one Blocking finding: round 1's rule still replaced a path under `docs/items/` with the id. A file in a subfolder (`docs/items/group/item-901-word.md`), given by its path while `docs/items/item-901-word.md` also exists, made the inner run load the other file and send the wrong item to the agent. Behavior step 6 and `CheckoutRun::item`'s doc above now carry round 2's rule: the id only when the argument is an id, else the file's path relative to the project.
+
+This changes one locked case of this item (its first lock, closed): criterion 4 (c)'s `Ok` branch in `crates/orq-core/tests/run_in_worktree.rs`. Its run line becomes `run:W:docs/items/item-002-rounds-and-sha.md:main:true`, because its argument is a path. Its `Err` branch and its `K` line (which names the id) do not change, and nothing else in the file changes. Criteria 28 and 29 keep passing (28 (a)'s argument is a path outside `docs/items`, 28 (b) is row 6, 29 gives a path).
+
+30. In `orq-core` (a new file `crates/orq-core/tests/run_in_worktree_nested.rs`, copying the fakes of the locked `run_in_worktree.rs`): criterion 4 (a)'s lists, with `load` returning the item 002 spec `.with_path("docs/items/group/item-002-rounds-and-sha.md")`, called as `run_in_worktree("/work/project", "docs/items/group/item-002-rounds-and-sha.md", "main", …)` and the run returning `Ok(RUN)`: the log is exactly `load:docs/items/group/item-002-rounds-and-sha.md`, `root`, `list`, `say:orq: worktree W reused for B`, `run:W:docs/items/group/item-002-rounds-and-sha.md:main:true`, `say:orq: inner`, `LOCKED`, `GONE`. The same with the argument `002` (an id): the run line is `run:W:002:main:true`.
+
+Budget for this round: 1 changed case (criterion 4 (c)) and at most 2 new cases (criterion 30).

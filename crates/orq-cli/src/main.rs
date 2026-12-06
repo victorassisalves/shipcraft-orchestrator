@@ -43,6 +43,24 @@ fn wait_forever() -> ! {
     }
 }
 
+/// How long the exit waits for its final stderr write (item 008 review round 1).
+const WRITE_BOUND: Duration = Duration::from_secs(1);
+
+/// Writes `text` and a newline to stderr from a thread of its own and waits at most
+/// [`WRITE_BOUND`] for it: a stderr that never accepts the write cannot hold the exit.
+fn write_stderr_bounded(text: String) {
+    let (done, finished) = std::sync::mpsc::channel();
+    let writer = std::thread::Builder::new()
+        .name("orq-stderr".into())
+        .spawn(move || {
+            let _ = writeln!(std::io::stderr(), "{text}");
+            let _ = done.send(());
+        });
+    if writer.is_ok() {
+        let _ = finished.recv_timeout(WRITE_BOUND);
+    }
+}
+
 fn signal_name(signal: i32) -> &'static str {
     match signal {
         SIGINT => "SIGINT",
@@ -72,7 +90,7 @@ fn watch_signals(agents: Arc<AgentCli>) -> std::io::Result<()> {
         }));
         let _exit = lock(&EXIT);
         if let Ok(text) = text {
-            let _ = writeln!(std::io::stderr(), "{text}");
+            write_stderr_bounded(text);
         }
         std::process::exit(code);
     });
@@ -100,7 +118,7 @@ fn finish(result: Result<(), String>) -> ! {
     match result {
         Ok(()) => std::process::exit(0),
         Err(refusal) => {
-            let _ = writeln!(std::io::stderr(), "{refusal}");
+            write_stderr_bounded(refusal);
             std::process::exit(1)
         }
     }

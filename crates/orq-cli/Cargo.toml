@@ -25,3 +25,6 @@ orq-adapter-github = { path = "../orq-adapter-github" }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+serde_json = "1"

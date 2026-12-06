@@ -557,7 +557,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// A phase a session does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Phase {
     Red,
@@ -1705,3 +1705,6 @@ impl Sha {
         std::str::from_utf8(&self.digits[..usize::from(self.len)]).unwrap_or_default()
     }
 }
+
+mod journal;
+pub use journal::*;

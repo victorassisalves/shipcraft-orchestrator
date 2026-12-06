@@ -677,3 +677,40 @@ pub fn interrupted_pr_refusal(signal: &str, branch: &str, pr: Option<(u64, &str)
 // Item 010: the mechanical lane, and `run_item` on either lane.
 mod item;
 pub use item::*;
+
+// Item 012: RED interface stub beside run_item.
+pub struct JournalPorts<'a> {
+    _pr: &'a PrPorts<'a>,
+    _dirs: &'a dyn VcsDirs,
+    _journal: &'a dyn Journal,
+    _lock: &'a dyn RunLock,
+    _wall: &'a dyn WallClock,
+}
+impl<'a> JournalPorts<'a> {
+    pub fn new(
+        pr: &'a PrPorts<'a>,
+        dirs: &'a dyn VcsDirs,
+        journal: &'a dyn Journal,
+        lock: &'a dyn RunLock,
+        wall: &'a dyn WallClock,
+    ) -> JournalPorts<'a> {
+        Self {
+            _pr: pr,
+            _dirs: dirs,
+            _journal: journal,
+            _lock: lock,
+            _wall: wall,
+        }
+    }
+}
+pub fn run_journaled(
+    _project: &str,
+    _item: &str,
+    _base: &str,
+    _timeout: Duration,
+    _poll: Duration,
+    _ports: &JournalPorts<'_>,
+    _progress: &mut dyn FnMut(&str),
+) -> Result<ItemRun, Refusal> {
+    Err(Refusal::new("orq", "stub", "stub", "stub"))
+}

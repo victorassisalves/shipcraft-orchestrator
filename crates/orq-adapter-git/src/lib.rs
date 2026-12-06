@@ -396,3 +396,18 @@ impl VcsHistory for GitCli {
         records(WHAT, &stdout)
     }
 }
+
+impl orq_core::VcsDirs for GitCli {
+    fn git_dir(&self) -> Result<PathBuf, ToolError> {
+        Err(ToolError::Failed {
+            what: "stub".into(),
+            detail: "stub".into(),
+        })
+    }
+    fn common_dir(&self) -> Result<PathBuf, ToolError> {
+        Err(ToolError::Failed {
+            what: "stub".into(),
+            detail: "stub".into(),
+        })
+    }
+}

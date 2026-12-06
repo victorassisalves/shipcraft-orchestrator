@@ -16,5 +16,8 @@ orq-core = { path = "../orq-core" }
 orq-adapter-shipcraft = { path = "../orq-adapter-shipcraft" }
 orq-adapter-item-files = { path = "../orq-adapter-item-files" }
 
+orq-adapter-agent = { path = "../orq-adapter-agent" }
+orq-adapter-git = { path = "../orq-adapter-git" }
+
 [lints]
 workspace = true

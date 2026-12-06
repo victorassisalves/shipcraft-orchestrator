@@ -1,12 +1,21 @@
 //! `orq`: the command line entry point. A thin adapter over the core's
 //! commands (ADR-004); it holds no behavior of its own.
 
+use orq_adapter_agent::AgentCli;
+use orq_adapter_git::GitCli;
 use orq_adapter_item_files::ItemFiles;
 use orq_adapter_shipcraft::ShipcraftCli;
+use orq_core::RunPorts;
+use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
+use std::time::Duration;
 
-const USAGE: &str = "orq: usage: orq run <project> <item> --dry-run | orq --version";
+const USAGE: &str = "orq: usage: orq run <project> <item> [--dry-run] | orq --version";
+/// The branch every item starts from in 0.1 (a later item adds `--base`).
+const BASE: &str = "main";
+/// How long the RED session may run in 0.1.
+const RED_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 
 fn usage() -> ExitCode {
     eprintln!("{USAGE}");
@@ -28,19 +37,28 @@ fn run(args: &[String]) -> ExitCode {
     let [project, item] = positional[..] else {
         return usage();
     };
-    if !dry_run {
-        let refusal = orq_core::Refusal::new(
-            "orq",
-            "orq run without --dry-run is not available yet",
-            "this version reads and checks a run but starts no session",
-            "run `orq run <project> <item> --dry-run`",
-        );
-        eprintln!("{refusal}");
-        return ExitCode::from(1);
-    }
     let path = Path::new(project);
     let shipcraft = ShipcraftCli::new(path);
     let items = ItemFiles::new(path);
+    if !dry_run {
+        let git = GitCli::new(path);
+        let agents = AgentCli::new();
+        let ports = RunPorts::new(
+            &shipcraft, &shipcraft, &shipcraft, &items, &git, &git, &agents,
+        );
+        let mut progress = |line: &str| {
+            let mut stdout = std::io::stdout().lock();
+            let _ = writeln!(stdout, "{line}");
+            let _ = stdout.flush();
+        };
+        return match orq_core::run_red(project, item, BASE, RED_TIMEOUT, &ports, &mut progress) {
+            Ok(_) => ExitCode::SUCCESS,
+            Err(refusal) => {
+                eprintln!("{refusal}");
+                ExitCode::from(1)
+            }
+        };
+    }
     match orq_core::dry_run(project, item, &shipcraft, &items) {
         Ok(plan) => {
             println!("{plan}");

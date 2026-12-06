@@ -45,6 +45,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "orq-adapter-git"
+version = "0.0.0"
+dependencies = [
+ "orq-core",
+]
+
+[[package]]
 name = "orq-adapter-item-files"
 version = "0.0.0"
 dependencies = [
@@ -71,6 +78,8 @@ dependencies = [
 name = "orq-cli"
 version = "0.0.0"
 dependencies = [
+ "orq-adapter-agent",
+ "orq-adapter-git",
  "orq-adapter-item-files",
  "orq-adapter-shipcraft",
  "orq-core",

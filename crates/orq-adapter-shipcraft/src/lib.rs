@@ -181,3 +181,90 @@ impl ShipcraftRead for ShipcraftCli {
         }
     }
 }
+
+impl orq_core::ShipcraftBriefs for ShipcraftCli {
+    fn brief(&self, phase: orq_core::Phase) -> Result<Option<String>, ToolError> {
+        let name = format!(".shipcraft/briefs/{}.md", phase.name());
+        match std::fs::read_to_string(self.project.join(&name)) {
+            Ok(text) => Ok(Some(text)),
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(ToolError::Failed {
+                what: name,
+                detail: e.to_string(),
+            }),
+        }
+    }
+}
+
+const RED: &str = "shipcraft red";
+
+fn red_failed(detail: impl Into<String>) -> ToolError {
+    ToolError::Failed {
+        what: RED.into(),
+        detail: detail.into(),
+    }
+}
+
+/// The lock path of stdout's `RED locked at <path>: …` line.
+fn locked_path(stdout: &str) -> Option<&str> {
+    stdout.lines().find_map(|line| {
+        let (_, rest) = line.split_once("RED locked at ")?;
+        let path = rest.split_once(": ")?.0.trim();
+        (!path.is_empty()).then_some(path)
+    })
+}
+
+impl orq_core::ShipcraftRed for ShipcraftCli {
+    fn red(&self) -> Result<String, ToolError> {
+        if !self.project.is_dir() {
+            return Err(red_failed(format!(
+                "{} is not a directory",
+                self.project.display()
+            )));
+        }
+        let output = match Command::new(&self.program)
+            .arg("red")
+            .current_dir(&self.project)
+            .stdin(std::process::Stdio::null())
+            .output()
+        {
+            Ok(output) => output,
+            Err(e) if e.kind() == ErrorKind::NotFound => {
+                return Err(ToolError::Missing {
+                    program: self.program.to_string_lossy().into_owned(),
+                });
+            }
+            Err(e) => {
+                return Err(red_failed(format!(
+                    "cannot run {}: {e}",
+                    self.program.display()
+                )));
+            }
+        };
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        match output.status.code() {
+            Some(0) => locked_path(&stdout).map(str::to_owned).ok_or_else(|| {
+                red_failed(format!(
+                    "exited with 0 without a `RED locked at` line; stdout: {}",
+                    stdout.trim_end()
+                ))
+            }),
+            Some(1) => match refusal(&stderr) {
+                Some(refusal) => Err(ToolError::Refused(refusal)),
+                None => Err(red_failed(format!(
+                    "exited with 1 without a refusal; stderr: {}",
+                    stderr.trim_end()
+                ))),
+            },
+            Some(code) => Err(red_failed(format!(
+                "exited with {code}; stderr: {}",
+                stderr.trim_end()
+            ))),
+            None => Err(red_failed(format!(
+                "ended by a signal; stderr: {}",
+                stderr.trim_end()
+            ))),
+        }
+    }
+}

@@ -1,0 +1,344 @@
+//! Adapter: version control through the `git` program, behind the core's `VcsRead` and
+//! `VcsWrite` ports (ADR-004). Every git child runs in the project with standard input
+//! `/dev/null`, every inherited `GIT_*` variable removed, and `GIT_CEILING_DIRECTORIES`
+//! set to the canonical parent of the canonical project, so git never finds a repository
+//! above the project.
+
+use orq_core::{Refusal, ToolError, VcsRead, VcsWrite};
+use std::ffi::OsString;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+
+/// Runs `git` in the project, with every `GIT_*` variable removed from its environment
+/// and `GIT_CEILING_DIRECTORIES` set to the canonical parent of the project.
+pub struct GitCli {
+    project: PathBuf,
+    program: PathBuf,
+    /// `None`: orq's own environment, read when a child starts.
+    environment: Option<Vec<(OsString, OsString)>>,
+}
+impl GitCli {
+    /// `git` from PATH, with orq's environment as the base; a missing one is `Missing { program: "git" }`.
+    pub fn new(project: &Path) -> GitCli {
+        Self::with_program(project, Path::new("git"))
+    }
+    /// Runs that program; a missing one is `Missing { program: <that path> }`.
+    pub fn with_program(project: &Path, program: &Path) -> GitCli {
+        Self {
+            project: project.to_owned(),
+            program: program.to_owned(),
+            environment: None,
+        }
+    }
+    /// The children's base environment is exactly these variables, minus every `GIT_*` one,
+    /// plus the adapter's own `GIT_CEILING_DIRECTORIES`.
+    pub fn with_environment(mut self, vars: &[(&str, &str)]) -> GitCli {
+        self.environment = Some(
+            vars.iter()
+                .map(|(name, value)| (OsString::from(name), OsString::from(value)))
+                .collect(),
+        );
+        self
+    }
+
+    /// Runs git with `args`; `what` names the command in errors ("git <subcommand>").
+    /// Returns the output whatever the exit code; only a child that did not start is `Err`.
+    fn run(&self, what: &str, args: &[&str]) -> Result<Output, ToolError> {
+        let failed = |detail: String| ToolError::Failed {
+            what: what.into(),
+            detail,
+        };
+        // Never run git without its ceiling: the project must resolve first.
+        let project = self.project.canonicalize().map_err(|e| {
+            failed(format!(
+                "cannot resolve the project {}: {e}",
+                self.project.display()
+            ))
+        })?;
+        let ceiling = project.parent().ok_or_else(|| {
+            failed(format!(
+                "the project {} has no parent folder to stop git at",
+                project.display()
+            ))
+        })?;
+        let base: Vec<(OsString, OsString)> = match &self.environment {
+            Some(vars) => vars.clone(),
+            None => std::env::vars_os().collect(),
+        };
+        let mut command = Command::new(&self.program);
+        command
+            .args(args)
+            .current_dir(&project)
+            .stdin(Stdio::null())
+            .env_clear();
+        for (name, value) in base {
+            if !name.as_encoded_bytes().starts_with(b"GIT_") {
+                command.env(name, value);
+            }
+        }
+        command.env("GIT_CEILING_DIRECTORIES", ceiling);
+        command.output().map_err(|e| {
+            if e.kind() == ErrorKind::NotFound {
+                ToolError::Missing {
+                    program: self.program.to_string_lossy().into_owned(),
+                }
+            } else {
+                failed(format!("cannot run {}: {e}", self.program.display()))
+            }
+        })
+    }
+
+    /// Runs git and returns its stdout on exit 0; any other end is `Failed`.
+    fn stdout(&self, what: &str, args: &[&str]) -> Result<Vec<u8>, ToolError> {
+        let output = self.run(what, args)?;
+        if output.status.success() {
+            Ok(output.stdout)
+        } else {
+            Err(ToolError::Failed {
+                what: what.into(),
+                detail: ended(&output),
+            })
+        }
+    }
+}
+
+/// How a failed child ended: its exit code and the last line of stderr that is not blank
+/// (stdout's when stderr has none).
+fn ended(output: &Output) -> String {
+    let how = match output.status.code() {
+        Some(code) => format!("exit {code}"),
+        None => "ended by a signal".to_owned(),
+    };
+    let last = |bytes: &[u8]| {
+        String::from_utf8_lossy(bytes)
+            .lines()
+            .rev()
+            .map(str::trim)
+            .find(|line| !line.is_empty())
+            .map(str::to_owned)
+    };
+    match last(&output.stderr).or_else(|| last(&output.stdout)) {
+        Some(line) => format!("{how}: {line}"),
+        None => how,
+    }
+}
+
+/// The NUL-terminated records of `-z` output, each as UTF-8.
+fn records(what: &str, stdout: &[u8]) -> Result<Vec<String>, ToolError> {
+    stdout
+        .split(|byte| *byte == 0)
+        .filter(|record| !record.is_empty())
+        .map(|record| {
+            String::from_utf8(record.to_vec()).map_err(|_| ToolError::Failed {
+                what: what.into(),
+                detail: format!("a path is not UTF-8: {}", String::from_utf8_lossy(record)),
+            })
+        })
+        .collect()
+}
+
+fn sorted(mut paths: Vec<String>) -> Vec<String> {
+    paths.sort();
+    paths.dedup();
+    paths
+}
+
+/// The text of the first tool refusal on stderr: from a `<by> refused: ` line to the end.
+fn refusal(stderr: &str) -> Option<Refusal> {
+    let mut start = 0;
+    for line in stderr.split_inclusive('\n') {
+        if line.contains(" refused: ")
+            && let Some(refusal) = Refusal::verbatim(&stderr[start..])
+        {
+            return Some(refusal);
+        }
+        start += line.len();
+    }
+    None
+}
+
+impl VcsRead for GitCli {
+    fn root(&self) -> Result<PathBuf, ToolError> {
+        const WHAT: &str = "git rev-parse";
+        let output = self.run(WHAT, &["rev-parse", "--show-toplevel"])?;
+        let failed = |detail: String| ToolError::Failed {
+            what: WHAT.into(),
+            detail,
+        };
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            return Err(failed(format!(
+                "{} is not the top folder of a git checkout: {}",
+                self.project.display(),
+                one_line(&stderr, &ended(&output))
+            )));
+        }
+        let shown = String::from_utf8_lossy(&output.stdout);
+        let shown = shown.trim_end_matches(['\n', '\r']);
+        let top = Path::new(shown)
+            .canonicalize()
+            .map_err(|e| failed(format!("cannot resolve the top folder {shown}: {e}")))?;
+        let project = self.project.canonicalize().map_err(|e| {
+            failed(format!(
+                "cannot resolve the project {}: {e}",
+                self.project.display()
+            ))
+        })?;
+        if top == project {
+            Ok(top)
+        } else {
+            Err(failed(format!(
+                "{} is not the top folder of its git checkout, {}",
+                self.project.display(),
+                top.display()
+            )))
+        }
+    }
+
+    fn current_branch(&self) -> Result<String, ToolError> {
+        const WHAT: &str = "git symbolic-ref";
+        // The full reference, never the short form: git shortens a branch that shares a
+        // tag's name to `heads/<name>`.
+        let stdout = self.stdout(WHAT, &["symbolic-ref", "--quiet", "HEAD"])?;
+        let reference = String::from_utf8(stdout).map_err(|_| ToolError::Failed {
+            what: WHAT.into(),
+            detail: "the branch reference is not UTF-8".into(),
+        })?;
+        let reference = reference.trim_end_matches(['\n', '\r']);
+        if reference.is_empty() {
+            return Err(ToolError::Failed {
+                what: WHAT.into(),
+                detail: "git printed no branch reference".into(),
+            });
+        }
+        match reference.strip_prefix("refs/heads/") {
+            Some(name) if !name.is_empty() => Ok(name.to_owned()),
+            _ => Err(ToolError::Failed {
+                what: WHAT.into(),
+                detail: format!("HEAD is not on a branch: {reference}"),
+            }),
+        }
+    }
+
+    fn branch_exists(&self, name: &str) -> Result<bool, ToolError> {
+        const WHAT: &str = "git show-ref";
+        let reference = format!("refs/heads/{name}");
+        let output = self.run(WHAT, &["show-ref", "--verify", "--quiet", &reference])?;
+        match output.status.code() {
+            Some(0) => Ok(true),
+            Some(1) => Ok(false),
+            _ => Err(ToolError::Failed {
+                what: WHAT.into(),
+                detail: ended(&output),
+            }),
+        }
+    }
+
+    fn changed_paths(&self) -> Result<Vec<String>, ToolError> {
+        const WHAT: &str = "git status";
+        let stdout = self.stdout(
+            WHAT,
+            &[
+                "status",
+                "--porcelain=v1",
+                "-z",
+                "--untracked-files=all",
+                "--no-renames",
+            ],
+        )?;
+        let paths = records(WHAT, &stdout)?
+            .into_iter()
+            .map(|record| match record.get(3..) {
+                Some(path) if record.as_bytes().get(2) == Some(&b' ') && !path.is_empty() => {
+                    Ok(path.to_owned())
+                }
+                _ => Err(ToolError::Failed {
+                    what: WHAT.into(),
+                    detail: format!("unexpected record: {record:?}"),
+                }),
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(sorted(paths))
+    }
+
+    fn changed_since(&self, base: &str) -> Result<Vec<String>, ToolError> {
+        const WHAT: &str = "git diff";
+        // A bare name resolves to a tag before a branch; the base is always the branch.
+        let range = format!("refs/heads/{base}...HEAD");
+        let stdout = self.stdout(
+            WHAT,
+            &["diff", "--name-only", "-z", "--no-renames", &range, "--"],
+        )?;
+        Ok(sorted(records(WHAT, &stdout)?))
+    }
+
+    fn is_committed(&self, path: &str) -> Result<bool, ToolError> {
+        if path.is_empty() || path.starts_with('/') || path.split('/').any(|part| part == "..") {
+            return Ok(false);
+        }
+        const WHAT: &str = "git ls-tree";
+        let stdout = self.stdout(
+            WHAT,
+            &[
+                "--literal-pathspecs",
+                "ls-tree",
+                "-z",
+                "--full-tree",
+                "HEAD",
+                "--",
+                path,
+            ],
+        )?;
+        let entries = records(WHAT, &stdout)?;
+        // Each entry is "<mode> SP <type> SP <object> TAB <path>".
+        Ok(match &entries[..] {
+            [entry] => entry
+                .split_once('\t')
+                .is_some_and(|(meta, name)| name == path && meta.split(' ').nth(1) == Some("blob")),
+            _ => false,
+        })
+    }
+}
+
+impl VcsWrite for GitCli {
+    fn create_branch(&self, name: &str) -> Result<(), ToolError> {
+        self.stdout("git switch", &["switch", "-c", name])
+            .map(|_| ())
+    }
+
+    fn stage_all(&self) -> Result<(), ToolError> {
+        self.stdout("git add", &["add", "--all"]).map(|_| ())
+    }
+
+    fn commit(&self, message: &str) -> Result<(), ToolError> {
+        const WHAT: &str = "git commit";
+        let output = self.run(WHAT, &["commit", "-m", message])?;
+        if output.status.success() {
+            return Ok(());
+        }
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        match refusal(&stderr) {
+            Some(refusal) => Err(ToolError::Refused(refusal)),
+            None => Err(ToolError::Failed {
+                what: WHAT.into(),
+                detail: ended(&output),
+            }),
+        }
+    }
+}
+
+/// `text`'s lines, trimmed and joined by spaces; `fallback` when it has none.
+fn one_line(text: &str, fallback: &str) -> String {
+    let joined = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    if joined.is_empty() {
+        fallback.to_owned()
+    } else {
+        joined
+    }
+}

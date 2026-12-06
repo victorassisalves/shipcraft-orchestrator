@@ -359,6 +359,7 @@ pub struct ItemSpec {
     title: String,
     lane: Lane,
     interface: Option<String>,
+    path: Option<String>,
 }
 impl ItemSpec {
     pub fn new(id: &str, title: &str, lane: Lane, interface: Option<&str>) -> ItemSpec {
@@ -367,6 +368,7 @@ impl ItemSpec {
             title: title.into(),
             lane,
             interface: interface.map(|text| text.trim().to_owned()),
+            path: None,
         }
     }
     pub fn id(&self) -> &str {
@@ -816,4 +818,437 @@ pub trait AgentRunner {
     /// `exit_code()` is `None` when a signal ended the process (the timeout's kill among them),
     /// and `timed_out()` is true only when the runner's own timeout kill ended the session.
     fn run(&self, request: &SessionRequest) -> Result<SessionEnd, ToolError>;
+}
+
+// Item 006: `orq run` up to the RED commit, its ports and its checks.
+impl ItemSpec {
+    /// The item file's path, relative to the project. `new` leaves it `None`.
+    pub fn with_path(mut self, path: &str) -> ItemSpec {
+        self.path = Some(path.to_owned());
+        self
+    }
+    pub fn path(&self) -> Option<&str> {
+        self.path.as_deref()
+    }
+}
+
+/// Port: what orq reads from version control. Never gains a required method.
+/// Paths are relative to the checkout's top folder.
+pub trait VcsRead {
+    /// The checkout's top folder, absolute. `Failed` when the project is not that folder.
+    fn root(&self) -> Result<PathBuf, ToolError>;
+    /// The branch checked out. `Failed` on a detached HEAD.
+    fn current_branch(&self) -> Result<String, ToolError>;
+    fn branch_exists(&self, name: &str) -> Result<bool, ToolError>;
+    /// Every path that differs in the index or the working tree, untracked included,
+    /// ignored excluded, both sides of a rename; sorted.
+    fn changed_paths(&self) -> Result<Vec<String>, ToolError>;
+    /// Every path changed on HEAD since its merge base with `base`; sorted.
+    fn changed_since(&self, base: &str) -> Result<Vec<String>, ToolError>;
+    /// Whether `path` is a file in HEAD's tree.
+    fn is_committed(&self, path: &str) -> Result<bool, ToolError>;
+}
+
+/// Port: what orq changes in version control. Never gains a required method.
+pub trait VcsWrite {
+    /// Creates `name` at HEAD and checks it out.
+    fn create_branch(&self, name: &str) -> Result<(), ToolError>;
+    /// Stages every change of the working tree, untracked included, ignored excluded.
+    fn stage_all(&self) -> Result<(), ToolError>;
+    /// Commits the index. The hooks run; a three-line tool refusal printed by a hook is `Refused`.
+    fn commit(&self, message: &str) -> Result<(), ToolError>;
+}
+
+/// Port: Shipcraft's phase briefs. Never gains a required method.
+pub trait ShipcraftBriefs {
+    /// The text of `.shipcraft/briefs/<phase>.md`; `Ok(None)` when it does not exist.
+    /// Never runs the program.
+    fn brief(&self, phase: Phase) -> Result<Option<String>, ToolError>;
+}
+
+/// Port: `shipcraft red`. Never gains a required method.
+pub trait ShipcraftRed {
+    /// Runs `shipcraft red` in the project and returns the lock path it prints.
+    fn red(&self) -> Result<String, ToolError>;
+}
+
+/// The ports `run_red` uses. Never grows.
+pub struct RunPorts<'a> {
+    shipcraft: &'a dyn ShipcraftRead,
+    briefs: &'a dyn ShipcraftBriefs,
+    red: &'a dyn ShipcraftRed,
+    items: &'a dyn ItemSource,
+    vcs: &'a dyn VcsRead,
+    vcs_write: &'a dyn VcsWrite,
+    agents: &'a dyn AgentRunner,
+}
+impl<'a> RunPorts<'a> {
+    pub fn new(
+        shipcraft: &'a dyn ShipcraftRead,
+        briefs: &'a dyn ShipcraftBriefs,
+        red: &'a dyn ShipcraftRed,
+        items: &'a dyn ItemSource,
+        vcs: &'a dyn VcsRead,
+        vcs_write: &'a dyn VcsWrite,
+        agents: &'a dyn AgentRunner,
+    ) -> RunPorts<'a> {
+        Self {
+            shipcraft,
+            briefs,
+            red,
+            items,
+            vcs,
+            vcs_write,
+            agents,
+        }
+    }
+}
+
+/// Where `run_red` stopped: state green, after the RED commit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RedRun {
+    item: ItemSpec,
+    branch: String,
+    lock: String,
+}
+impl RedRun {
+    pub fn item(&self) -> &ItemSpec {
+        &self.item
+    }
+    /// "item/<id>-<slug>".
+    pub fn branch(&self) -> &str {
+        &self.branch
+    }
+    /// The open lock the RED commit added, as `shipcraft status` prints it.
+    pub fn lock(&self) -> &str {
+        &self.lock
+    }
+}
+
+/// Where a refusal of `run_red` happens: before the item's branch exists, or after.
+enum Stage<'s> {
+    BeforeBranch,
+    AfterBranch { base: &'s str, branch: &'s str },
+}
+impl Stage<'_> {
+    /// The Next line of a refusal orq writes itself after the branch exists (choice 17),
+    /// or `before` when the branch does not exist yet.
+    fn next(&self, before: &str) -> String {
+        match self {
+            Stage::BeforeBranch => before.to_owned(),
+            Stage::AfterBranch { base, branch } => format!(
+                "set aside the session's files (git stash push --include-untracked), then git switch {base} && git branch -D {branch} to start over (this drops any commit on {branch}), or finish the item by hand on {branch}"
+            ),
+        }
+    }
+    fn refuse(&self, what: &str, why: &str, before: &str) -> Refusal {
+        Refusal::new("orq", what, why, &self.next(before))
+    }
+    /// A port error of `orq run` (git, the agent runner, `shipcraft red`), as choice 17 says.
+    fn tool(&self, error: ToolError) -> Refusal {
+        match error {
+            ToolError::Refused(refusal) => refusal,
+            ToolError::Missing { program } => self.refuse(
+                &format!("{program} is not installed or not on PATH"),
+                &format!("orq run starts {program} and could not find it"),
+                &format!("install {program} or put it on PATH, then run again"),
+            ),
+            ToolError::Failed { what, detail } => self.refuse(
+                &format!("{what} failed"),
+                &detail,
+                &format!("fix what {what} reported, then run again"),
+            ),
+        }
+    }
+}
+
+/// `item-<id>-<slug>.md` with a non-empty slug: the slug.
+fn slug<'p>(file_name: &'p str, id: &str) -> Option<&'p str> {
+    file_name
+        .strip_prefix("item-")?
+        .strip_prefix(id)?
+        .strip_prefix('-')?
+        .strip_suffix(".md")
+        .filter(|slug| !slug.is_empty())
+}
+
+/// `.shipcraft/locks/<name>.json`, with no `/` in `<name>`.
+fn is_lock_path(path: &str) -> bool {
+    path.strip_prefix(".shipcraft/locks/")
+        .and_then(|rest| rest.strip_suffix(".json"))
+        .is_some_and(|name| !name.is_empty() && !name.contains('/'))
+}
+
+/// How a session ended, for the progress line and the refusals.
+fn session_how(end: &SessionEnd, timeout: Duration) -> String {
+    if end.timed_out() {
+        format!("timed out after {} s", timeout.as_secs())
+    } else {
+        match end.exit_code() {
+            Some(code) => format!("exit {code}"),
+            None => "ended by a signal".to_owned(),
+        }
+    }
+}
+
+/// `orq run` without `--dry-run`, up to the RED commit, in the order under Behavior.
+/// `progress` gets each progress line, without a newline, as it happens.
+pub fn run_red(
+    project: &str,
+    item: &str,
+    base: &str,
+    timeout: Duration,
+    ports: &RunPorts<'_>,
+    progress: &mut dyn FnMut(&str),
+) -> Result<RedRun, Refusal> {
+    // 1. Every check of the dry run, unchanged.
+    let plan = dry_run(project, item, ports.shipcraft, ports.items)?;
+    let spec = plan.item();
+    let id = spec.id();
+    let before = Stage::BeforeBranch;
+
+    // 2. Lane.
+    let red_role = match (spec.lane(), plan.red()) {
+        (Lane::Behavior, Some(role)) => role,
+        _ => {
+            return Err(before.refuse(
+                &format!("item {id} is on the mechanical lane, which orq run does not take yet"),
+                "a mechanical change is committed directly, so its branch and its commit are one step",
+                "commit it directly once its tests pass, as AGENTS.md's mechanical lane says",
+            ));
+        }
+    };
+
+    // 3. Path and branch name.
+    let path = spec.path().ok_or_else(|| {
+        before.refuse(
+            &format!("item {id} has no file path"),
+            "the branch name and the session's prompt are made from the item file's path",
+            "give the item's id or the path to its file inside the project",
+        )
+    })?;
+    if path.starts_with('/') || path.split('/').any(|part| part == "..") {
+        return Err(before.refuse(
+            &format!("item file {path} is outside the project"),
+            "orq run commits the item's work in the project, so its file must be inside it",
+            "move the item file under the project's docs/items, commit it, then run again",
+        ));
+    }
+    let file_name = path.rsplit('/').next().unwrap_or(path);
+    let slug = slug(file_name, id).ok_or_else(|| {
+        before.refuse(
+            &format!("item file {path} is not named item-<id>-<slug>.md"),
+            "the item's branch is item/<id>-<slug>, made from the file name",
+            &format!("rename the file to item-{id}-<slug>.md, commit it, then run again"),
+        )
+    })?;
+    let branch = format!("item/{id}-{slug}");
+
+    // 4 to 10. The checkout, read before any change.
+    let root = ports.vcs.root().map_err(|e| before.tool(e))?;
+    let current = ports.vcs.current_branch().map_err(|e| before.tool(e))?;
+    if current != base {
+        return Err(before.refuse(
+            &format!("orq run starts from {base}, and {current} is checked out"),
+            &format!("the item's branch is made from {base}"),
+            &format!("git switch {base}, then run again"),
+        ));
+    }
+    let changed = ports.vcs.changed_paths().map_err(|e| before.tool(e))?;
+    if !changed.is_empty() {
+        return Err(before.refuse(
+            "the working tree has changes",
+            &format!(
+                "orq commits every change the RED session leaves, so the tree must be clean before it starts ({} changed path(s), the first {})",
+                changed.len(),
+                changed[0]
+            ),
+            &format!(
+                "commit the changes (the item file included) or stash them on {base}, then run again"
+            ),
+        ));
+    }
+    if !ports.vcs.is_committed(path).map_err(|e| before.tool(e))? {
+        return Err(before.refuse(
+            &format!("item file {path} is not committed on {base}"),
+            "the item's branch starts at the commit that holds its spec",
+            &format!("commit {path} on {base}, then run again"),
+        ));
+    }
+    let open = plan.status().open_locks();
+    if !open.is_empty() {
+        return Err(before.refuse(
+            &format!("open locks on {base}: {}", open.join(", ")),
+            "a run beside an open lock cannot tell its own RED lock from the old one",
+            "finish the item that opened the lock (its GREEN closes it), then run again",
+        ));
+    }
+    if ports
+        .vcs
+        .branch_exists(&branch)
+        .map_err(|e| before.tool(e))?
+    {
+        return Err(Refusal::new(
+            "orq",
+            &format!("branch {branch} already exists"),
+            "orq run creates the item's branch, and no run can resume yet",
+            &format!(
+                "start over with git branch -D {branch} (this drops any commit on it), or finish the item by hand on {branch}"
+            ),
+        ));
+    }
+    let brief = ports
+        .briefs
+        .brief(Phase::Red)
+        .map_err(|e| before.tool(e))?
+        .ok_or_else(|| {
+            before.refuse(
+                "no RED brief (.shipcraft/briefs/red.md)",
+                "the RED session's prompt starts with Shipcraft's RED brief",
+                "run `shipcraft init` (or update Shipcraft) so it writes .shipcraft/briefs/red.md, then run again",
+            )
+        })?;
+
+    // 11. The branch, and the facts it gives.
+    ports
+        .vcs_write
+        .create_branch(&branch)
+        .map_err(|e| before.tool(e))?;
+    let after = Stage::AfterBranch {
+        base,
+        branch: &branch,
+    };
+    let mut tracked = Item::tracked(Lane::Behavior, Caps { ci: 2, review: 2 });
+    progress(&format!("orq: item {id}: {}", spec.title()));
+    progress(&format!("orq: branch {branch} created from {base}"));
+    tracked.apply(Fact::Started);
+    tracked.apply(Fact::SpecReady);
+
+    // 12 and 13. The RED session.
+    progress(&format!("orq: red started: {red_role}"));
+    let prompt = PhasePrompt::new(Phase::Red, &brief, spec, path).to_string();
+    let request = SessionRequest::new(red_role, Phase::Red, &root, &prompt, timeout);
+    let end = ports.agents.run(&request).map_err(|e| after.tool(e))?;
+    let how = session_how(&end, request.timeout());
+    progress(&format!("orq: red ended: {how}"));
+    let agent = &red_role.agent;
+
+    // 14. Still on the item's branch.
+    let current = ports.vcs.current_branch().map_err(|e| after.tool(e))?;
+    if current != branch {
+        return Err(after.refuse(
+            &format!("the red session left {branch}: {current} is checked out"),
+            "orq commits the RED only on the item's branch",
+            "",
+        ));
+    }
+
+    // 15. What the session left, by the facts.
+    let committed = ports.vcs.changed_since(base).map_err(|e| after.tool(e))?;
+    let dirty = ports.vcs.changed_paths().map_err(|e| after.tool(e))?;
+    let orq_commits = match (committed.is_empty(), dirty.is_empty()) {
+        (true, true) => {
+            return Err(after.refuse(
+                &format!("the red session changed nothing ({agent}, {how})"),
+                "no commit on the item's branch and no change in the working tree",
+                "",
+            ));
+        }
+        (false, false) => {
+            return Err(after.refuse(
+                &format!("the red session left a partial RED ({agent}, {how})"),
+                &format!(
+                    "it committed {} path(s) and left {} changed path(s) uncommitted, and orq never commits after a RED commit",
+                    committed.len(),
+                    dirty.len()
+                ),
+                "",
+            ));
+        }
+        (false, true) => false,
+        (true, false) => true,
+    };
+
+    if orq_commits {
+        let locks: Vec<&String> = dirty.iter().filter(|p| is_lock_path(p)).collect();
+        for lock in &locks {
+            if ports.vcs.is_committed(lock).map_err(|e| after.tool(e))? {
+                return Err(after.refuse(
+                    &format!("the red session changed {lock}, which orq never commits"),
+                    "locks are written only by Shipcraft, and that lock is already on the base",
+                    "",
+                ));
+            }
+        }
+        // 16. A session that left the lock to the handover.
+        if locks.is_empty() {
+            let lock = ports.red.red().map_err(|e| after.tool(e))?;
+            progress(&format!("orq: shipcraft red: locked {lock}"));
+        }
+        // 17. The handover commit; the hooks run.
+        let message = format!("test: RED for item {id}");
+        ports.vcs_write.stage_all().map_err(|e| after.tool(e))?;
+        ports
+            .vcs_write
+            .commit(&message)
+            .map_err(|e| after.tool(e))?;
+        progress(&format!("orq: commit: {message}"));
+    }
+
+    // 18. The RED fact.
+    if orq_commits
+        && !ports
+            .vcs
+            .changed_paths()
+            .map_err(|e| after.tool(e))?
+            .is_empty()
+    {
+        return Err(after.refuse(
+            "the working tree has changes after the RED commit",
+            "the RED commit must hold every change of the session",
+            "",
+        ));
+    }
+    let committed = ports.vcs.changed_since(base).map_err(|e| after.tool(e))?;
+    let status = ports.shipcraft.status().map_err(|e| after.tool(e))?;
+    let locks: Vec<&str> = status
+        .open_locks()
+        .iter()
+        .filter(|lock| committed.contains(lock))
+        .map(String::as_str)
+        .collect();
+    let lock = match locks[..] {
+        [lock] => lock,
+        [] => {
+            return Err(after.refuse(
+                &format!("no open lock committed on {branch}"),
+                "a RED commit holds the tests and the open lock `shipcraft red` wrote",
+                "",
+            ));
+        }
+        _ => {
+            return Err(after.refuse(
+                &format!(
+                    "more than one open lock committed on {branch}: {}",
+                    locks.join(", ")
+                ),
+                "a RED commit opens exactly one lock",
+                "",
+            ));
+        }
+    };
+
+    // 19. State green.
+    tracked.apply(Fact::RedCommitted);
+    progress(&format!("orq: red committed: lock {lock}"));
+    progress("orq: stopped at green: orq run starts the GREEN session in a later version");
+    progress(&format!(
+        "orq: next: start the GREEN session by hand as AGENTS.md says, with the [roles] green agent ({}), .shipcraft/briefs/green.md, and the frozen interface of {path} in its prompt",
+        plan.green()
+    ));
+    Ok(RedRun {
+        item: spec.clone(),
+        branch,
+        lock: lock.to_owned(),
+    })
 }

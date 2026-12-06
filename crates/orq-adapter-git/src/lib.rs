@@ -198,19 +198,27 @@ impl VcsRead for GitCli {
 
     fn current_branch(&self) -> Result<String, ToolError> {
         const WHAT: &str = "git symbolic-ref";
-        let stdout = self.stdout(WHAT, &["symbolic-ref", "--quiet", "--short", "HEAD"])?;
-        let name = String::from_utf8(stdout).map_err(|_| ToolError::Failed {
+        // The full reference, never the short form: git shortens a branch that shares a
+        // tag's name to `heads/<name>`.
+        let stdout = self.stdout(WHAT, &["symbolic-ref", "--quiet", "HEAD"])?;
+        let reference = String::from_utf8(stdout).map_err(|_| ToolError::Failed {
             what: WHAT.into(),
-            detail: "the branch name is not UTF-8".into(),
+            detail: "the branch reference is not UTF-8".into(),
         })?;
-        let name = name.trim_end_matches(['\n', '\r']);
-        if name.is_empty() {
+        let reference = reference.trim_end_matches(['\n', '\r']);
+        if reference.is_empty() {
             return Err(ToolError::Failed {
                 what: WHAT.into(),
-                detail: "git printed no branch name".into(),
+                detail: "git printed no branch reference".into(),
             });
         }
-        Ok(name.to_owned())
+        match reference.strip_prefix("refs/heads/") {
+            Some(name) if !name.is_empty() => Ok(name.to_owned()),
+            _ => Err(ToolError::Failed {
+                what: WHAT.into(),
+                detail: format!("HEAD is not on a branch: {reference}"),
+            }),
+        }
     }
 
     fn branch_exists(&self, name: &str) -> Result<bool, ToolError> {
@@ -256,7 +264,8 @@ impl VcsRead for GitCli {
 
     fn changed_since(&self, base: &str) -> Result<Vec<String>, ToolError> {
         const WHAT: &str = "git diff";
-        let range = format!("{base}...HEAD");
+        // A bare name resolves to a tag before a branch; the base is always the branch.
+        let range = format!("refs/heads/{base}...HEAD");
         let stdout = self.stdout(
             WHAT,
             &["diff", "--name-only", "-z", "--no-renames", &range, "--"],

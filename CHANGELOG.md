@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.1.0...shipcraft-orchestrator-v0.2.0) (2026-12-06)
+
+
+### Features
+
+* **cli:** orq run keeps an attempt journal and holds a run lock per checkout ([#18](https://github.com/victorassisalves/shipcraft-orchestrator/issues/18)) ([e20a338](https://github.com/victorassisalves/shipcraft-orchestrator/commit/e20a3381cd33874bc1b43ae9337af15bb45fae13))
+
 ## 0.1.0 (2026-12-06)
 
 

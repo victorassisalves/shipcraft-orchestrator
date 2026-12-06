@@ -72,16 +72,26 @@ fn signal_name(signal: i32) -> &'static str {
 
 /// Registers the handlers and starts the watcher, which stops the running session, writes
 /// the interrupted refusal and exits with 128 + the first signal's number.
+///
+/// No handled signal is lost (item 008 review round 2): the iterator is registered before
+/// the flag, so every signal that sets the flag also reaches the iterator. A signal that
+/// reaches the iterator before the flag is registered is read here, on the main thread,
+/// before this returns: the flag is set before the main thread can reach [`finish`].
 fn watch_signals(agents: Arc<AgentCli>) -> std::io::Result<()> {
+    let mut signals = Signals::new(WATCHED)?;
     for signal in WATCHED {
         signal_hook::flag::register(signal, &INTERRUPTED)?;
     }
-    let mut signals = Signals::new(WATCHED)?;
+    let early = signals.pending().next();
+    if early.is_some() {
+        INTERRUPTED.store(true, Ordering::SeqCst);
+    }
     std::thread::spawn(move || {
         // Later signals stay caught by the handlers and do nothing (choice 8).
-        let Some(signal) = signals.forever().next() else {
+        let Some(signal) = early.or_else(|| signals.forever().next()) else {
             wait_forever();
         };
+        INTERRUPTED.store(true, Ordering::SeqCst);
         let code = 128 + signal;
         let text = catch_unwind(AssertUnwindSafe(|| {
             let session = agents.stop_session();

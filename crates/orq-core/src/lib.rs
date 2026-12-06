@@ -359,6 +359,7 @@ pub struct ItemSpec {
     title: String,
     lane: Lane,
     interface: Option<String>,
+    path: Option<String>,
 }
 impl ItemSpec {
     pub fn new(id: &str, title: &str, lane: Lane, interface: Option<&str>) -> ItemSpec {
@@ -367,6 +368,7 @@ impl ItemSpec {
             title: title.into(),
             lane,
             interface: interface.map(|text| text.trim().to_owned()),
+            path: None,
         }
     }
     pub fn id(&self) -> &str {
@@ -816,4 +818,78 @@ pub trait AgentRunner {
     /// `exit_code()` is `None` when a signal ended the process (the timeout's kill among them),
     /// and `timed_out()` is true only when the runner's own timeout kill ended the session.
     fn run(&self, request: &SessionRequest) -> Result<SessionEnd, ToolError>;
+}
+
+// Item 006: compile-only RED stubs.
+impl ItemSpec {
+    pub fn with_path(self, _path: &str) -> ItemSpec {
+        todo!("item 006 RED stub")
+    }
+    pub fn path(&self) -> Option<&str> {
+        self.path.as_deref()
+    }
+}
+pub trait VcsRead {
+    fn root(&self) -> Result<PathBuf, ToolError>;
+    fn current_branch(&self) -> Result<String, ToolError>;
+    fn branch_exists(&self, name: &str) -> Result<bool, ToolError>;
+    fn changed_paths(&self) -> Result<Vec<String>, ToolError>;
+    fn changed_since(&self, base: &str) -> Result<Vec<String>, ToolError>;
+    fn is_committed(&self, path: &str) -> Result<bool, ToolError>;
+}
+pub trait VcsWrite {
+    fn create_branch(&self, name: &str) -> Result<(), ToolError>;
+    fn stage_all(&self) -> Result<(), ToolError>;
+    fn commit(&self, message: &str) -> Result<(), ToolError>;
+}
+pub trait ShipcraftBriefs {
+    fn brief(&self, phase: Phase) -> Result<Option<String>, ToolError>;
+}
+pub trait ShipcraftRed {
+    fn red(&self) -> Result<String, ToolError>;
+}
+pub struct RunPorts<'a> {
+    _marker: std::marker::PhantomData<&'a ()>,
+}
+impl<'a> RunPorts<'a> {
+    pub fn new(
+        _shipcraft: &'a dyn ShipcraftRead,
+        _briefs: &'a dyn ShipcraftBriefs,
+        _red: &'a dyn ShipcraftRed,
+        _items: &'a dyn ItemSource,
+        _vcs: &'a dyn VcsRead,
+        _vcs_write: &'a dyn VcsWrite,
+        _agents: &'a dyn AgentRunner,
+    ) -> RunPorts<'a> {
+        Self {
+            _marker: std::marker::PhantomData,
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RedRun {
+    item: ItemSpec,
+    branch: String,
+    lock: String,
+}
+impl RedRun {
+    pub fn item(&self) -> &ItemSpec {
+        &self.item
+    }
+    pub fn branch(&self) -> &str {
+        &self.branch
+    }
+    pub fn lock(&self) -> &str {
+        &self.lock
+    }
+}
+pub fn run_red(
+    _project: &str,
+    _item: &str,
+    _base: &str,
+    _timeout: Duration,
+    _ports: &RunPorts<'_>,
+    _progress: &mut dyn FnMut(&str),
+) -> Result<RedRun, Refusal> {
+    todo!("item 006 RED stub")
 }

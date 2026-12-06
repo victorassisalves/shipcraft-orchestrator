@@ -13,8 +13,8 @@ may_depend_on = []
 external = []
 
 [layers.adapters]
-# One crate per port implementation, named `orq-adapter-<port>`.
-crates = ["orq-adapter-agent", "orq-adapter-item-files", "orq-adapter-shipcraft"]
+# One crate per outside system, named `orq-adapter-<port or tool>` (ADR-004).
+crates = ["orq-adapter-agent", "orq-adapter-git", "orq-adapter-item-files", "orq-adapter-shipcraft"]
 may_depend_on = ["core"]
 
 [layers.entry]

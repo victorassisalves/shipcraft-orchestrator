@@ -181,3 +181,14 @@ impl ShipcraftRead for ShipcraftCli {
         }
     }
 }
+
+impl orq_core::ShipcraftBriefs for ShipcraftCli {
+    fn brief(&self, _phase: orq_core::Phase) -> Result<Option<String>, ToolError> {
+        todo!("item 006 RED stub")
+    }
+}
+impl orq_core::ShipcraftRed for ShipcraftCli {
+    fn red(&self) -> Result<String, ToolError> {
+        todo!("item 006 RED stub")
+    }
+}

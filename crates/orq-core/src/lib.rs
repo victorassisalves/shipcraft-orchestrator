@@ -1171,27 +1171,11 @@ fn checkout(plan: &Plan, base: &str, vcs: &dyn VcsRead) -> Result<Checkout, Refu
     }
 }
 
-/// What item 006's checkout found: a fresh item, or (only for a resumable run) the item's
-/// own branch checked out.
-enum Checked {
-    Fresh(Checkout),
-    Resume(Checkout),
-}
-
-/// Item 006's steps 3 to 9. With `resumable` (item 013 choices 1 and 11), the item's branch
-/// checked out is `Resume` right after the current branch is read, and an existing branch
-/// with `base` checked out has `run_resumable`'s own refusal.
-fn checkout_in(
-    plan: &Plan,
-    base: &str,
-    vcs: &dyn VcsRead,
-    resumable: bool,
-) -> Result<Checked, Refusal> {
-    let spec = plan.item();
+/// Item 006's step 3: the item file's path and the branch `item/<id>-<slug>`, with its three
+/// refusals (no path, outside the project, not named `item-<id>-<slug>.md`).
+fn item_branch(spec: &ItemSpec) -> Result<(&str, String), Refusal> {
     let id = spec.id();
     let before = Stage::BeforeBranch;
-
-    // 3. Path and branch name.
     let path = spec.path().ok_or_else(|| {
         before.refuse(
             &format!("item {id} has no file path"),
@@ -1214,7 +1198,27 @@ fn checkout_in(
             &format!("rename the file to item-{id}-<slug>.md, commit it, then run again"),
         )
     })?;
-    let branch = format!("item/{id}-{slug}");
+    Ok((path, format!("item/{id}-{slug}")))
+}
+
+/// What item 006's checkout found: a fresh item, or (only for a resumable run) the item's
+/// own branch checked out.
+enum Checked {
+    Fresh(Checkout),
+    Resume(Checkout),
+}
+
+/// Item 006's steps 3 to 9. With `resumable` (item 013 choices 1 and 11), the item's branch
+/// checked out is `Resume` right after the current branch is read, and an existing branch
+/// with `base` checked out has `run_resumable`'s own refusal.
+fn checkout_in(
+    plan: &Plan,
+    base: &str,
+    vcs: &dyn VcsRead,
+    resumable: bool,
+) -> Result<Checked, Refusal> {
+    let before = Stage::BeforeBranch;
+    let (path, branch) = item_branch(plan.item())?;
 
     // Item 006's steps 3 to 9. The checkout, read before any change.
     let root = vcs.root().map_err(|e| before.tool(e))?;
@@ -1932,3 +1936,6 @@ pub use resume::*;
 
 mod fix;
 pub use fix::*;
+
+mod worktree;
+pub use worktree::*;

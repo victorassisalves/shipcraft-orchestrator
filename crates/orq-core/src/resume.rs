@@ -208,7 +208,7 @@ pub fn resume_at(
 }
 
 /// Text from git or Shipcraft, safe to write in a line: every control character but tab dropped.
-fn clean(text: &str) -> String {
+pub(crate) fn clean(text: &str) -> String {
     text.chars()
         .filter(|c| *c == '\t' || !c.is_control())
         .collect()

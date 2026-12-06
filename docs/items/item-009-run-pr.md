@@ -431,3 +431,34 @@ Expected size: 23 test cases (21 new and 2 changed), under the limit of 40 and t
 A criterion's sub-cases go inside its cases, as in items 003 to 008. A packed case loops over its sub-cases with each assert labelled by its sub-case. Counted by distinct scenarios, these 23 cases hold 81: 43 in `orq-core` (3, 3, 2, 6, 4, 7, 4, 4, 5, 2 and 3 for criteria 1 to 11), 25 in the gh adapter (5, 11, 8 and 1 for criteria 12 to 15), 6 in the shipcraft adapter (1 and 5), and 7 in the binary (1, 1, 1 and 2 for criteria 18 to 21, and 2 for criterion 22). The PR says so once.
 
 The RED may move a case between criteria but may not go past 36 cases in all, and it drops no criterion to fit. It changes no locked file but `crates/orq-cli/tests/run_green.rs`, and there only what criterion 22 says. If it cannot cover a criterion within that, it stops before `shipcraft red` and reports.
+
+## Review round 1 (PR #14, one Blocking finding)
+
+Choice 3 says the body file is written "outside the project", because a file in the working tree makes the tree dirty and could be committed. But `ShipcraftCli` trusted `std::env::temp_dir()` without checking where it is. With `TMPDIR` pointing into the project, the body was written inside the working tree, and `shipcraft pr` ran on a dirty tree. The review's note adds a second gap: a relative `TMPDIR` was written relative to orq's current directory, but `shipcraft pr` runs in the project, so the path it got named no file there.
+
+The rule is now:
+- The body's base folder is `std::path::absolute(<temporary folder>)`, read against orq's current directory, as item 005 does for codex's `-o` folder, then canonicalized. The path given to `shipcraft pr` is that canonical base joined with the new folder and `pr-body.md`, so it is absolute.
+- If the canonical base is the canonical project, or lies inside it (`Path::starts_with`, so whole components), `pr` returns `Failed { what: "shipcraft pr", detail: "the temporary folder <canonical base> is inside the project <canonical project>; set TMPDIR to a folder outside it" }`. It creates nothing and does not run `shipcraft`. This holds for a folder git ignores too: the rule is "outside the project", not "untracked".
+- A base that cannot be made absolute or canonicalized gives the existing `cannot create a folder for the PR body under <base>: <error>` detail, and `shipcraft` does not run.
+- The core is unchanged. A `Failed` from `shipcraft pr` is already refused as step 3 says: `orq refused: shipcraft pr failed`, `Why: <detail>`, choice 11's Next line.
+
+Interface, additive (the rest stays frozen):
+
+```rust
+impl ShipcraftCli {
+    /// The body's folder goes under `dir` instead of `std::env::temp_dir()`.
+    /// The same rules apply: made absolute, canonicalized, refused inside the project.
+    pub fn with_temp_dir(self, dir: &Path) -> ShipcraftCli;
+}
+```
+
+`orq-cli` does not call it: orq keeps using `std::env::temp_dir()`. It exists so the adapter's in-process cases can name a temporary folder; they cannot set `TMPDIR`, because `set_var` is unsafe and `unsafe_code` is forbidden. The RED's stub returns `self` unchanged.
+
+23. In `orq-adapter-shipcraft`, a new file `crates/orq-adapter-shipcraft/tests/shipcraft_pr_temp.rs` (`shipcraft_pr.rs` is locked), with criterion 16's recording fake given by `with_program`, the case's project folder, and `with_temp_dir`:
+    - Refused, three sub-cases: `<project>/sub` (an existing empty folder); the project itself; and `<case>/link`, a symlink outside the project that points to `<project>/sub`. Each `pr("feat: x", "Item 002: x\n")` gives exactly `Failed { what: "shipcraft pr", detail: "the temporary folder <B> is inside the project <P>; set TMPDIR to a folder outside it" }`, where `<P>` is the canonical project and `<B>` is `<P>/sub` or `<P>`. The fake never ran (no record), and the project's entries and `sub`'s entries are as before (`sub` is still empty).
+    - Accepted, two sub-cases: `<case>/outside` (an existing folder outside the project) and `<case>/link-out`, a symlink to it. Each gives `Ok(())`. The fake recorded a body path that starts with the canonical `<case>/outside` and holds no `link-out` component, the copy's bytes are `Item 002: x\n`, and after `pr` returns, `<case>/outside` holds no entry.
+24. In the `orq` binary, a new file `crates/orq-cli/tests/run_pr_tmpdir.rs` (`run_pr.rs` is locked), with criterion 18's repository, fakes and `PATH`:
+    - A relative `TMPDIR` outside the project: orq starts with its current directory at the case root and `TMPDIR=tmp`, where `<case root>/tmp` exists. The ends are as criterion 18: exit 0, nothing on stderr, the same stdout lines, and `pr-body.txt` holds the same bytes. The fake `shipcraft` exits 97 unless the path after `--body` names a file that exists, read from the project, and is not inside the project. Afterwards `<case root>/tmp` holds no entry.
+    - A `TMPDIR` inside the project: orq starts in the case root with `TMPDIR` set to the absolute `<project>/ignored/tmp`, which the test creates and which `.gitignore` ignores, so the RED and GREEN steps see a clean tree. orq exits 1. stderr is exactly three lines: `orq refused: shipcraft pr failed`, `Why: the temporary folder <P>/ignored/tmp is inside the project <P>; set TMPDIR to a folder outside it` (`<P>` canonical), and choice 11's Next line for `item/002-rounds-and-sha`. `shipcraft.calls` has no line that is exactly `pr`, `gh.calls` does not exist, and `<project>/ignored/tmp` holds no `orq-pr-body-` entry.
+
+Size: 2 new cases, 25 in all, under this item's cap of 36. They follow the rules above for temporary repositories, fakes, `PATH` and the child's environment.

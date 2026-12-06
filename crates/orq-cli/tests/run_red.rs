@@ -33,6 +33,10 @@ fn prepare(c: &Case, agent: &str) {
         ".shipcraft/briefs/red.md",
         include_str!("fixtures/brief-red.md"),
     );
+    c.write(
+        ".shipcraft/briefs/green.md",
+        include_str!("fixtures/brief-green.md"),
+    );
     c.write(".gitignore", "ignored/\n");
     c.git(&["add", "--all"]);
     c.git(&["commit", "-m", "baseline"]);
@@ -117,13 +121,22 @@ fn expected(agent: &str) -> String {
             "orq: commit: test: RED for item 002".into(),
         ]);
     }
-    lines.extend([format!("orq: red committed: lock {LOCK}"),"orq: stopped at green: orq run starts the GREEN session in a later version".into(),format!("orq: next: start the GREEN session by hand as AGENTS.md says, with the [roles] green agent (claude), .shipcraft/briefs/green.md, and the frozen interface of {ITEM} in its prompt")]);
+    lines.extend([
+        format!("orq: red committed: lock {LOCK}"),
+        "orq: green started: claude".into(),
+        "orq: green ended: exit 97".into(),
+    ]);
     format!("{}\n", lines.join("\n"))
 }
 fn success(c: &Case, agent: &str) {
     let output = invoke(c, &["run", c.project.to_str().unwrap(), "002"]);
-    assert_eq!(output.status.code(), Some(0), "{output:?}");
-    assert!(output.stderr.is_empty(), "{output:?}");
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let refusal: Vec<_> = text(&output.stderr).lines().collect();
+    assert_eq!(refusal.len(), 3, "{output:?}");
+    assert_eq!(
+        refusal[0],
+        "orq refused: the green session changed nothing (claude, exit 97)"
+    );
     assert_eq!(text(&output.stdout), expected(agent));
     assert_eq!(c.git(&["branch", "--show-current"]), BRANCH);
     assert_eq!(c.git(&["rev-list", "--count", "main..HEAD"]), "1");
@@ -157,15 +170,10 @@ fn success(c: &Case, agent: &str) {
         }
     );
     assert!(c.root.join(format!("{agent}.calls")).exists());
-    assert!(
-        !c.root
-            .join(if agent == "codex" {
-                "claude.calls"
-            } else {
-                "codex.calls"
-            })
-            .exists()
-    );
+    assert!(c.root.join("claude.calls").exists());
+    if agent == "claude" {
+        assert!(!c.root.join("codex.calls").exists());
+    }
 }
 #[test] // AC 26
 fn codex_files_are_locked_and_committed_then_stop_at_green() {

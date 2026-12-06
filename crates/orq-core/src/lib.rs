@@ -1001,7 +1001,8 @@ pub fn run_red(
     ports: &RunPorts<'_>,
     progress: &mut dyn FnMut(&str),
 ) -> Result<RedRun, Refusal> {
-    let red = red_steps(project, item, base, timeout, ports, false, progress)?;
+    let plan = dry_run(project, item, ports.shipcraft, ports.items)?;
+    let red = red_steps(plan, base, timeout, ports, false, progress)?;
     let path = red.path();
     progress("orq: stopped at green: orq run starts the GREEN session in a later version");
     progress(&format!(
@@ -1032,35 +1033,19 @@ impl RedDone {
     }
 }
 
-/// Item 006's steps, up to and including the progress line `orq: red committed: lock <lock>`.
-/// With `green`, the GREEN brief is read right after the RED brief, and a missing one is
-/// refused before the branch.
-fn red_steps(
-    project: &str,
-    item: &str,
-    base: &str,
-    timeout: Duration,
-    ports: &RunPorts<'_>,
-    green: bool,
-    progress: &mut dyn FnMut(&str),
-) -> Result<RedDone, Refusal> {
-    // 1. Every check of the dry run, unchanged.
-    let plan = dry_run(project, item, ports.shipcraft, ports.items)?;
+/// What item 006's steps 3 to 9 read before any change: the branch name and the root.
+struct Checkout {
+    branch: String,
+    root: PathBuf,
+}
+
+/// Item 006's steps 3 to 9, on either lane: the path and the branch name, the root, the
+/// current branch, a clean tree, the item file committed, no open lock in the plan's status,
+/// and no existing branch. Reads nothing else and changes nothing.
+fn checkout(plan: &Plan, base: &str, vcs: &dyn VcsRead) -> Result<Checkout, Refusal> {
     let spec = plan.item();
     let id = spec.id();
     let before = Stage::BeforeBranch;
-
-    // 2. Lane.
-    let red_role = match (spec.lane(), plan.red()) {
-        (Lane::Behavior, Some(role)) => role,
-        _ => {
-            return Err(before.refuse(
-                &format!("item {id} is on the mechanical lane, which orq run does not take yet"),
-                "a mechanical change is committed directly, so its branch and its commit are one step",
-                "commit it directly once its tests pass, as AGENTS.md's mechanical lane says",
-            ));
-        }
-    };
 
     // 3. Path and branch name.
     let path = spec.path().ok_or_else(|| {
@@ -1088,8 +1073,8 @@ fn red_steps(
     let branch = format!("item/{id}-{slug}");
 
     // 4 to 10. The checkout, read before any change.
-    let root = ports.vcs.root().map_err(|e| before.tool(e))?;
-    let current = ports.vcs.current_branch().map_err(|e| before.tool(e))?;
+    let root = vcs.root().map_err(|e| before.tool(e))?;
+    let current = vcs.current_branch().map_err(|e| before.tool(e))?;
     if current != base {
         return Err(before.refuse(
             &format!("orq run starts from {base}, and {current} is checked out"),
@@ -1097,7 +1082,7 @@ fn red_steps(
             &format!("git switch {base}, then run again"),
         ));
     }
-    let changed = ports.vcs.changed_paths().map_err(|e| before.tool(e))?;
+    let changed = vcs.changed_paths().map_err(|e| before.tool(e))?;
     if !changed.is_empty() {
         return Err(before.refuse(
             "the working tree has changes",
@@ -1111,7 +1096,7 @@ fn red_steps(
             ),
         ));
     }
-    if !ports.vcs.is_committed(path).map_err(|e| before.tool(e))? {
+    if !vcs.is_committed(path).map_err(|e| before.tool(e))? {
         return Err(before.refuse(
             &format!("item file {path} is not committed on {base}"),
             "the item's branch starts at the commit that holds its spec",
@@ -1126,11 +1111,7 @@ fn red_steps(
             "finish the item that opened the lock (its GREEN closes it), then run again",
         ));
     }
-    if ports
-        .vcs
-        .branch_exists(&branch)
-        .map_err(|e| before.tool(e))?
-    {
+    if vcs.branch_exists(&branch).map_err(|e| before.tool(e))? {
         return Err(Refusal::new(
             "orq",
             &format!("branch {branch} already exists"),
@@ -1140,6 +1121,41 @@ fn red_steps(
             ),
         ));
     }
+    Ok(Checkout { branch, root })
+}
+
+/// Item 006's steps 2 to 19, from the plan `dry_run` gave (step 1), up to and including the
+/// progress line `orq: red committed: lock <lock>`. With `green`, the GREEN brief is read
+/// right after the RED brief, and a missing one is refused before the branch.
+fn red_steps(
+    plan: Plan,
+    base: &str,
+    timeout: Duration,
+    ports: &RunPorts<'_>,
+    green: bool,
+    progress: &mut dyn FnMut(&str),
+) -> Result<RedDone, Refusal> {
+    let spec = plan.item();
+    let id = spec.id();
+    let before = Stage::BeforeBranch;
+
+    // 2. Lane.
+    let red_role = match (spec.lane(), plan.red()) {
+        (Lane::Behavior, Some(role)) => role,
+        _ => {
+            return Err(before.refuse(
+                &format!("item {id} is on the mechanical lane, which orq run does not take yet"),
+                "a mechanical change is committed directly, so its branch and its commit are one step",
+                "commit it directly once its tests pass, as AGENTS.md's mechanical lane says",
+            ));
+        }
+    };
+
+    // 3 to 9. The checkout, read before any change.
+    let Checkout { branch, root } = checkout(&plan, base, ports.vcs)?;
+    let path = spec.path().unwrap_or_default();
+
+    // 10. The briefs.
     let brief = ports
         .briefs
         .brief(Phase::Red)
@@ -1382,7 +1398,8 @@ pub fn run_green(
     ports: &GreenPorts<'_>,
     progress: &mut dyn FnMut(&str),
 ) -> Result<GreenRun, Refusal> {
-    let green = green_steps(project, item, base, timeout, ports, progress)?;
+    let plan = dry_run(project, item, ports.run.shipcraft, ports.run.items)?;
+    let green = green_steps(plan, base, timeout, ports, progress)?;
     let branch = green.branch;
     progress("orq: stopped at pr: orq run opens the PR in a later version");
     progress(&format!(
@@ -1403,11 +1420,10 @@ struct GreenDone {
     tracked: Item,
 }
 
-/// Item 007's steps 1 to 12, up to and including the progress line
-/// `orq: green committed: lock <lock> closed`.
+/// Item 007's steps 1 to 12, from the plan `dry_run` gave, up to and including the progress
+/// line `orq: green committed: lock <lock> closed`.
 fn green_steps(
-    project: &str,
-    item: &str,
+    plan: Plan,
     base: &str,
     timeout: Duration,
     ports: &GreenPorts<'_>,
@@ -1424,7 +1440,7 @@ fn green_steps(
         lock,
         green_brief,
         mut tracked,
-    } = red_steps(project, item, base, timeout, run, true, progress)?;
+    } = red_steps(plan, base, timeout, run, true, progress)?;
     let spec = plan.item();
     let id = spec.id();
     let path = spec.path().unwrap_or_default();

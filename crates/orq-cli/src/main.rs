@@ -226,7 +226,7 @@ fn run(args: &[String]) -> ExitCode {
             drop(stdout);
             follow(line);
         };
-        let result = orq_core::run_pr(
+        let result = orq_core::run_item(
             project,
             item,
             BASE,

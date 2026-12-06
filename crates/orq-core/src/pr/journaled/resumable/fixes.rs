@@ -77,14 +77,16 @@ impl Fixes for JournalRows<'_> {
             .iter()
             .rposition(|row| matches!(row, JournalRow::Start(s) if ours(s.key(), Phase::Green)))
             .map_or(0, |green| green + 1);
-        for row in &self.history[from..] {
-            let JournalRow::Start(start) = row else {
-                continue;
-            };
-            let Some((reason, judged)) = start.fix() else {
-                continue;
-            };
-            if !ours(start.key(), Phase::Fix) || judged == head {
+        let rows: Vec<(FixReason, Sha)> = self.history[from..]
+            .iter()
+            .filter_map(|row| match row {
+                JournalRow::Start(start) if ours(start.key(), Phase::Fix) => start.fix(),
+                _ => None,
+            })
+            .collect();
+        for (i, &(reason, judged)) in rows.iter().enumerate() {
+            // Item 016 choice 1: only the newest row of each head counts.
+            if judged == head || rows[i + 1..].iter().any(|&(_, later)| later == judged) {
                 continue;
             }
             tracked.report(Report::Head(judged));

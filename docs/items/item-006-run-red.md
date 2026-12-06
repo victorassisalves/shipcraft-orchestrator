@@ -376,3 +376,17 @@ The rule is now: when the canonical file is not inside the canonical project, `I
 30. The `orq` binary on a temporary repository whose one commit holds the live `.shipcraft.toml`, the RED brief and that external symlink as `docs/items/item-900-external.md` (the target, outside the repository, holds a valid behavior item with a frozen interface): `orq run <project> 900` exits 1, prints nothing on stdout, and stderr is three lines whose first is `orq refused: item file <canonical target> is outside the project`. `main` is still checked out, no branch `item/900-external` exists, and no fake agent ran.
 
 Size: 2 new cases, 33 in all, under the cap of 36. They go in new files (`crates/orq-adapter-item-files/tests/item_outside.rs` and `crates/orq-cli/tests/run_red_outside.rs`), since the item's test files are locked; the CLI case follows the same rules for temporary repositories and fakes.
+
+## Review round 2 (PR #11, one Blocking finding)
+
+The interface is unchanged. Branch names were read and used in their short form, which git resolves against tags too:
+
+- `current_branch` ran `git symbolic-ref --short HEAD`. When a tag has the branch's name, git shortens `refs/heads/main` to `heads/main`, so `orq run` refused a checkout of `main`, and after a RED it refused the item's branch as left.
+- `changed_since(base)` ran `git diff <base>...HEAD`. Git resolves a bare name to `refs/tags/<name>` before `refs/heads/<name>`, so a tag named like the base changed the merge base, and the committed list.
+
+The rule is now: a branch name is always a branch. `current_branch` reads the full reference (`refs/heads/<name>`) and returns `<name>`, the exact `refs/heads/` prefix removed. A HEAD that points elsewhere (detached) is still `Failed`. `changed_since` uses `refs/heads/<base>` in its range. Tags never count.
+
+31. `current_branch` on `main` with a tag `main`, and on a branch `item/002-x` with a tag `item/002-x`, returns `main` and `item/002-x`.
+32. A repository whose `main` has two commits, a tag `main` on the first, and a branch `item/002-x` made from the second with one commit that adds `t.rs`: `changed_since("main")` is exactly `t.rs` (with the tag as base it would also list the second commit's file).
+
+Size: 2 new cases, 35 in all, under the cap of 36, in a new file `crates/orq-adapter-git/tests/git_tags.rs` (the item's git test file is locked), following the same rules for temporary repositories.

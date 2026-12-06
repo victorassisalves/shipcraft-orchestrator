@@ -204,7 +204,7 @@ Checked on 2026-12-06 on macOS (Darwin 27.2.0) with git 2.54.0 (Apple Git-157), 
      - `Why: orq makes item <id>'s worktree at <W>, and git keeps that folder for another checkout`
      - `Next: keep or move any work in <W> (git -C <W> status, git -C <W> log), then run git worktree remove <W> and orq run <project> <id> --worktree again`
    - a record with branch `B` at `W`: progress `orq: worktree <W> reused for <B>`, then step 6.
-   - a record with branch `B` at `root`: progress `orq: <B> is checked out in <root>; orq run goes on there, without a worktree`, then `checkout.run(<CheckoutRun: dir project, item id, base, isolated false>)`, and its result is returned unchanged. Nothing else is called.
+   - a record with branch `B` at `root`: progress `orq: <B> is checked out in <root>; orq run goes on there, without a worktree`, then `checkout.run(<CheckoutRun: dir project, item as given, base, isolated false>)`, and its result is returned unchanged (review round 1: the item argument as given, as today). Nothing else is called.
    - a record with branch `B` at another path `X`: refuse
      - `orq refused: <B> is checked out in <X>`
      - `Why: orq run --worktree runs an item in the project checkout given or in its own worktree <W>, never in another checkout`
@@ -216,7 +216,9 @@ Checked on 2026-12-06 on macOS (Darwin 27.2.0) with git 2.54.0 (Apple Git-157), 
    - `trees.add(W, B, from)`, where `from` is `None` when `B` exists and `Some(base)` when it does not. A `Failed` error is refused as `orq refused: git worktree add failed` / `Why: <detail>` / `Next: fix what git worktree add reported (move or delete <W> if nothing in it is yours), then run orq run <project> <id> --worktree again`; `Missing` and `Refused` as item 006's.
    - Progress `orq: worktree <W> created for <B>` (`None`) or `orq: worktree <W> created for <B> from <base>` (`Some`).
    - `trees.list()` again. The record of `W` with branch `B` gives the commit `C` it starts at. When that list fails, or has no such record, or the record has no head, `C` is unknown: the run goes on, and step 8 keeps `W`.
-6. `checkout.run(<CheckoutRun: dir W, item id, base, isolated true>)`, with `progress` passed through. The item is the id, not the argument as given: an absolute path to the item file names the project checkout, not `W`.
+6. `checkout.run(<CheckoutRun: dir W, item, base, isolated true>)`, with `progress` passed through. The item is not the argument as given (an absolute path to the item file names the project checkout, not `W`). It is (review round 1):
+   - the loaded spec's `path()` (relative to the project, so the same file in `W`) when it is `Some` and does not start with `docs/items/`, for an item file committed elsewhere in the project, such as `plans/item-901-word.md` (item 003: `<item>` may be a path);
+   - the item's id otherwise.
 7. `Ok(run)`: the removal of choice 7.
    - `trees.worktree_git_dir(W)`, `wall.now()`, then `lock.acquire(<that git dir>, <id>, <now>)`.
      - `Ok(Some(holder))`: progress `orq: worktree <W> kept: another orq run holds it (<holder.path()>)`, and stop.
@@ -332,7 +334,8 @@ pub struct CheckoutRun { /* private */ }
 impl CheckoutRun {
     /// The checkout: `W`, or the project as given (choice 4, row 6).
     pub fn dir(&self) -> &str;
-    /// The item's id.
+    /// What the inner run loads: in `W`, the item's id, or its path relative to the project when
+    /// the file is outside `docs/items`; in the project (row 6), the argument as given.
     pub fn item(&self) -> &str;
     /// `run_in_worktree`'s `base`.
     pub fn base(&self) -> &str;
@@ -579,3 +582,14 @@ The cases that would break if the default changed are listed in fact 16. A later
 - criteria 21, 22, 23, 24, 25, 26 and 27: 1 each (7).
 
 That is at most 36, under the item's limit of 36. The RED may split a criterion's sub-cases into more cases within that limit. If it cannot cover a criterion within it, it stops before `shipcraft red` and reports. If the item must be split, the removal (choices 6 and 7: the tails of criteria 1 to 4, criteria 10, 11, 12, 17 and 19, and the removal lines of criteria 21 to 23) moves to item 018, and this item keeps the worktree made, reused and kept.
+
+## Review round 1 (PR 24)
+
+Codex's review found one Blocking finding: an item file committed outside `docs/items` (for example `plans/item-901-word.md`, given by its path) works without `--worktree`, but with it the inner run gets only the id, so it refuses `item 901 not found`, both in `W` and in row 6. The orq fix session changed nothing, because the fix needs new tests (item 015 choice 1), so this round is a new RED and a GREEN on the item's branch. Behavior step 6, row 6 and `CheckoutRun::item`'s doc above now say what the inner run gets. The new cases, in new test files (no locked file changes; criterion 4 (c) keeps its id, because its file is under `docs/items`):
+
+28. In `orq-core` (`crates/orq-core/tests/run_in_worktree_paths.rs`, copying the fakes of the locked `run_in_worktree.rs`):
+    - (a) Criterion 4 (a)'s lists, with `load` returning the item 002 spec `.with_path("plans/item-002-rounds-and-sha.md")`, called as `run_in_worktree("/work/project", "/work/project/plans/item-002-rounds-and-sha.md", "main", …)` and the run returning `Ok(RUN)`: the log is exactly `load:/work/project/plans/item-002-rounds-and-sha.md`, `root`, `list`, `say:orq: worktree W reused for B`, `run:W:plans/item-002-rounds-and-sha.md:main:true`, `say:orq: inner`, `LOCKED`, `GONE`.
+    - (b) Criterion 5 (a)'s old-layout list, with the same spec and call: the result is `Ok(RUN)`, and the run line is `run:/work/project:/work/project/plans/item-002-rounds-and-sha.md:main:false`.
+29. In `orq-cli` (`crates/orq-cli/tests/run_worktree_paths.rs`, copying criterion 21's setup from the locked `run_worktree.rs`): the item file is `plans/item-901-readme-word.md` (the setup's item file, moved there and committed on `main` before the run) and the argument is its absolute path. `orq run <P> <P>/plans/item-901-readme-word.md --worktree` exits 0 with empty stderr, its stdout's first line is `orq: worktree <W> created for <B> from main` and its last two lines are `orq: done: item 901` and `orq: worktree <W> removed; <B> stays`, and the project is untouched.
+
+Budget for this round: 3 cases (criterion 28: at most 2; criterion 29: 1).

@@ -5,10 +5,15 @@ use orq_adapter_agent::AgentCli;
 use orq_adapter_git::GitCli;
 use orq_adapter_item_files::ItemFiles;
 use orq_adapter_shipcraft::ShipcraftCli;
-use orq_core::{GreenPorts, RunPorts};
+use orq_core::{GreenPorts, RunPorts, interrupted_refusal};
+use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
+use signal_hook::iterator::Signals;
 use std::io::Write;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 const USAGE: &str = "orq: usage: orq run <project> <item> [--dry-run] | orq --version";
@@ -16,6 +21,118 @@ const USAGE: &str = "orq: usage: orq run <project> <item> [--dry-run] | orq --ve
 const BASE: &str = "main";
 /// How long each session (the RED, then the GREEN) may run in 0.1.
 const SESSION_TIMEOUT: Duration = Duration::from_secs(60 * 60);
+
+/// The signals that interrupt `orq run` (item 008 choice 1).
+const WATCHED: [i32; 3] = [SIGINT, SIGTERM, SIGHUP];
+/// Set by the signal handler itself, at once: the main thread writes no result once it is set.
+static INTERRUPTED: AtomicBool = AtomicBool::new(false);
+/// Whoever takes it first, the watcher or the main thread, writes and exits (choice 7).
+static EXIT: Mutex<()> = Mutex::new(());
+/// The item's branch, once the progress line says it was created.
+static BRANCH: Mutex<Option<String>> = Mutex::new(None);
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn wait_forever() -> ! {
+    loop {
+        std::thread::park();
+    }
+}
+
+/// How long the exit waits for its final stderr write (item 008 review round 1).
+const WRITE_BOUND: Duration = Duration::from_secs(1);
+
+/// Writes `text` and a newline to stderr from a thread of its own and waits at most
+/// [`WRITE_BOUND`] for it: a stderr that never accepts the write cannot hold the exit.
+fn write_stderr_bounded(text: String) {
+    let (done, finished) = std::sync::mpsc::channel();
+    let writer = std::thread::Builder::new()
+        .name("orq-stderr".into())
+        .spawn(move || {
+            let _ = writeln!(std::io::stderr(), "{text}");
+            let _ = done.send(());
+        });
+    if writer.is_ok() {
+        let _ = finished.recv_timeout(WRITE_BOUND);
+    }
+}
+
+fn signal_name(signal: i32) -> &'static str {
+    match signal {
+        SIGINT => "SIGINT",
+        SIGTERM => "SIGTERM",
+        SIGHUP => "SIGHUP",
+        _ => "a signal",
+    }
+}
+
+/// Registers the handlers and starts the watcher, which stops the running session, writes
+/// the interrupted refusal and exits with 128 + the first signal's number.
+///
+/// No handled signal is lost (item 008 review round 2): the iterator is registered before
+/// the flag, so every signal that sets the flag also reaches the iterator. A signal that
+/// reaches the iterator before the flag is registered is read here, on the main thread,
+/// before this returns: the flag is set before the main thread can reach [`finish`].
+fn watch_signals(agents: Arc<AgentCli>) -> std::io::Result<()> {
+    let mut signals = Signals::new(WATCHED)?;
+    for signal in WATCHED {
+        signal_hook::flag::register(signal, &INTERRUPTED)?;
+    }
+    let early = signals.pending().next();
+    if early.is_some() {
+        INTERRUPTED.store(true, Ordering::SeqCst);
+    }
+    std::thread::spawn(move || {
+        // Later signals stay caught by the handlers and do nothing (choice 8).
+        let Some(signal) = early.or_else(|| signals.forever().next()) else {
+            wait_forever();
+        };
+        INTERRUPTED.store(true, Ordering::SeqCst);
+        let code = 128 + signal;
+        let text = catch_unwind(AssertUnwindSafe(|| {
+            let session = agents.stop_session();
+            let branch = lock(&BRANCH).clone();
+            interrupted_refusal(signal_name(signal), session, branch.as_deref(), BASE).to_string()
+        }));
+        let _exit = lock(&EXIT);
+        if let Ok(text) = text {
+            write_stderr_bounded(text);
+        }
+        std::process::exit(code);
+    });
+    Ok(())
+}
+
+/// The branch named by the core's progress line `orq: branch <branch> created from <base>`.
+fn created_branch(line: &str) -> Option<&str> {
+    let rest = line.strip_prefix("orq: branch ")?;
+    let (branch, _) = rest.split_once(" created from ")?;
+    Some(branch)
+}
+
+/// Writes `orq run`'s result and exits, unless a signal came first: then the watcher writes.
+fn finish(result: Result<(), String>) -> ! {
+    if INTERRUPTED.load(Ordering::SeqCst) {
+        wait_forever();
+    }
+    let exit = lock(&EXIT);
+    if INTERRUPTED.load(Ordering::SeqCst) {
+        drop(exit);
+        wait_forever();
+    }
+    let _ = std::io::stdout().flush();
+    match result {
+        Ok(()) => std::process::exit(0),
+        Err(refusal) => {
+            write_stderr_bounded(refusal);
+            std::process::exit(1)
+        }
+    }
+}
 
 fn usage() -> ExitCode {
     eprintln!("{USAGE}");
@@ -42,30 +159,35 @@ fn run(args: &[String]) -> ExitCode {
     let items = ItemFiles::new(path);
     if !dry_run {
         let git = GitCli::new(path);
-        let agents = AgentCli::new();
+        let agents = Arc::new(AgentCli::new());
+        if let Err(error) = watch_signals(Arc::clone(&agents)) {
+            eprintln!(
+                "{}",
+                orq_core::Refusal::new(
+                    "orq",
+                    "signal handlers cannot be installed",
+                    &error.to_string(),
+                    "run orq run again; if it fails again, report the detail",
+                )
+            );
+            return ExitCode::from(1);
+        }
         let ports = RunPorts::new(
-            &shipcraft, &shipcraft, &shipcraft, &items, &git, &git, &agents,
+            &shipcraft, &shipcraft, &shipcraft, &items, &git, &git, &*agents,
         );
         let ports = GreenPorts::new(&ports, &git);
         let mut progress = |line: &str| {
             let mut stdout = std::io::stdout().lock();
             let _ = writeln!(stdout, "{line}");
             let _ = stdout.flush();
-        };
-        return match orq_core::run_green(
-            project,
-            item,
-            BASE,
-            SESSION_TIMEOUT,
-            &ports,
-            &mut progress,
-        ) {
-            Ok(_) => ExitCode::SUCCESS,
-            Err(refusal) => {
-                eprintln!("{refusal}");
-                ExitCode::from(1)
+            drop(stdout);
+            if let Some(branch) = created_branch(line) {
+                *lock(&BRANCH) = Some(branch.to_owned());
             }
         };
+        let result =
+            orq_core::run_green(project, item, BASE, SESSION_TIMEOUT, &ports, &mut progress);
+        finish(result.map(|_| ()).map_err(|refusal| refusal.to_string()));
     }
     match orq_core::dry_run(project, item, &shipcraft, &items) {
         Ok(plan) => {

@@ -13,7 +13,7 @@ Working name of the command: `orq`. The name is an open question.
 - `orq report [--json]`: human minutes, rounds per phase, tokens and estimated cost per item, beside Shipcraft's delivery numbers.
 - `orq doctor`: checks agents, accounts, Shipcraft version, git and runner.
 - Every JSON output has a schema version.
-- Exit codes: 0 ok, 1 refused with a reason and a next step, 2 usage.
+- Exit codes: 0 ok, 1 refused with a reason and a next step, 2 usage, 128 + the signal's number when orq run is interrupted by SIGINT, SIGTERM or SIGHUP (after the three-line refusal).
 - Refusals are three lines, as in Shipcraft: what was refused, why, what to do next.
 
 ## Acceptance criteria

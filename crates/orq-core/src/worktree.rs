@@ -92,7 +92,8 @@ impl CheckoutRun {
     pub fn dir(&self) -> &str {
         &self.dir
     }
-    /// The item's id.
+    /// What the inner run loads: in `W`, the item's id, or its path relative to the project when
+    /// the file is outside `docs/items`; in the project (row 6), the argument as given.
     pub fn item(&self) -> &str {
         &self.item
     }
@@ -188,14 +189,18 @@ pub fn run_in_worktree(
                 tree.b(),
                 clean(&root.display().to_string())
             ));
-            let run = CheckoutRun::new(project, spec.id(), base, false);
+            let run = CheckoutRun::new(project, item, base, false);
             return ports.checkout.run(&run, progress);
         }
         // 5. The add.
         Row::Add => Some(tree.add(path, &root, progress)?),
     };
-    // 6. The run in `W`.
-    let run = CheckoutRun::new(&tree.at.to_string_lossy(), spec.id(), base, true);
+    // 6. The run in `W`: an item file outside `docs/items` goes by its path, the same in `W`.
+    let inner = match spec.path() {
+        Some(path) if !path.starts_with("docs/items/") => path,
+        _ => spec.id(),
+    };
+    let run = CheckoutRun::new(&tree.at.to_string_lossy(), inner, base, true);
     match ports.checkout.run(&run, progress) {
         Ok(run) => {
             // 7. The removal after the merge.

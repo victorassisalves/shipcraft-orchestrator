@@ -202,6 +202,48 @@ fn port_refusal(error: ToolError, next: &str) -> Refusal {
     }
 }
 
+/// What a CI failure or a Blocking review opened (item 015), for the fix hook.
+pub(crate) struct Round {
+    pub(crate) reason: FixReason,
+    /// The status that opened the round, as the hosting gave it.
+    pub(crate) status: CommitStatus,
+    /// The head CI and review judged.
+    pub(crate) head: Sha,
+    pub(crate) number: u64,
+    /// The PR's url, safe to show.
+    pub(crate) url: String,
+    /// The CI record a `shipcraft/ci` error was judged by, read once (item 015 choice 4).
+    pub(crate) record: Option<CiRecord>,
+}
+
+/// Where a round runs: what the PR stage knows beyond the round.
+pub(crate) struct RoundAt<'r> {
+    pub(crate) base: &'r str,
+    pub(crate) branch: &'r str,
+    /// The lock the fix's start row names: the item's closed lock on the behavior lane.
+    pub(crate) lock: Option<&'r str>,
+    /// The round's number, as the state machine counts it.
+    pub(crate) round: u8,
+}
+
+/// The fix hook of `run_with_fixes` (item 015). Only its rows have one, so every earlier entry
+/// point keeps item 009's table and refusals.
+pub(crate) trait Fixes {
+    /// Once per run, right before the PR stage's first judgement: the item's fix rows since its
+    /// last green start replayed into `tracked`, except the rows at `head` (choice 13).
+    fn replay(&mut self, tracked: &mut Item, head: Sha);
+    /// Shipcraft's CI record at `head`, which a `shipcraft/ci` error is judged by (choice 4).
+    fn ci_record(&mut self, branch: &str, head: Sha) -> Result<Option<CiRecord>, ToolError>;
+    /// A round in state fix: the same-head check, the evidence, the session and its facts.
+    /// `Ok` is HEAD after a good fix, whose `ok` row is written.
+    fn round(
+        &mut self,
+        round: &Round,
+        at: &RoundAt<'_>,
+        progress: &mut dyn FnMut(&str),
+    ) -> Result<Sha, Refusal>;
+}
+
 /// Why the steps after `shipcraft pr` stopped before the wait.
 enum Stop {
     /// Shipcraft's refusal is the run's refusal, unchanged.
@@ -210,6 +252,8 @@ enum Stop {
     Orq(Refusal),
     /// A refusal the hosting port returned, unchanged.
     Hosting(Refusal),
+    /// A CI failure or a Blocking review that the fix hook acts on (item 015).
+    Round(Box<Round>),
 }
 
 /// What steps 4 to 6 read and judge, after `shipcraft pr` ended.
@@ -254,6 +298,7 @@ impl Judge<'_> {
     fn judge(
         &self,
         tracked: &mut Item,
+        rows: &mut dyn Rows,
         progress: &mut dyn FnMut(&str),
     ) -> Result<PullRequest, Stop> {
         let branch = self.branch;
@@ -274,7 +319,7 @@ impl Judge<'_> {
                 &next,
             ));
         };
-        self.found(pr, tracked, progress)
+        self.found(pr, tracked, rows, progress)
     }
 
     /// Steps 5 and 6 on the PR of the branch. `Ok` is the open PR to wait on.
@@ -282,6 +327,7 @@ impl Judge<'_> {
         &self,
         pr: PullRequest,
         tracked: &mut Item,
+        rows: &mut dyn Rows,
         progress: &mut dyn FnMut(&str),
     ) -> Result<PullRequest, Stop> {
         let (branch, head) = (self.branch, self.head);
@@ -313,6 +359,10 @@ impl Judge<'_> {
                 &next,
             ));
         }
+        // Item 015 choice 13: the rounds rebuilt from the journal, once, before this head.
+        if let Some(fixes) = rows.fixes() {
+            fixes.replay(tracked, head);
+        }
         tracked.report(Report::Head(head));
         progress(&format!("orq: pr #{n} {url} at {h}"));
 
@@ -320,6 +370,18 @@ impl Judge<'_> {
         let statuses = self.hosting.statuses(&head).map_err(|e| self.port(e))?;
         let first = |context: &str| statuses.iter().find(|s| s.context() == context);
         let (ci, review) = (first("shipcraft/ci"), first("shipcraft/review"));
+        let round = |status: Option<&CommitStatus>, reason, record| {
+            Stop::Round(Box::new(Round {
+                reason,
+                status: status
+                    .cloned()
+                    .unwrap_or_else(|| CommitStatus::new("", StatusState::Failure, "")),
+                head,
+                number: n,
+                url: url.clone(),
+                record,
+            }))
+        };
 
         match ci.map(CommitStatus::state) {
             Some(StatusState::Failure) => {
@@ -327,6 +389,9 @@ impl Judge<'_> {
                     sha: head,
                     passed: false,
                 });
+                if rows.fixes().is_some() {
+                    return Err(round(ci, FixReason::Ci, None));
+                }
                 let description = ci.map(|s| safe(s.description())).unwrap_or_default();
                 return Err(self.orq(
                     &format!("shipcraft/ci did not pass on PR #{n}"),
@@ -337,6 +402,19 @@ impl Judge<'_> {
                 ));
             }
             Some(StatusState::Error) => {
+                // Item 015 choice 4: an error opens a CI round only on a red suite's record.
+                if let Some(fixes) = rows.fixes() {
+                    let record = fixes
+                        .ci_record(branch, head)
+                        .map_err(|e| Stop::Orq(port_refusal(e, &next)))?;
+                    if let Some(record) = record.filter(CiRecord::red_suite) {
+                        tracked.report(Report::Ci {
+                            sha: head,
+                            passed: false,
+                        });
+                        return Err(round(ci, FixReason::Ci, Some(record)));
+                    }
+                }
                 let description = ci.map(|s| safe(s.description())).unwrap_or_default();
                 return Err(self.orq(
                     &format!("shipcraft/ci ended in error on PR #{n}"),
@@ -365,6 +443,9 @@ impl Judge<'_> {
                     sha: head,
                     approved: false,
                 });
+                if rows.fixes().is_some() {
+                    return Err(round(review, FixReason::Review, None));
+                }
                 let description = review.map(|s| safe(s.description())).unwrap_or_default();
                 Err(self.orq(
                     &format!("shipcraft/review did not approve PR #{n}"),
@@ -440,7 +521,7 @@ fn behavior_lane(
 ) -> Result<PrRun, Refusal> {
     // 1. Item 007's steps, up to the closed lock.
     let done = green_steps(begin, base, timeout, ports.green, rows, progress)?;
-    behavior_pr(done, base, poll, ports, progress)
+    behavior_pr(done, base, poll, ports, rows, progress)
 }
 
 /// Item 009's title and body of the behavior lane's PR (choices 2 and 3).
@@ -461,6 +542,7 @@ fn behavior_pr(
     base: &str,
     poll: Duration,
     ports: &PrPorts<'_>,
+    rows: &mut dyn Rows,
     progress: &mut dyn FnMut(&str),
 ) -> Result<PrRun, Refusal> {
     let GreenDone {
@@ -480,8 +562,10 @@ fn behavior_pr(
         branch: &branch,
         id,
         poll,
+        lock: Some(&lock),
+        after_fix: None,
     };
-    let done = stage.run(&title, &body, &mut tracked, progress)?;
+    let done = stage.run(&title, &body, &mut tracked, rows, progress)?;
     Ok(PrRun {
         item: spec.clone(),
         branch: branch.clone(),
@@ -509,6 +593,11 @@ struct PrStage<'s> {
     branch: &'s str,
     id: &'s str,
     poll: Duration,
+    /// The lock a fix's start row names (item 015): the closed lock on the behavior lane.
+    lock: Option<&'s str>,
+    /// Item 015 choice 13, a resume after a fix commit: HEAD, read already, and the head the
+    /// fix judged.
+    after_fix: Option<(Sha, Sha)>,
 }
 impl PrStage<'_> {
     fn run(
@@ -516,10 +605,11 @@ impl PrStage<'_> {
         title: &str,
         body: &str,
         tracked: &mut Item,
+        rows: &mut dyn Rows,
         progress: &mut dyn FnMut(&str),
     ) -> Result<PrDone, Refusal> {
         let head = self.head()?;
-        self.pr_steps(title, body, head, tracked, progress)
+        self.pr_steps(title, body, head, tracked, rows, progress)
     }
 
     /// Step 2: the commit the green fact names.
@@ -548,9 +638,13 @@ impl PrStage<'_> {
         title: &str,
         body: &str,
         tracked: &mut Item,
+        rows: &mut dyn Rows,
         progress: &mut dyn FnMut(&str),
     ) -> Result<PrDone, Refusal> {
-        let head = self.head()?;
+        let (head, fixed) = match self.after_fix {
+            Some((head, fixed)) => (head, Some(fixed)),
+            None => (self.head()?, None),
+        };
         let judge = Judge {
             hosting: self.ports.hosting,
             branch: self.branch,
@@ -562,8 +656,12 @@ impl PrStage<'_> {
             Err(error) => return Err(stopped(judge.port(error))),
         };
         let Some(pr) = found else {
-            return self.pr_steps(title, body, head, tracked, progress);
+            return self.pr_steps(title, body, head, tracked, rows, progress);
         };
+        // Item 015 choice 13: the PR still at the head the fix judged; the fix is not pushed.
+        if pr.state() == PrState::Open && fixed == Some(pr.head()) {
+            return self.pr_steps(title, body, head, tracked, rows, progress);
+        }
         let open = match (pr.state(), pr.merge_commit()) {
             (PrState::Merged, Some(merge_commit)) if pr.head() == head => {
                 progress(&format!("orq: merged {}", merge_commit.as_str()));
@@ -577,58 +675,152 @@ impl PrStage<'_> {
             }
             // Merged with no merge commit yet: the wait reads it again (step 7).
             (PrState::Merged, None) if pr.head() == head => pr,
-            _ => judge.found(pr, tracked, progress).map_err(stopped)?,
+            _ => match judge.found(pr, tracked, rows, progress) {
+                Ok(open) => open,
+                Err(Stop::Round(round)) => {
+                    self.round(&round, tracked, rows, progress)?;
+                    let head = self.head()?;
+                    return self.pr_steps(title, body, head, tracked, rows, progress);
+                }
+                Err(stop) => return Err(stopped(stop)),
+            },
         };
         self.wait(open, head, tracked, progress)
     }
 
-    /// Steps 3 to 7 at `head`: `shipcraft pr`, the facts and the wait.
+    /// Steps 3 to 7 at `head`: `shipcraft pr`, the facts and the wait. After a good fix
+    /// (item 015), steps 2 to 7 again at the new HEAD.
     fn pr_steps(
         &self,
         title: &str,
         body: &str,
         head: Sha,
         tracked: &mut Item,
+        rows: &mut dyn Rows,
         progress: &mut dyn FnMut(&str),
     ) -> Result<PrDone, Refusal> {
         let (ports, branch) = (self.ports, self.branch);
+        let mut head = head;
+        loop {
+            // 3. `shipcraft pr`, with orq's title and body.
+            progress(&format!("orq: shipcraft pr started: {title}"));
+            let refused = match ports.pr.pr(title, body) {
+                Ok(()) => {
+                    progress("orq: shipcraft pr ended: exit 0");
+                    None
+                }
+                Err(ToolError::Refused(refusal)) => {
+                    progress("orq: shipcraft pr ended: refused");
+                    Some(refusal)
+                }
+                Err(error) => return Err(port_refusal(error, &pr_next(branch))),
+            };
 
-        // 3. `shipcraft pr`, with orq's title and body.
-        progress(&format!("orq: shipcraft pr started: {title}"));
-        let refused = match ports.pr.pr(title, body) {
-            Ok(()) => {
-                progress("orq: shipcraft pr ended: exit 0");
-                None
-            }
-            Err(ToolError::Refused(refusal)) => {
-                progress("orq: shipcraft pr ended: refused");
-                Some(refusal)
-            }
-            Err(error) => return Err(port_refusal(error, &pr_next(branch))),
-        };
-
-        // 4 to 6. The facts, never Shipcraft's words (choices 5 and 6).
-        let judge = Judge {
-            hosting: ports.hosting,
-            branch,
-            head,
-            refused: refused.as_ref(),
-        };
-        let pr = match judge.judge(tracked, progress) {
-            Ok(pr) => pr,
-            Err(Stop::Shipcraft(refusal) | Stop::Hosting(refusal)) => return Err(refusal),
-            Err(Stop::Orq(refusal)) => {
+            // 4 to 6. The facts, never Shipcraft's words (choices 5 and 6).
+            let judge = Judge {
+                hosting: ports.hosting,
+                branch,
+                head,
+                refused: refused.as_ref(),
+            };
+            let stop = match judge.judge(tracked, rows, progress) {
+                Ok(pr) => return self.wait(pr, head, tracked, progress),
+                Err(stop) => stop,
+            };
+            let quote = |progress: &mut dyn FnMut(&str)| {
                 if let Some(shipcraft) = &refused {
                     progress("orq: shipcraft pr refused:");
                     for line in shipcraft.text().lines() {
                         progress(&shown_line(line));
                     }
                 }
-                return Err(refusal);
+            };
+            match stop {
+                Stop::Shipcraft(refusal) | Stop::Hosting(refusal) => return Err(refusal),
+                Stop::Orq(refusal) => {
+                    quote(progress);
+                    return Err(refusal);
+                }
+                Stop::Round(round) => {
+                    quote(progress);
+                    self.round(&round, tracked, rows, progress)?;
+                    // 2. HEAD again, after the fix.
+                    head = self.head()?;
+                }
             }
-        };
+        }
+    }
 
-        self.wait(pr, head, tracked, progress)
+    /// Item 015: the round's line, then the cap refusal in state waiting, else the fix round.
+    fn round(
+        &self,
+        round: &Round,
+        tracked: &Item,
+        rows: &mut dyn Rows,
+        progress: &mut dyn FnMut(&str),
+    ) -> Result<Sha, Refusal> {
+        let rounds = tracked.rounds();
+        let (r, cap, line) = match round.reason {
+            FixReason::Review => (rounds.review, CAPS.review, "review requested changes"),
+            _ => (rounds.ci_failures, CAPS.ci, "ci failed"),
+        };
+        let description = safe(round.status.description());
+        progress(&format!(
+            "orq: {line} at {}: {description} (round {r} of {cap})",
+            round.head.as_str()
+        ));
+        let fixes = match rows.fixes() {
+            Some(fixes) if tracked.state() != State::Waiting => fixes,
+            _ => return Err(self.cap(round, &description)),
+        };
+        let at = RoundAt {
+            base: self.base,
+            branch: self.branch,
+            lock: self.lock,
+            round: r,
+        };
+        fixes.round(round, &at, progress)
+    }
+
+    /// The cap refusal (item 015): the item waits for a person.
+    fn cap(&self, round: &Round, description: &str) -> Refusal {
+        let (id, branch, n, url) = (self.id, self.branch, round.number, &round.url);
+        let h = round.head.as_str();
+        match round.reason {
+            FixReason::Review => Refusal::new(
+                "orq",
+                &format!(
+                    "item {id} reached its review round cap on PR #{n} ({} reviews with Blocking findings)",
+                    CAPS.review
+                ),
+                &format!(
+                    "shipcraft/review is failure at {h}: {description}; orq starts no fix session past the cap, and the item waits for a person"
+                ),
+                &format!(
+                    "read the review on {url} and start a review round on {branch} as AGENTS.md says (a new RED, then a GREEN), then run shipcraft pr on {branch} and merge it yourself with shipcraft merge {n}"
+                ),
+            ),
+            _ => {
+                let state = if round.status.state() == StatusState::Error {
+                    "error"
+                } else {
+                    "failure"
+                };
+                Refusal::new(
+                    "orq",
+                    &format!(
+                        "item {id} reached its CI round cap on PR #{n} ({} failures in a row)",
+                        CAPS.ci
+                    ),
+                    &format!(
+                        "shipcraft/ci is {state} at {h}: {description}; orq starts no fix session past the cap, and the item waits for a person"
+                    ),
+                    &format!(
+                        "read Shipcraft's CI log (shipcraft/output/ci.log in this checkout's git dir) and fix the failure on {branch} as AGENTS.md says, then run shipcraft pr on {branch} and merge it yourself with shipcraft merge {n}"
+                    ),
+                )
+            }
+        }
     }
 
     /// Step 7: the wait for the owner's merge (choice 10), then the last two lines.
@@ -664,6 +856,13 @@ impl PrStage<'_> {
 fn stopped(stop: Stop) -> Refusal {
     match stop {
         Stop::Shipcraft(refusal) | Stop::Orq(refusal) | Stop::Hosting(refusal) => refusal,
+        // The callers act on a round before this; no round reaches here.
+        Stop::Round(round) => Refusal::new(
+            "orq",
+            &format!("PR #{} has a round orq did not run", round.number),
+            "orq acts on a CI failure or a Blocking review only through its fix hook",
+            &pr_next(""),
+        ),
     }
 }
 

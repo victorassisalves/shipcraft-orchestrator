@@ -435,7 +435,20 @@ impl orq_core::VcsDirs for GitCli {
 }
 
 impl orq_core::VcsRange for GitCli {
-    fn changed_from(&self, _from: &orq_core::Sha) -> Result<Vec<String>, orq_core::ToolError> {
-        Ok(vec![])
+    fn changed_from(&self, from: &orq_core::Sha) -> Result<Vec<String>, ToolError> {
+        const WHAT: &str = "git diff";
+        let stdout = self.stdout(
+            WHAT,
+            &[
+                "diff",
+                "--name-only",
+                "-z",
+                "--no-renames",
+                from.as_str(),
+                "HEAD",
+                "--",
+            ],
+        )?;
+        Ok(sorted(records(WHAT, &stdout)?))
     }
 }

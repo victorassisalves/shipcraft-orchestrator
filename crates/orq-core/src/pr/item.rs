@@ -163,7 +163,7 @@ pub(super) fn item_lane(
             run.vcs_write
                 .create_branch(&branch)
                 .map_err(|e| Stage::BeforeBranch.tool(e))?;
-            let mut tracked = Item::tracked(Lane::Mechanical, Caps { ci: 2, review: 2 });
+            let mut tracked = Item::tracked(Lane::Mechanical, CAPS);
             progress(&format!("orq: item {id}: {}", spec.title()));
             progress(&format!("orq: branch {branch} created from {base}"));
             tracked.apply(Fact::Started);
@@ -229,8 +229,10 @@ pub(super) fn item_lane(
         branch: &branch,
         id,
         poll,
+        lock: None,
+        after_fix: None,
     };
-    let done = stage.run(&title, &body, &mut tracked, progress)?;
+    let done = stage.run(&title, &body, &mut tracked, rows, progress)?;
     Ok(ItemRun {
         item: spec.clone(),
         branch: branch.clone(),
@@ -285,20 +287,24 @@ impl Resumed<'_> {
         };
         let ports = self.ports;
         let done = green_after_red(red, self.base, self.timeout, ports.green, rows, progress)?;
-        let done = behavior_pr(done, self.base, self.poll, ports, progress)?;
+        let done = behavior_pr(done, self.base, self.poll, ports, rows, progress)?;
         Ok(behavior_run(done))
     }
 
     /// Item 013 choice 9: the PR stage on the resumed branch, with the lane's title and body.
-    /// `lock`: the closed lock on the behavior lane, `None` on the mechanical lane.
     pub(super) fn pr(
         &self,
         plan: &Plan,
-        branch: &str,
-        lock: Option<String>,
+        at: PrAt<'_>,
         mut tracked: Item,
+        rows: &mut dyn Rows,
         progress: &mut dyn FnMut(&str),
     ) -> Result<ItemRun, Refusal> {
+        let PrAt {
+            branch,
+            lock,
+            after_fix,
+        } = at;
         let spec = plan.item();
         let (title, body) = match spec.lane() {
             Lane::Behavior => behavior_text(spec, branch),
@@ -310,8 +316,10 @@ impl Resumed<'_> {
             branch,
             id: spec.id(),
             poll: self.poll,
+            lock: lock.as_deref(),
+            after_fix,
         };
-        let done = stage.resume(&title, &body, &mut tracked, progress)?;
+        let done = stage.resume(&title, &body, &mut tracked, rows, progress)?;
         Ok(ItemRun {
             item: spec.clone(),
             branch: branch.to_owned(),
@@ -322,6 +330,15 @@ impl Resumed<'_> {
             merge_commit: done.merge_commit,
         })
     }
+}
+
+/// Where a resumed PR stage starts (items 013 and 015).
+pub(super) struct PrAt<'p> {
+    pub(super) branch: &'p str,
+    /// The closed lock on the behavior lane, `None` on the mechanical lane.
+    pub(super) lock: Option<String>,
+    /// Item 015 choice 13: HEAD, read already, and the head the last good fix judged.
+    pub(super) after_fix: Option<(Sha, Sha)>,
 }
 
 /// What `run_item` checks after the mechanical session ended (its steps 7 to 11).

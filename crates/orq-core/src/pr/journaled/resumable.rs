@@ -1,8 +1,12 @@
 //! Item 013: `orq run` resumes an item from the facts and the journal, beside
 //! `run_journaled` (choice 2: `run_journaled` keeps its port calls and its rows).
 
-use super::super::item::{Resumed, item_lane};
+use super::super::item::{PrAt, Resumed, item_lane};
 use super::*;
+
+// Item 015: `run_with_fixes`, its fix hook and the replay.
+mod fixes;
+pub use fixes::*;
 
 /// The ports `run_resumable` uses: `run_journaled`'s and the session probe. Never grows.
 pub struct ResumePorts<'a> {
@@ -34,23 +38,25 @@ pub fn run_resumable(
         poll,
     };
     locked(project, item, ports.journal, |plan, git_dir| {
-        resumable(plan, git_dir, &settings, ports, progress)
+        resumable(plan, git_dir, &settings, ports, None, progress)
     })
 }
 
-/// Steps 4 to 7 and the resume path, with the run lock held.
+/// Steps 4 to 7 and the resume path, with the run lock held. `fix`: `run_with_fixes`'s ports,
+/// which give the rows their fix hook (item 015).
 fn resumable(
     plan: Plan,
     git_dir: &Path,
     settings: &Resumed<'_>,
     ports: &ResumePorts<'_>,
+    fix: Option<&FixPorts<'_>>,
     progress: &mut dyn FnMut(&str),
 ) -> Result<ItemRun, Refusal> {
     let journal = ports.journal;
     let before = Stage::BeforeBranch;
 
     // 4. The journal and its skipped-line notices.
-    let read = open_journal(journal, progress)?;
+    let (read, common_dir) = open_journal(journal, progress)?;
 
     // 5. The session probe, before anything is written (choice 8).
     match ports.probe.running(git_dir) {
@@ -79,7 +85,19 @@ fn resumable(
         ));
     }
 
-    let mut rows = JournalRows::new(journal, &id, read.rows()).with_session_dir(git_dir);
+    let mut rows = JournalRows::new(journal, &id, &seen).with_session_dir(git_dir);
+    if let Some(fix) = fix {
+        let (Checked::Fresh(checkout) | Checked::Resume(checkout)) = &checked;
+        rows.fix = Some(FixCtx {
+            ports: fix,
+            plan: plan.clone(),
+            root: checkout.root.clone(),
+            git_dir: git_dir.to_owned(),
+            common_dir,
+            timeout: settings.timeout,
+            replayed: false,
+        });
+    }
     let result = match checked {
         Checked::Fresh(checkout) => {
             let begin = Begin {
@@ -164,8 +182,30 @@ fn resume(
         }
     }
 
+    // Item 015 choice 13: a good fix's commit at HEAD resumes at pr without `resume_at`, whose
+    // rule (d2) would refuse it. HEAD is read only when such a row exists.
+    let mut after_fix = None;
+    if rows.fix.is_some()
+        && dirty.is_empty()
+        && status.open_locks().is_empty()
+        && let Some(good) = last_good_fix(seen, &id)
+    {
+        let text = green.history.head().map_err(|e| after.tool(e))?;
+        if Sha::parse(&text) == Some(good.commit) {
+            after_fix = Some((good.commit, good));
+        }
+    }
+
     // 2. The decision; a refusal starts nothing.
-    let at = resume_at(&id, base, &branch, &facts)?;
+    let at = match &after_fix {
+        Some((_, good)) => ResumeAt::Pr {
+            lock: match lane {
+                Lane::Behavior => good.lock.clone(),
+                Lane::Mechanical => None,
+            },
+        },
+        None => resume_at(&id, base, &branch, &facts)?,
+    };
 
     // 3. The item's lines.
     let phase = match &at {
@@ -177,7 +217,7 @@ fn resume(
     progress(&format!("orq: resuming item {id} at {phase} on {branch}"));
 
     // 4. The tracked item, rebuilt from the decision.
-    let mut tracked = Item::tracked(lane, Caps { ci: 2, review: 2 });
+    let mut tracked = Item::tracked(lane, CAPS);
     tracked.apply(Fact::Started);
     if lane == Lane::Behavior {
         tracked.apply(Fact::SpecReady);
@@ -201,7 +241,14 @@ fn resume(
     } = *settings;
     match at {
         ResumeAt::Green { lock } => settings.green(plan, checkout, &lock, tracked, rows, progress),
-        ResumeAt::Pr { lock } => settings.pr(&plan, &branch, lock, tracked, progress),
+        ResumeAt::Pr { lock } => {
+            let at = PrAt {
+                branch: &branch,
+                lock,
+                after_fix: after_fix.map(|(head, good)| (head, good.head)),
+            };
+            settings.pr(&plan, at, tracked, rows, progress)
+        }
         // `Red` and `Session`, and any later variant: the lane from its session.
         _ => {
             let begin = Begin {
@@ -211,6 +258,40 @@ fn resume(
             item_lane(begin, base, timeout, poll, ports, rows, progress)
         }
     }
+}
+
+/// The newest fix attempt of an item that ended `ok` with a fix commit (item 015 choice 13).
+struct GoodFix {
+    /// HEAD after the fix.
+    commit: Sha,
+    /// The head CI or review judged before the fix.
+    head: Sha,
+    /// Its start row's lock.
+    lock: Option<String>,
+}
+
+fn last_good_fix(rows: &[JournalRow], item: &str) -> Option<GoodFix> {
+    let fix = |key: &AttemptKey| key.item() == item && key.phase() == Phase::Fix;
+    let (attempt, commit) = rows
+        .iter()
+        .filter_map(|row| match row {
+            JournalRow::End(end) if fix(end.key()) && end.result() == AttemptResult::Ok => {
+                end.fix_commit().map(|commit| (end.key().attempt(), commit))
+            }
+            _ => None,
+        })
+        .max_by_key(|(attempt, _)| *attempt)?;
+    rows.iter().find_map(|row| match row {
+        JournalRow::Start(start) if fix(start.key()) && start.key().attempt() == attempt => {
+            let (_, head) = start.fix()?;
+            Some(GoodFix {
+                commit,
+                head,
+                lock: start.lock().map(str::to_owned),
+            })
+        }
+        _ => None,
+    })
 }
 
 fn strs(paths: &[String]) -> Vec<&str> {

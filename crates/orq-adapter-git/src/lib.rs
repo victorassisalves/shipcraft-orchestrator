@@ -1,8 +1,8 @@
 //! Adapter: version control through the `git` program, behind the core's `VcsRead`,
-//! `VcsWrite` and `VcsHistory` ports (ADR-004). Every git child runs in the project with standard input
-//! `/dev/null`, every inherited `GIT_*` variable removed, and `GIT_CEILING_DIRECTORIES`
-//! set to the canonical parent of the canonical project, so git never finds a repository
-//! above the project.
+//! `VcsWrite`, `VcsHistory` and `VcsDirs` ports (ADR-004). Every git child runs in the
+//! project with standard input `/dev/null`, every inherited `GIT_*` variable removed, and
+//! `GIT_CEILING_DIRECTORIES` set to the canonical parent of the canonical project, so git
+//! never finds a repository above the project.
 
 use orq_core::{Refusal, Sha, ToolError, VcsHistory, VcsRead, VcsWrite};
 use std::ffi::OsString;

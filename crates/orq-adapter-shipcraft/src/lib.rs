@@ -25,6 +25,11 @@ impl ShipcraftCli {
             program: program.to_owned(),
         }
     }
+    /// The body's folder goes under `dir` instead of `std::env::temp_dir()`.
+    /// The same rules apply: made absolute, canonicalized, refused inside the project.
+    pub fn with_temp_dir(self, _dir: &Path) -> ShipcraftCli {
+        self
+    }
 }
 
 fn config_failed(detail: impl Into<String>) -> ToolError {

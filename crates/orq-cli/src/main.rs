@@ -5,8 +5,12 @@ use orq_adapter_agent::AgentCli;
 use orq_adapter_git::GitCli;
 use orq_adapter_github::GhCli;
 use orq_adapter_item_files::ItemFiles;
+use orq_adapter_journal::JournalFiles;
 use orq_adapter_shipcraft::ShipcraftCli;
-use orq_core::{Clock, GreenPorts, PrPorts, RunPorts, interrupted_pr_refusal, interrupted_refusal};
+use orq_core::{
+    Clock, GreenPorts, JournalPorts, PrPorts, RunPorts, Timestamp, WallClock,
+    interrupted_pr_refusal, interrupted_refusal,
+};
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 use signal_hook::iterator::Signals;
 use std::io::Write;
@@ -15,7 +19,7 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const USAGE: &str = "orq: usage: orq run <project> <item> [--dry-run] | orq --version";
 /// The branch every item starts from in 0.1 (a later item adds `--base`).
@@ -25,11 +29,23 @@ const SESSION_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 /// The sleep between two reads of the merge wait (item 009 choice 10).
 const POLL: Duration = Duration::from_secs(30);
 
-/// The `Clock` port: a clock has no outside system, so no adapter crate (item 009 choice 15).
+/// The `Clock` and `WallClock` ports: a clock has no outside system, so no adapter crate
+/// (item 009 choice 15).
 struct SystemClock;
 impl Clock for SystemClock {
     fn sleep(&self, duration: Duration) {
         std::thread::sleep(duration);
+    }
+}
+impl WallClock for SystemClock {
+    /// `SystemTime::now()` as Unix milliseconds; 0 before 1970.
+    fn now(&self) -> Timestamp {
+        let millis = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |since| {
+                u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
+            });
+        Timestamp::from_unix_millis(millis)
     }
 }
 
@@ -59,6 +75,21 @@ fn wait_forever() -> ! {
 /// How long the exit waits for its final stderr write (item 008 review round 1).
 const WRITE_BOUND: Duration = Duration::from_secs(1);
 
+/// Ends the journal's open attempt as interrupted from a thread of its own and waits at most
+/// [`WRITE_BOUND`] for it: a hung disk cannot hold the exit (item 012 choice 12).
+fn end_open_attempt_bounded(journal: Arc<JournalFiles>) {
+    let (done, finished) = std::sync::mpsc::channel();
+    let writer = std::thread::Builder::new()
+        .name("orq-journal".into())
+        .spawn(move || {
+            journal.end_open_attempt(SystemClock.now());
+            let _ = done.send(());
+        });
+    if writer.is_ok() {
+        let _ = finished.recv_timeout(WRITE_BOUND);
+    }
+}
+
 /// Writes `text` and a newline to stderr from a thread of its own and waits at most
 /// [`WRITE_BOUND`] for it: a stderr that never accepts the write cannot hold the exit.
 fn write_stderr_bounded(text: String) {
@@ -83,14 +114,15 @@ fn signal_name(signal: i32) -> &'static str {
     }
 }
 
-/// Registers the handlers and starts the watcher, which stops the running session, writes
-/// the interrupted refusal and exits with 128 + the first signal's number.
+/// Registers the handlers and starts the watcher, which stops the running session, ends the
+/// journal's open attempt as interrupted, writes the interrupted refusal and exits with
+/// 128 + the first signal's number. It never releases the run lock: the exit does (choice 5).
 ///
 /// No handled signal is lost (item 008 review round 2): the iterator is registered before
 /// the flag, so every signal that sets the flag also reaches the iterator. A signal that
 /// reaches the iterator before the flag is registered is read here, on the main thread,
 /// before this returns: the flag is set before the main thread can reach [`finish`].
-fn watch_signals(agents: Arc<AgentCli>) -> std::io::Result<()> {
+fn watch_signals(agents: Arc<AgentCli>, journal: Arc<JournalFiles>) -> std::io::Result<()> {
     let mut signals = Signals::new(WATCHED)?;
     for signal in WATCHED {
         signal_hook::flag::register(signal, &INTERRUPTED)?;
@@ -108,6 +140,7 @@ fn watch_signals(agents: Arc<AgentCli>) -> std::io::Result<()> {
         let code = 128 + signal;
         let text = catch_unwind(AssertUnwindSafe(|| {
             let session = agents.stop_session();
+            end_open_attempt_bounded(journal);
             let branch = lock(&BRANCH).clone();
             let stage = lock(&PR_STAGE).clone();
             match (stage, branch.as_deref()) {
@@ -202,7 +235,8 @@ fn run(args: &[String]) -> ExitCode {
         let git = GitCli::new(path);
         let gh = GhCli::new(path);
         let agents = Arc::new(AgentCli::new());
-        if let Err(error) = watch_signals(Arc::clone(&agents)) {
+        let journal = Arc::new(JournalFiles::new());
+        if let Err(error) = watch_signals(Arc::clone(&agents), Arc::clone(&journal)) {
             eprintln!(
                 "{}",
                 orq_core::Refusal::new(
@@ -218,7 +252,8 @@ fn run(args: &[String]) -> ExitCode {
             &shipcraft, &shipcraft, &shipcraft, &items, &git, &git, &*agents,
         );
         let green = GreenPorts::new(&ports, &git);
-        let ports = PrPorts::new(&green, &shipcraft, &gh, &SystemClock);
+        let pr = PrPorts::new(&green, &shipcraft, &gh, &SystemClock);
+        let ports = JournalPorts::new(&pr, &git, &*journal, &*journal, &SystemClock);
         let mut progress = |line: &str| {
             let mut stdout = std::io::stdout().lock();
             let _ = writeln!(stdout, "{line}");
@@ -226,7 +261,7 @@ fn run(args: &[String]) -> ExitCode {
             drop(stdout);
             follow(line);
         };
-        let result = orq_core::run_item(
+        let result = orq_core::run_journaled(
             project,
             item,
             BASE,

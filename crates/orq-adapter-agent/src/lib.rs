@@ -570,11 +570,20 @@ enum Turn {
 fn read_codex(session: &Session, message: Option<&str>) -> SessionEnd {
     let mut tokens = Tokens::default();
     let mut last_turn = None;
+    let mut thread = None;
     for line in session.stdout.lines() {
         let Ok(Value::Object(event)) = serde_json::from_str::<Value>(line) else {
             continue;
         };
         match event.get("type").and_then(Value::as_str) {
+            // The session id: the first thread.started with a non-empty id (item 012 choice 11).
+            Some("thread.started") if thread.is_none() => {
+                thread = event
+                    .get("thread_id")
+                    .and_then(Value::as_str)
+                    .filter(|id| !id.trim().is_empty())
+                    .map(str::to_owned);
+            }
             Some("turn.completed") => {
                 let usage = event.get("usage");
                 tokens = Tokens::new(
@@ -599,6 +608,9 @@ fn read_codex(session: &Session, message: Option<&str>) -> SessionEnd {
         }
     }
     let mut end = base_end(session).with_tokens(tokens);
+    if let Some(thread) = thread {
+        end = end.with_session_id(&thread);
+    }
     match last_turn {
         Some(Turn::Failed(error)) => end = end.with_error(&error),
         Some(Turn::Completed) => {}
@@ -653,6 +665,9 @@ fn read_claude(session: &Session) -> SessionEnd {
     ));
     if let Some(cost) = result.get("total_cost_usd").and_then(Value::as_f64) {
         end = end.with_cost_usd(cost);
+    }
+    if let Some(id) = result.get("session_id").and_then(Value::as_str) {
+        end = end.with_session_id(id);
     }
     let text = result.get("result").and_then(Value::as_str);
     if result.get("is_error").and_then(Value::as_bool) == Some(true) {

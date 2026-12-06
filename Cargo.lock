@@ -73,6 +73,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "orq-adapter-journal"
+version = "0.0.0"
+dependencies = [
+ "orq-core",
+ "serde_json",
+]
+
+[[package]]
 name = "orq-adapter-shipcraft"
 version = "0.0.0"
 dependencies = [
@@ -96,8 +104,10 @@ dependencies = [
  "orq-adapter-git",
  "orq-adapter-github",
  "orq-adapter-item-files",
+ "orq-adapter-journal",
  "orq-adapter-shipcraft",
  "orq-core",
+ "serde_json",
  "signal-hook",
 ]
 

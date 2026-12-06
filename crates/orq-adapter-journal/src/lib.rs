@@ -1,0 +1,467 @@
+//! Adapter: the attempt journal and the run lock as files under the git dirs (item 012),
+//! behind the core's `Journal` and `RunLock` ports (ADR-004). The journal is JSON Lines at
+//! `<common dir>/orq/journal.jsonl`, append-only; the run lock is an OS file lock on
+//! `<git dir>/orq/run.lock`, whose text only names the holder.
+
+use orq_core::{
+    AttemptEnd, AttemptKey, AttemptResult, AttemptStart, Journal, JournalRead, JournalRow, Phase,
+    Role, RunHolder, RunLock, SessionEnd, Sha, Timestamp, Tokens, ToolError,
+};
+use serde_json::{Map, Value, json};
+use std::collections::HashSet;
+use std::fs::{self, File, OpenOptions, TryLockError};
+use std::io::{ErrorKind, Read, Write};
+use std::os::unix::fs::FileExt;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
+
+/// The schema version every row this orq writes carries (item 012 choice 2).
+const VERSION: u64 = 1;
+
+/// A row's identity: its kind (start or end) and its key (choice 16).
+type Identity = (bool, AttemptKey);
+
+fn identity(row: &JournalRow) -> Option<Identity> {
+    match row {
+        JournalRow::Start(start) => Some((true, start.key().clone())),
+        JournalRow::End(end) => Some((false, end.key().clone())),
+        _ => None,
+    }
+}
+
+/// The opened journal file.
+struct Opened {
+    file: File,
+    shown: String,
+}
+
+#[derive(Default)]
+struct State {
+    journal: Option<Opened>,
+    /// Every row identity read at `open` or appended since.
+    seen: HashSet<Identity>,
+    /// The start rows this instance appended, in order.
+    started: Vec<AttemptStart>,
+    /// Set by `end_open_attempt`: nothing is appended after it.
+    closed: bool,
+    /// The run lock this instance holds.
+    lock: Option<File>,
+}
+
+/// The attempt journal and the run lock as files under the git dirs (item 012).
+#[derive(Default)]
+pub struct JournalFiles {
+    state: Mutex<State>,
+}
+impl JournalFiles {
+    pub fn new() -> JournalFiles {
+        Self::default()
+    }
+
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// For the command line's watcher: ends the last start row this instance appended that has
+    /// no end row, as `interrupted` at `at`. Returns whether a row was written. Afterwards the
+    /// instance appends nothing more (item 012 choice 12).
+    pub fn end_open_attempt(&self, at: Timestamp) -> bool {
+        let mut state = self.state();
+        if state.closed {
+            return false;
+        }
+        state.closed = true;
+        let open = state
+            .started
+            .iter()
+            .rev()
+            .find(|start| !state.seen.contains(&(false, start.key().clone())))
+            .cloned();
+        match open {
+            Some(start) => {
+                let row = JournalRow::End(AttemptEnd::interrupted(&start, at));
+                write_row(&mut state, &row).is_ok()
+            }
+            None => false,
+        }
+    }
+}
+
+fn journal_error(detail: String) -> ToolError {
+    ToolError::Failed {
+        what: "journal".into(),
+        detail,
+    }
+}
+
+fn append_error(detail: String) -> ToolError {
+    ToolError::Failed {
+        what: "journal append".into(),
+        detail,
+    }
+}
+
+fn lock_error(detail: String) -> ToolError {
+    ToolError::Failed {
+        what: "run lock".into(),
+        detail,
+    }
+}
+
+/// Appends `row` as one write (choice 6): a `\n` first when the file ends in a torn line,
+/// then the row and its `\n`; then `sync_data`. A row already seen writes nothing.
+fn write_row(state: &mut State, row: &JournalRow) -> Result<(), ToolError> {
+    let Some(opened) = &state.journal else {
+        return Err(append_error("the journal is not open".into()));
+    };
+    let Some(identity) = identity(row) else {
+        return Err(append_error("a row kind this orq cannot write".into()));
+    };
+    if state.seen.contains(&identity) {
+        return Ok(());
+    }
+    let shown = &opened.shown;
+    let file = &opened.file;
+    let cannot_write = |e: std::io::Error| append_error(format!("cannot write {shown}: {e}"));
+    let length = file.metadata().map_err(cannot_write)?.len();
+    let mut bytes = Vec::new();
+    if length > 0 {
+        let mut last = [0u8];
+        file.read_exact_at(&mut last, length - 1)
+            .map_err(cannot_write)?;
+        if last[0] != b'\n' {
+            bytes.push(b'\n');
+        }
+    }
+    bytes.extend_from_slice(row_json(row).to_string().as_bytes());
+    bytes.push(b'\n');
+    let written = loop {
+        match (&*file).write(&bytes) {
+            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+            other => break other.map_err(cannot_write)?,
+        }
+    };
+    if written != bytes.len() {
+        return Err(append_error(format!(
+            "cannot write {shown}: short write ({written} of {} bytes)",
+            bytes.len()
+        )));
+    }
+    // Written whole: the row counts as appended even when the sync fails (choice 6).
+    let synced = file
+        .sync_data()
+        .map_err(|e| append_error(format!("cannot sync {shown}: {e}")));
+    if let JournalRow::Start(start) = row {
+        state.started.push(start.clone());
+    }
+    state.seen.insert(identity);
+    synced
+}
+
+fn opt_str(value: Option<&str>) -> Value {
+    value.map_or(Value::Null, |text| Value::String(text.to_owned()))
+}
+
+fn row_json(row: &JournalRow) -> Value {
+    match row {
+        JournalRow::Start(start) => {
+            let key = start.key();
+            let role = start.role();
+            json!({
+                "v": VERSION,
+                "kind": "start",
+                "item": key.item(),
+                "phase": key.phase().name(),
+                "attempt": key.attempt(),
+                "agent": role.agent,
+                "model": opt_str(role.model.as_deref()),
+                "effort": opt_str(role.effort.as_deref()),
+                "at": start.at().to_string(),
+                "pack": start.pack(),
+                "red_commit": opt_str(start.red_commit().as_ref().map(Sha::as_str)),
+                "lock": opt_str(start.lock()),
+            })
+        }
+        JournalRow::End(end) => {
+            let key = end.key();
+            let tokens = end.tokens();
+            json!({
+                "v": VERSION,
+                "kind": "end",
+                "item": key.item(),
+                "phase": key.phase().name(),
+                "attempt": key.attempt(),
+                "at": end.at().to_string(),
+                "result": end.result().name(),
+                "exit": end.exit_code(),
+                "timed_out": end.timed_out(),
+                "session": opt_str(end.session_id()),
+                "tokens": {
+                    "input": tokens.input(),
+                    "cache_read": tokens.cache_read(),
+                    "cache_write": tokens.cache_write(),
+                    "output": tokens.output(),
+                    "reasoning": tokens.reasoning(),
+                },
+                "cost_usd": end.cost_usd(),
+                "red_commit": opt_str(end.red_commit().as_ref().map(Sha::as_str)),
+                "lock": opt_str(end.lock()),
+            })
+        }
+        // `identity` refuses any other kind before this is reached.
+        _ => Value::Null,
+    }
+}
+
+/// `null` or a string: `Some(None)` or `Some(Some(text))`; anything else is `None`.
+fn nullable_str(object: &Map<String, Value>, key: &str) -> Option<Option<String>> {
+    match object.get(key)? {
+        Value::Null => Some(None),
+        Value::String(text) => Some(Some(text.clone())),
+        _ => None,
+    }
+}
+
+fn string(object: &Map<String, Value>, key: &str) -> Option<String> {
+    object.get(key)?.as_str().map(str::to_owned)
+}
+
+fn nullable_sha(object: &Map<String, Value>, key: &str) -> Option<Option<Sha>> {
+    match nullable_str(object, key)? {
+        None => Some(None),
+        Some(text) => Sha::parse(&text).map(Some),
+    }
+}
+
+/// A row this orq reads (choice 7), or `None`.
+fn parse_row(object: &Map<String, Value>) -> Option<JournalRow> {
+    if object.get("v")?.as_u64()? != VERSION {
+        return None;
+    }
+    let item = string(object, "item")?;
+    let phase = Phase::parse(object.get("phase")?.as_str()?)?;
+    let attempt = u32::try_from(object.get("attempt")?.as_u64()?).ok()?;
+    if attempt == 0 {
+        return None;
+    }
+    let key = AttemptKey::new(&item, phase, attempt);
+    let at = Timestamp::parse(object.get("at")?.as_str()?)?;
+    let red_commit = nullable_sha(object, "red_commit")?;
+    let lock = nullable_str(object, "lock")?;
+    match object.get("kind")?.as_str()? {
+        "start" => {
+            let role = Role {
+                agent: string(object, "agent")?,
+                model: nullable_str(object, "model")?,
+                effort: nullable_str(object, "effort")?,
+            };
+            let mut start = AttemptStart::new(key, &role, at, object.get("pack")?.as_str()?);
+            if let Some(commit) = red_commit {
+                start = start.with_red_commit(commit);
+            }
+            if let Some(lock) = lock {
+                start = start.with_lock(&lock);
+            }
+            Some(JournalRow::Start(start))
+        }
+        "end" => {
+            let result = AttemptResult::parse(object.get("result")?.as_str()?)?;
+            let exit = match object.get("exit")? {
+                Value::Null => None,
+                value => Some(i32::try_from(value.as_i64()?).ok()?),
+            };
+            let timed_out = object.get("timed_out")?.as_bool()?;
+            let session = nullable_str(object, "session")?;
+            let tokens = object.get("tokens")?.as_object()?;
+            let count = |name: &str| tokens.get(name)?.as_u64();
+            let tokens = Tokens::new(
+                count("input")?,
+                count("cache_read")?,
+                count("cache_write")?,
+                count("output")?,
+                count("reasoning")?,
+            );
+            let cost = match object.get("cost_usd")? {
+                Value::Null => None,
+                value => Some(value.as_f64()?),
+            };
+            let mut session_end = SessionEnd::new(exit, timed_out).with_tokens(tokens);
+            if let Some(session) = session {
+                session_end = session_end.with_session_id(&session);
+            }
+            if let Some(cost) = cost {
+                session_end = session_end.with_cost_usd(cost);
+            }
+            let mut end = AttemptEnd::new(key, at, result).with_session(&session_end);
+            if let Some(commit) = red_commit {
+                end = end.with_red_commit(commit);
+            }
+            if let Some(lock) = lock {
+                end = end.with_lock(&lock);
+            }
+            Some(JournalRow::End(end))
+        }
+        _ => None,
+    }
+}
+
+impl Journal for JournalFiles {
+    fn open(&self, common_dir: &Path) -> Result<JournalRead, ToolError> {
+        let dir = common_dir.join("orq");
+        let path = dir.join("journal.jsonl");
+        let shown = path.display().to_string();
+        let cannot_open = |e: std::io::Error| journal_error(format!("cannot open {shown}: {e}"));
+        fs::create_dir_all(&dir).map_err(cannot_open)?;
+        let mut file = OpenOptions::new()
+            .read(true)
+            .append(true)
+            .create(true)
+            .open(&path)
+            .map_err(cannot_open)?;
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes).map_err(cannot_open)?;
+
+        let mut rows = Vec::new();
+        let mut skipped = Vec::new();
+        let mut seen = HashSet::new();
+        for (index, line) in bytes.split(|byte| *byte == b'\n').enumerate() {
+            if line.is_empty() {
+                continue;
+            }
+            let n = index as u64 + 1;
+            let row = match serde_json::from_slice::<Value>(line) {
+                Ok(Value::Object(object)) => {
+                    if let Some(v) = object.get("v").and_then(Value::as_u64)
+                        && v > VERSION
+                    {
+                        return Err(journal_error(format!(
+                            "line {n} of {shown} was written by a newer orq (v {v})"
+                        )));
+                    }
+                    parse_row(&object)
+                }
+                _ => None,
+            };
+            match row {
+                Some(row) => {
+                    // `parse_row` gives only kinds `identity` knows.
+                    if let Some(identity) = identity(&row)
+                        && seen.insert(identity)
+                    {
+                        rows.push(row);
+                    }
+                }
+                None => skipped.push(n),
+            }
+        }
+
+        let mut state = self.state();
+        state.journal = Some(Opened {
+            file,
+            shown: shown.clone(),
+        });
+        state.seen = seen;
+        state.started.clear();
+        Ok(JournalRead::new(&shown, rows, skipped))
+    }
+
+    fn append(&self, row: &JournalRow) -> Result<(), ToolError> {
+        let mut state = self.state();
+        if state.closed {
+            return Ok(());
+        }
+        write_row(&mut state, row)
+    }
+}
+
+/// The holder a lock file names, when its text is a holder line choice 3 accepts.
+fn holder(path: &Path, text: &[u8]) -> RunHolder {
+    let shown = path.display().to_string();
+    let empty = RunHolder::new(&shown);
+    let Ok(Value::Object(object)) = serde_json::from_slice::<Value>(text) else {
+        return empty;
+    };
+    let pid = object
+        .get("pid")
+        .and_then(Value::as_u64)
+        .and_then(|pid| u32::try_from(pid).ok())
+        .filter(|pid| *pid >= 1);
+    let item = object
+        .get("item")
+        .and_then(Value::as_str)
+        .filter(|item| !item.is_empty() && !item.chars().any(char::is_control));
+    let since = object
+        .get("since")
+        .and_then(Value::as_str)
+        .and_then(Timestamp::parse);
+    match (pid, item, since) {
+        (Some(pid), Some(item), Some(since)) => {
+            empty.with_pid(pid).with_item(item).with_since(since)
+        }
+        _ => empty,
+    }
+}
+
+/// Empties the holder text, then unlocks and closes the file; errors are ignored.
+fn release_file(file: File) {
+    let _ = file.set_len(0);
+    let _ = file.unlock();
+}
+
+impl RunLock for JournalFiles {
+    fn acquire(
+        &self,
+        git_dir: &Path,
+        item: &str,
+        since: Timestamp,
+    ) -> Result<Option<RunHolder>, ToolError> {
+        let mut state = self.state();
+        if let Some(file) = state.lock.take() {
+            release_file(file);
+        }
+        let dir = git_dir.join("orq");
+        let path: PathBuf = dir.join("run.lock");
+        let shown = path.display().to_string();
+        let cannot_take = |e: std::io::Error| lock_error(format!("cannot take {shown}: {e}"));
+        fs::create_dir_all(&dir).map_err(cannot_take)?;
+        let mut file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(&path)
+            .map_err(cannot_take)?;
+        match file.try_lock() {
+            Ok(()) => {}
+            Err(TryLockError::WouldBlock) => {
+                let mut text = Vec::new();
+                file.read_to_end(&mut text).map_err(cannot_take)?;
+                return Ok(Some(holder(&path, &text)));
+            }
+            Err(TryLockError::Error(e)) => return Err(cannot_take(e)),
+        }
+        let line = json!({
+            "v": VERSION,
+            "pid": std::process::id(),
+            "item": item,
+            "since": since.to_string(),
+        });
+        let written = file
+            .set_len(0)
+            .and_then(|()| file.write_all(format!("{line}\n").as_bytes()));
+        if let Err(e) = written {
+            release_file(file);
+            return Err(cannot_take(e));
+        }
+        state.lock = Some(file);
+        Ok(None)
+    }
+
+    fn release(&self) {
+        if let Some(file) = self.state().lock.take() {
+            release_file(file);
+        }
+    }
+}

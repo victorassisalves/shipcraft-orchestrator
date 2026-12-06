@@ -47,6 +47,7 @@ fn green_file() -> &'static str {
 }
 fn prepare(c: &Case, kind: &str) {
     c.init();
+    c.script("gh", &format!("{}exit 97\n", record(c, "gh")));
     let config = include_str!("fixtures/shipcraft.toml");
     let config = if kind == "codex" {
         config
@@ -202,8 +203,7 @@ fn expected(codex: bool) -> String {
     }
     p.extend([
         format!("orq: green committed: lock {LOCK} closed"),
-        "orq: stopped at pr: orq run opens the PR in a later version".into(),
-        format!("orq: next: run shipcraft pr on {BRANCH} to open the PR"),
+        "orq: shipcraft pr started: feat: item 002, CI and review rounds, tied to the commit SHA (0.1 Pilot)".into(),
     ]);
     format!("{}\n", p.join("\n"))
 }
@@ -215,8 +215,13 @@ fn clean(c: &Case) {
 }
 fn closed(c: &Case, codex: bool) {
     let out = invoke(c);
-    assert_eq!(out.status.code(), Some(0), "{out:?}");
-    assert!(out.stderr.is_empty(), "{out:?}");
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert_eq!(
+        text(&out.stderr),
+        format!(
+            "orq refused: shipcraft pr failed\nWhy: exit 97\nNext: check gh pr view {BRANCH} (shipcraft pr may have pushed the branch and opened its PR), fix what failed, then run shipcraft pr on {BRANCH} again and merge the PR yourself\n"
+        )
+    );
     assert_eq!(text(&out.stdout), expected(codex));
     assert_eq!(c.git(&["branch", "--show-current"]), BRANCH);
     assert_eq!(c.git(&["rev-list", "--count", "main..HEAD"]), "3");
@@ -236,10 +241,8 @@ fn closed(c: &Case, codex: bool) {
         fs::read(fixture("lock-closed.json")).unwrap()
     );
     clean(c);
-    assert_eq!(
-        fs::read_to_string(c.root.join("shipcraft.calls")).unwrap(),
-        "status\nred\nstatus\nstatus\n"
-    );
+    assert!(fs::read_to_string(c.root.join("shipcraft.calls")).unwrap().starts_with("status\nred\nstatus\nstatus\npr\n--title\nfeat: item 002, CI and review rounds, tied to the commit SHA (0.1 Pilot)\n--body\n"));
+    assert!(!c.root.join("gh.calls").exists());
     assert_eq!(
         fs::read_to_string(c.root.join("codex.runs")).unwrap(),
         if codex { "run\nrun\n" } else { "run\n" }

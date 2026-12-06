@@ -1,0 +1,3 @@
+shipcraft refused: PR #8 is not ready: review requested changes
+Why: merging requires green CI and review on the latest PR commit
+Next: fix what the layer reported, commit and run shipcraft pr again

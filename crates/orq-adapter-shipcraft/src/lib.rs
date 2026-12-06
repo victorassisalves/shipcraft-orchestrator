@@ -268,3 +268,12 @@ impl orq_core::ShipcraftRed for ShipcraftCli {
         }
     }
 }
+
+impl orq_core::ShipcraftPr for ShipcraftCli {
+    fn pr(&self, _title: &str, _body: &str) -> Result<(), ToolError> {
+        Err(ToolError::Failed {
+            what: "stub".into(),
+            detail: "stub".into(),
+        })
+    }
+}

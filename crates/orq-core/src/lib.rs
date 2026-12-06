@@ -1650,3 +1650,11 @@ pub fn interrupted_refusal(
         "run orq run again; if it refuses because the item's branch exists, follow its Next line",
     )
 }
+
+mod pr;
+pub use pr::*;
+impl Sha {
+    pub fn as_str(&self) -> &str {
+        todo!("item 009 RED stub")
+    }
+}

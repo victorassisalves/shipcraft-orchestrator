@@ -422,3 +422,174 @@ impl orq_core::ShipcraftPr for ShipcraftCli {
         result
     }
 }
+
+/// Item 015: what a fix round reads of Shipcraft. `ci_record` reads Shipcraft's private run
+/// record and its CI log's time; `protected` reads `.shipcraft.toml` (item 015 choices 5 and 8,
+/// this item's reading of ADR-003).
+const RUNS: &str = "shipcraft runs";
+const FIX_CONFIG: &str = "shipcraft config";
+
+fn fix_config_failed(detail: impl Into<String>) -> ToolError {
+    ToolError::Failed {
+        what: FIX_CONFIG.into(),
+        detail: detail.into(),
+    }
+}
+
+/// The glob characters orq does not read (item 015 choice 8).
+const UNREAD: [char; 5] = ['?', '[', ']', '{', '}'];
+
+/// One path segment against one glob segment: `*` matches any run of characters (dot files
+/// included); every other character matches itself.
+fn segment_matches(glob: &[u8], text: &[u8]) -> bool {
+    match glob.split_first() {
+        None => text.is_empty(),
+        Some((b'*', rest)) => (0..=text.len()).any(|skip| segment_matches(rest, &text[skip..])),
+        Some((byte, rest)) => text
+            .split_first()
+            .is_some_and(|(first, tail)| first == byte && segment_matches(rest, tail)),
+    }
+}
+
+/// A path against a glob, both split on `/`: `**` matches zero or more segments.
+fn glob_matches(glob: &[&str], path: &[&str]) -> bool {
+    match glob.split_first() {
+        None => path.is_empty(),
+        Some((&"**", rest)) => (0..=path.len()).any(|skip| glob_matches(rest, &path[skip..])),
+        Some((segment, rest)) => path.split_first().is_some_and(|(first, tail)| {
+            segment_matches(segment.as_bytes(), first.as_bytes()) && glob_matches(rest, tail)
+        }),
+    }
+}
+
+/// `test_command` or `check` as tokens; missing is none, and `{junit}` is no token.
+fn tokens(doc: &toml::Table, key: &str) -> Result<Vec<String>, ToolError> {
+    match doc.get(key) {
+        None => Ok(vec![]),
+        Some(toml::Value::String(text)) => Ok(text
+            .split_whitespace()
+            .filter(|token| *token != "{junit}")
+            .map(str::to_owned)
+            .collect()),
+        Some(_) => Err(fix_config_failed(format!("{key} is not a string"))),
+    }
+}
+
+impl orq_core::ShipcraftFix for ShipcraftCli {
+    fn ci_record(
+        &self,
+        git_dir: &Path,
+        common_dir: &Path,
+        branch: &str,
+        head: &orq_core::Sha,
+    ) -> Result<Option<orq_core::CiRecord>, ToolError> {
+        use serde_json::Value;
+        let path = common_dir.join("shipcraft").join("runs.jsonl");
+        let bytes = match std::fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(e) => {
+                return Err(ToolError::Failed {
+                    what: RUNS.into(),
+                    detail: format!("cannot read {}: {e}", path.display()),
+                });
+            }
+        };
+        // The last CI row of the branch: every worktree appends to the same file.
+        let row = bytes
+            .split(|byte| *byte == b'\n')
+            .filter_map(|line| match serde_json::from_slice::<Value>(line) {
+                Ok(Value::Object(row)) => Some(row),
+                _ => None,
+            })
+            .rfind(|row| {
+                row.get("layer").and_then(Value::as_str) == Some("ci")
+                    && row.get("branch").and_then(Value::as_str) == Some(branch)
+            });
+        let Some(row) = row else {
+            return Ok(None);
+        };
+        let at_head = row
+            .get("commit")
+            .and_then(Value::as_str)
+            .and_then(orq_core::Sha::parse)
+            .is_some_and(|commit| commit == *head);
+        let failed_run = row
+            .get("result")
+            .and_then(Value::as_str)
+            .is_some_and(|result| result != "passed");
+        let Some(at) = row.get("at").and_then(Value::as_f64) else {
+            return Ok(None);
+        };
+        if !at_head || !failed_run {
+            return Ok(None);
+        }
+        // The log ties to the row only when it is not newer than the row (choice 5).
+        let log = git_dir.join("shipcraft").join("output").join("ci.log");
+        let written = std::fs::metadata(&log)
+            .ok()
+            .filter(std::fs::Metadata::is_file)
+            .and_then(|meta| meta.modified().ok())
+            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok());
+        let Some(written) = written else {
+            return Ok(None);
+        };
+        if written.as_secs() as f64 > at + 2.0 {
+            return Ok(None);
+        }
+        let text = |key: &str| row.get(key).and_then(Value::as_str).unwrap_or_default();
+        let failed: Vec<&str> = match row.get("failed") {
+            Some(Value::Array(cases)) => cases.iter().filter_map(Value::as_str).collect(),
+            _ => vec![],
+        };
+        Ok(Some(orq_core::CiRecord::new(
+            text("code"),
+            text("reason"),
+            &failed,
+            &log.display().to_string(),
+        )))
+    }
+
+    fn protected(&self, paths: &[String]) -> Result<Vec<String>, ToolError> {
+        let path = self.project.join(CONFIG);
+        let text = std::fs::read_to_string(&path)
+            .map_err(|e| fix_config_failed(format!("cannot read {}: {e}", path.display())))?;
+        let doc: toml::Table = text
+            .parse()
+            .map_err(|e: toml::de::Error| fix_config_failed(e.to_string().trim_end().to_owned()))?;
+        let globs = match doc.get("test_globs") {
+            None => return Err(fix_config_failed("no test_globs")),
+            Some(toml::Value::Array(globs)) if globs.is_empty() => {
+                return Err(fix_config_failed("test_globs is empty"));
+            }
+            Some(toml::Value::Array(globs)) => globs
+                .iter()
+                .map(|glob| {
+                    glob.as_str().ok_or_else(|| {
+                        fix_config_failed("test_globs holds a value that is not a string")
+                    })
+                })
+                .collect::<Result<Vec<&str>, ToolError>>()?,
+            Some(_) => return Err(fix_config_failed("test_globs is not an array of strings")),
+        };
+        for glob in &globs {
+            if glob.contains(UNREAD) {
+                return Err(fix_config_failed(format!(
+                    "test glob {glob} uses a pattern orq does not read"
+                )));
+            }
+        }
+        let mut named = tokens(&doc, "test_command")?;
+        named.extend(tokens(&doc, "check")?);
+        let globs: Vec<Vec<&str>> = globs.iter().map(|glob| glob.split('/').collect()).collect();
+        Ok(paths
+            .iter()
+            .filter(|path| {
+                let parts: Vec<&str> = path.split('/').collect();
+                named.iter().any(|token| token == *path)
+                    || globs.iter().any(|glob| glob_matches(glob, &parts))
+            })
+            .cloned()
+            .collect())
+    }
+}

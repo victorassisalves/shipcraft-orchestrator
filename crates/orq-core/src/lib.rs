@@ -215,6 +215,10 @@ impl Item {
     }
 }
 
+/// The round caps of every tracked item and of every line that names one (item 015
+/// choice 11): a later configurable cap changes this one place.
+const CAPS: Caps = Caps { ci: 2, review: 2 };
+
 /// Where a failure sends the item: to a person once the count reached the cap.
 fn after_failure(count: u8, cap: u8) -> State {
     if count >= cap {
@@ -562,13 +566,15 @@ use std::time::Duration;
 pub enum Phase {
     Red,
     Green,
+    Fix,
 }
 impl Phase {
-    /// "red" or "green": the brief is `.shipcraft/briefs/<name>.md`.
+    /// Red and green name their brief; fix uses green's.
     pub fn name(self) -> &'static str {
         match self {
             Phase::Red => "red",
             Phase::Green => "green",
+            Phase::Fix => "fix",
         }
     }
 }
@@ -1006,6 +1012,11 @@ trait Rows {
     fn session_dir(&self) -> Option<&Path> {
         None
     }
+    /// The fix hook of `run_with_fixes` (item 015); `None` for every earlier entry point, whose
+    /// PR stage keeps item 009's refusals.
+    fn fixes(&mut self) -> Option<&mut dyn Fixes> {
+        None
+    }
 }
 
 /// A phase's session request, with the session dir `rows` gives.
@@ -1348,7 +1359,7 @@ fn red_steps(
                 .vcs_write
                 .create_branch(&branch)
                 .map_err(|e| before.tool(e))?;
-            let mut tracked = Item::tracked(Lane::Behavior, Caps { ci: 2, review: 2 });
+            let mut tracked = Item::tracked(Lane::Behavior, CAPS);
             progress(&format!("orq: item {id}: {}", spec.title()));
             progress(&format!("orq: branch {branch} created from {base}"));
             tracked.apply(Fact::Started);
@@ -1918,3 +1929,6 @@ pub use journal::*;
 
 mod resume;
 pub use resume::*;
+
+mod fix;
+pub use fix::*;

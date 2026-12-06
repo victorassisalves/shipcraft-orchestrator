@@ -127,7 +127,7 @@ fn journaled(
     ports: &JournalPorts<'_>,
     progress: &mut dyn FnMut(&str),
 ) -> Result<ItemRun, Refusal> {
-    let read = open_journal(ports, progress)?;
+    let (read, _) = open_journal(ports, progress)?;
     let id = plan.item().id().to_owned();
     let mut rows = JournalRows::new(ports, &id, read.rows());
     let begin = Begin::fresh(plan);
@@ -139,11 +139,12 @@ fn journaled(
     result
 }
 
-/// Step 4: the git common dir, the journal and its skipped-line notices.
+/// Step 4: the git common dir, the journal and its skipped-line notices. Also gives the common
+/// dir it read, for item 015's CI record (no second `VcsDirs` call).
 fn open_journal(
     ports: &JournalPorts<'_>,
     progress: &mut dyn FnMut(&str),
-) -> Result<JournalRead, Refusal> {
+) -> Result<(JournalRead, PathBuf), Refusal> {
     let before = Stage::BeforeBranch;
     let common = ports.dirs.common_dir().map_err(|e| before.tool(e))?;
     let read = match ports.journal.open(&common) {
@@ -164,13 +165,25 @@ fn open_journal(
             safe(read.path())
         ));
     }
-    Ok(read)
+    Ok((read, common))
 }
 
 /// The attempt a start row opened and no end row closed yet.
 struct Open {
     key: AttemptKey,
     end: Option<SessionEnd>,
+}
+
+/// What `run_with_fixes` gives its rows (item 015): the fix hook's ports and settings.
+struct FixCtx<'j> {
+    ports: &'j FixPorts<'j>,
+    plan: Plan,
+    root: PathBuf,
+    git_dir: PathBuf,
+    common_dir: PathBuf,
+    timeout: Duration,
+    /// Choice 13: the replay runs once per run.
+    replayed: bool,
 }
 
 /// `Rows` that append the attempt journal's rows (item 012 choices 8, 9, 15 and 17).
@@ -183,6 +196,10 @@ struct JournalRows<'j> {
     open: Option<Open>,
     /// The git dir every session request carries; only `run_resumable` sets it.
     session_dir: Option<PathBuf>,
+    /// Every row read, written at step 7 or appended by this run, in file order (item 015).
+    history: Vec<JournalRow>,
+    /// The fix hook; only `run_with_fixes` sets it.
+    fix: Option<FixCtx<'j>>,
 }
 impl<'j> JournalRows<'j> {
     fn new(ports: &JournalPorts<'j>, item: &str, read: &[JournalRow]) -> Self {
@@ -201,7 +218,68 @@ impl<'j> JournalRows<'j> {
             highest,
             open: None,
             session_dir: None,
+            history: read.to_vec(),
+            fix: None,
         }
+    }
+
+    /// Appends `row`, and keeps it in the history once written.
+    fn append(&mut self, row: JournalRow) -> Result<(), ToolError> {
+        self.journal.append(&row)?;
+        self.history.push(row);
+        Ok(())
+    }
+
+    /// A start row right before a session; `fix`: a fix attempt's reason and judged head.
+    fn begin(
+        &mut self,
+        phase: Phase,
+        role: &Role,
+        red: Option<(&str, Option<Sha>)>,
+        fix: Option<(FixReason, Sha)>,
+    ) -> Result<(), ToolError> {
+        let n = self.highest.get(&phase).copied().unwrap_or(0) + 1;
+        let key = AttemptKey::new(&self.item, phase, n);
+        let mut row = AttemptStart::new(key.clone(), role, self.wall.now(), "none");
+        if let Some((lock, commit)) = red {
+            row = row.with_lock(lock);
+            if let Some(commit) = commit {
+                row = row.with_red_commit(commit);
+            }
+        }
+        if let Some((reason, head)) = fix {
+            row = row.with_fix(reason, head);
+        }
+        self.append(JournalRow::Start(row))?;
+        self.highest.insert(phase, n);
+        self.open = Some(Open { key, end: None });
+        Ok(())
+    }
+
+    /// The open attempt's `ok` row; `fix_commit`: HEAD after a good fix.
+    fn finish(
+        &mut self,
+        red: Option<(&str, Option<Sha>)>,
+        fix_commit: Option<Sha>,
+    ) -> Result<(), ToolError> {
+        // Closed whatever the append gives: a failed `ok` row is refused, not retried.
+        let Some(Open { key, end }) = self.open.take() else {
+            return Ok(());
+        };
+        let mut row = AttemptEnd::new(key, self.wall.now(), AttemptResult::Ok);
+        if let Some(end) = &end {
+            row = row.with_session(end);
+        }
+        if let Some((lock, commit)) = red {
+            row = row.with_lock(lock);
+            if let Some(commit) = commit {
+                row = row.with_red_commit(commit);
+            }
+        }
+        if let Some(commit) = fix_commit {
+            row = row.with_fix_commit(commit);
+        }
+        self.append(JournalRow::End(row))
     }
 
     /// Every session request carries `git_dir` (item 013 choice 8).
@@ -225,7 +303,7 @@ impl<'j> JournalRows<'j> {
             Some(end) => row.with_session(end),
             None => row,
         };
-        if let Err(error) = self.journal.append(&JournalRow::End(row)) {
+        if let Err(error) = self.append(JournalRow::End(row)) {
             let detail = match error {
                 ToolError::Failed { detail, .. } => detail,
                 ToolError::Refused(refusal) => {
@@ -252,19 +330,7 @@ impl Rows for JournalRows<'_> {
         role: &Role,
         red: Option<(&str, Option<Sha>)>,
     ) -> Result<(), ToolError> {
-        let n = self.highest.get(&phase).copied().unwrap_or(0) + 1;
-        let key = AttemptKey::new(&self.item, phase, n);
-        let mut row = AttemptStart::new(key.clone(), role, self.wall.now(), "none");
-        if let Some((lock, commit)) = red {
-            row = row.with_lock(lock);
-            if let Some(commit) = commit {
-                row = row.with_red_commit(commit);
-            }
-        }
-        self.journal.append(&JournalRow::Start(row))?;
-        self.highest.insert(phase, n);
-        self.open = Some(Open { key, end: None });
-        Ok(())
+        self.begin(phase, role, red, None)
     }
 
     fn session(&mut self, end: &SessionEnd) {
@@ -274,24 +340,14 @@ impl Rows for JournalRows<'_> {
     }
 
     fn ok(&mut self, red: Option<(&str, Option<Sha>)>) -> Result<(), ToolError> {
-        // Closed whatever the append gives: a failed `ok` row is refused, not retried.
-        let Some(Open { key, end }) = self.open.take() else {
-            return Ok(());
-        };
-        let mut row = AttemptEnd::new(key, self.wall.now(), AttemptResult::Ok);
-        if let Some(end) = &end {
-            row = row.with_session(end);
-        }
-        if let Some((lock, commit)) = red {
-            row = row.with_lock(lock);
-            if let Some(commit) = commit {
-                row = row.with_red_commit(commit);
-            }
-        }
-        self.journal.append(&JournalRow::End(row))
+        self.finish(red, None)
     }
 
     fn session_dir(&self) -> Option<&Path> {
         self.session_dir.as_deref()
+    }
+
+    fn fixes(&mut self) -> Option<&mut dyn Fixes> {
+        if self.fix.is_some() { Some(self) } else { None }
     }
 }

@@ -4,8 +4,8 @@
 //! `<git dir>/orq/run.lock`, whose text only names the holder.
 
 use orq_core::{
-    AttemptEnd, AttemptKey, AttemptResult, AttemptStart, Journal, JournalRead, JournalRow, Phase,
-    Role, RunHolder, RunLock, SessionEnd, Sha, Timestamp, Tokens, ToolError,
+    AttemptEnd, AttemptKey, AttemptResult, AttemptStart, FixReason, Journal, JournalRead,
+    JournalRow, Phase, Role, RunHolder, RunLock, SessionEnd, Sha, Timestamp, Tokens, ToolError,
 };
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
@@ -169,7 +169,7 @@ fn row_json(row: &JournalRow) -> Value {
         JournalRow::Start(start) => {
             let key = start.key();
             let role = start.role();
-            json!({
+            let mut row = json!({
                 "v": VERSION,
                 "kind": "start",
                 "item": key.item(),
@@ -182,12 +182,18 @@ fn row_json(row: &JournalRow) -> Value {
                 "pack": start.pack(),
                 "red_commit": opt_str(start.red_commit().as_ref().map(Sha::as_str)),
                 "lock": opt_str(start.lock()),
-            })
+            });
+            // Item 015 choice 12: only a fix row has these keys.
+            if let (Some((reason, head)), Value::Object(object)) = (start.fix(), &mut row) {
+                object.insert("reason".into(), json!(reason.name()));
+                object.insert("head".into(), json!(head.as_str()));
+            }
+            row
         }
         JournalRow::End(end) => {
             let key = end.key();
             let tokens = end.tokens();
-            json!({
+            let mut row = json!({
                 "v": VERSION,
                 "kind": "end",
                 "item": key.item(),
@@ -208,7 +214,11 @@ fn row_json(row: &JournalRow) -> Value {
                 "cost_usd": end.cost_usd(),
                 "red_commit": opt_str(end.red_commit().as_ref().map(Sha::as_str)),
                 "lock": opt_str(end.lock()),
-            })
+            });
+            if let (Some(commit), Value::Object(object)) = (end.fix_commit(), &mut row) {
+                object.insert("fix_commit".into(), json!(commit.as_str()));
+            }
+            row
         }
         // `identity` refuses any other kind before this is reached.
         _ => Value::Null,
@@ -264,6 +274,12 @@ fn parse_row(object: &Map<String, Value>) -> Option<JournalRow> {
             if let Some(lock) = lock {
                 start = start.with_lock(&lock);
             }
+            // Item 015: a fix start row needs its reason and its judged head.
+            if phase == Phase::Fix {
+                let reason = FixReason::parse(object.get("reason")?.as_str()?)?;
+                let head = Sha::parse(object.get("head")?.as_str()?)?;
+                start = start.with_fix(reason, head);
+            }
             Some(JournalRow::Start(start))
         }
         "end" => {
@@ -300,6 +316,12 @@ fn parse_row(object: &Map<String, Value>) -> Option<JournalRow> {
             }
             if let Some(lock) = lock {
                 end = end.with_lock(&lock);
+            }
+            // Item 015: a missing or null fix commit is none; any other value must parse.
+            if object.contains_key("fix_commit")
+                && let Some(commit) = nullable_sha(object, "fix_commit")?
+            {
+                end = end.with_fix_commit(commit);
             }
             Some(JournalRow::End(end))
         }

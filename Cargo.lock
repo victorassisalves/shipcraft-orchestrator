@@ -85,6 +85,7 @@ name = "orq-adapter-shipcraft"
 version = "0.0.0"
 dependencies = [
  "orq-core",
+ "serde_json",
  "toml",
 ]
 

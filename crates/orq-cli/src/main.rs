@@ -8,8 +8,8 @@ use orq_adapter_item_files::ItemFiles;
 use orq_adapter_journal::JournalFiles;
 use orq_adapter_shipcraft::ShipcraftCli;
 use orq_core::{
-    Clock, GreenPorts, JournalPorts, PrPorts, ResumePorts, RunPorts, Timestamp, WallClock,
-    interrupted_pr_refusal, interrupted_refusal,
+    Clock, FixPorts, GreenPorts, JournalPorts, PrPorts, ResumePorts, RunPorts, Sha, Timestamp,
+    WallClock, interrupted_fix_refusal, interrupted_pr_refusal, interrupted_refusal,
 };
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 use signal_hook::iterator::Signals;
@@ -59,6 +59,9 @@ static EXIT: Mutex<()> = Mutex::new(());
 static BRANCH: Mutex<Option<String>> = Mutex::new(None);
 /// `None` before `shipcraft pr` started; then the PR's number and url, once read.
 static PR_STAGE: Mutex<Option<Option<(u64, String)>>> = Mutex::new(None);
+/// The head a fix round judged, from `orq: fix started:` to `orq: fix committed at` (item 015
+/// choice 16).
+static FIX_ROUND: Mutex<Option<Sha>> = Mutex::new(None);
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
@@ -143,8 +146,16 @@ fn watch_signals(agents: Arc<AgentCli>, journal: Arc<JournalFiles>) -> std::io::
             end_open_attempt_bounded(journal);
             let branch = lock(&BRANCH).clone();
             let stage = lock(&PR_STAGE).clone();
-            match (stage, branch.as_deref()) {
-                (Some(pr), Some(branch)) => interrupted_pr_refusal(
+            let fix = *lock(&FIX_ROUND);
+            match (stage, branch.as_deref(), fix) {
+                (Some(Some((n, url))), Some(branch), Some(head)) => interrupted_fix_refusal(
+                    signal_name(signal),
+                    branch,
+                    (n, url.as_str()),
+                    &head,
+                    session,
+                ),
+                (Some(pr), Some(branch), _) => interrupted_pr_refusal(
                     signal_name(signal),
                     branch,
                     pr.as_ref().map(|(n, url)| (*n, url.as_str())),
@@ -185,7 +196,16 @@ fn read_pr(line: &str) -> Option<(u64, String)> {
     Some((number.parse().ok()?, url.to_owned()))
 }
 
-/// Keeps what the watcher needs from a progress line: the branch, the PR stage, the PR.
+/// The judged head named by the core's progress line
+/// `orq: fix started: <role> (<reason> round <r> of <cap>) at <head>` (item 015).
+fn fix_head(line: &str) -> Option<Sha> {
+    let rest = line.strip_prefix("orq: fix started: ")?;
+    let (_, head) = rest.rsplit_once(" at ")?;
+    Sha::parse(head)
+}
+
+/// Keeps what the watcher needs from a progress line: the branch, the PR stage, the PR, and a
+/// fix round's judged head.
 fn follow(line: &str) {
     if let Some(branch) = created_branch(line) {
         *lock(&BRANCH) = Some(branch.to_owned());
@@ -196,7 +216,15 @@ fn follow(line: &str) {
             *lock(&PR_STAGE) = Some(None);
         }
     } else if line.starts_with("orq: shipcraft pr started: ") {
-        *lock(&PR_STAGE) = Some(None);
+        // A PR the run already read stays known (item 015 choice 16).
+        let mut stage = lock(&PR_STAGE);
+        if !matches!(*stage, Some(Some(_))) {
+            *stage = Some(None);
+        }
+    } else if let Some(head) = fix_head(line) {
+        *lock(&FIX_ROUND) = Some(head);
+    } else if line.starts_with("orq: fix committed at ") {
+        *lock(&FIX_ROUND) = None;
     } else if let Some(pr) = read_pr(line) {
         *lock(&PR_STAGE) = Some(Some(pr));
     }
@@ -268,7 +296,8 @@ fn run(args: &[String]) -> ExitCode {
         let green = GreenPorts::new(&ports, &git);
         let pr = PrPorts::new(&green, &shipcraft, &gh, &SystemClock);
         let journaled = JournalPorts::new(&pr, &git, &*journal, &*journal, &SystemClock);
-        let ports = ResumePorts::new(&journaled, &*agents);
+        let resume = ResumePorts::new(&journaled, &*agents);
+        let ports = FixPorts::new(&resume, &shipcraft, &gh, &git);
         let mut progress = |line: &str| {
             let mut stdout = std::io::stdout().lock();
             let _ = writeln!(stdout, "{line}");
@@ -276,7 +305,7 @@ fn run(args: &[String]) -> ExitCode {
             drop(stdout);
             follow(line);
         };
-        let result = orq_core::run_resumable(
+        let result = orq_core::run_with_fixes(
             project,
             item,
             BASE,

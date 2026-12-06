@@ -168,9 +168,9 @@ impl AttemptResult {
     }
 }
 impl Phase {
-    /// The inverse of `name`: "red" and "green"; any other text is `None` (case counts).
+    /// The inverse of `name`: "red", "green" and "fix"; any other text is `None` (case counts).
     pub fn parse(name: &str) -> Option<Phase> {
-        [Phase::Red, Phase::Green]
+        [Phase::Red, Phase::Green, Phase::Fix]
             .into_iter()
             .find(|phase| phase.name() == name)
     }
@@ -207,8 +207,17 @@ pub struct AttemptStart {
     pack: String,
     red_commit: Option<Sha>,
     lock: Option<String>,
+    fix: Option<(FixReason, Sha)>,
 }
 impl AttemptStart {
+    /// A fix attempt's reason and the head CI or review judged (item 015 choice 12).
+    pub fn with_fix(mut self, reason: FixReason, head: Sha) -> AttemptStart {
+        self.fix = Some((reason, head));
+        self
+    }
+    pub fn fix(&self) -> Option<(FixReason, Sha)> {
+        self.fix
+    }
     pub fn new(key: AttemptKey, role: &Role, at: Timestamp, pack: &str) -> AttemptStart {
         Self {
             key,
@@ -217,6 +226,7 @@ impl AttemptStart {
             pack: pack.into(),
             red_commit: None,
             lock: None,
+            fix: None,
         }
     }
     pub fn key(&self) -> &AttemptKey {
@@ -260,8 +270,17 @@ pub struct AttemptEnd {
     cost_usd: Option<f64>,
     red_commit: Option<Sha>,
     lock: Option<String>,
+    fix_commit: Option<Sha>,
 }
 impl AttemptEnd {
+    /// HEAD after a fix that orq judged good.
+    pub fn with_fix_commit(mut self, commit: Sha) -> AttemptEnd {
+        self.fix_commit = Some(commit);
+        self
+    }
+    pub fn fix_commit(&self) -> Option<Sha> {
+        self.fix_commit
+    }
     pub fn new(key: AttemptKey, at: Timestamp, result: AttemptResult) -> AttemptEnd {
         Self {
             key,
@@ -274,6 +293,7 @@ impl AttemptEnd {
             cost_usd: None,
             red_commit: None,
             lock: None,
+            fix_commit: None,
         }
     }
     pub fn key(&self) -> &AttemptKey {

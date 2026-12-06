@@ -263,3 +263,56 @@ impl Hosting for GhCli {
         parse_statuses(commit, &output.stdout)
     }
 }
+
+/// The marker line Shipcraft's review comment starts with (item 015 fact 3).
+const REVIEW_MARK: &str = "**shipcraft: review executed by ";
+
+/// Every control character but newline and tab dropped: a review comment keeps its lines.
+fn comment_text(text: &str) -> String {
+    text.chars()
+        .filter(|c| *c == '\n' || *c == '\t' || !c.is_control())
+        .collect()
+}
+
+/// Whether `body` is Shipcraft's review that requested changes at `head` (item 015 choice 6).
+fn changes_requested(body: &str, head: &Sha) -> bool {
+    let mut lines = body
+        .split('\n')
+        .map(|line| line.strip_suffix('\r').unwrap_or(line));
+    let first = lines.next().unwrap_or_default();
+    let third = lines.nth(1);
+    first.starts_with(REVIEW_MARK)
+        && third == Some(format!("CHANGES REQUESTED at {}", head.as_str()).as_str())
+}
+
+impl orq_core::ReviewNotes for GhCli {
+    fn blocking_review(&self, number: u64, head: &Sha) -> Result<Option<String>, ToolError> {
+        let output = self.run(
+            VIEW,
+            &["pr", "view", &number.to_string(), "--json", "comments"],
+        )?;
+        if !output.status.success() {
+            return Err(failed(VIEW, ended(&output)));
+        }
+        let view = object(VIEW, &output.stdout)?;
+        let Some(Value::Array(comments)) = view.get("comments") else {
+            return Err(failed(VIEW, "`comments` is not an array"));
+        };
+        let mut found = None;
+        for comment in comments {
+            let body = comment
+                .get("body")
+                .and_then(Value::as_str)
+                .ok_or_else(|| failed(VIEW, "a comment has no string `body`"))?;
+            let mine = comment
+                .get("viewerDidAuthor")
+                .and_then(Value::as_bool)
+                .ok_or_else(|| failed(VIEW, "a comment has no boolean `viewerDidAuthor`"))?;
+            // Only this account's comment: anyone who can comment could forge the marker.
+            if mine && changes_requested(body, head) {
+                found = Some(body);
+            }
+        }
+        Ok(found.map(comment_text))
+    }
+}

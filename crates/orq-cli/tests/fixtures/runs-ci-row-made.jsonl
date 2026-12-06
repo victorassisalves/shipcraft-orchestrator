@@ -1,0 +1,1 @@
+{"at":<AT>,"branch":"item/002-rounds-and-sha","commit":"<HEAD>","code":"suite-red","failed":["t::a"],"failed_count":1,"layer":"ci","result":"refused","reason":"the suite fails at HEAD and there is no open cycle"}

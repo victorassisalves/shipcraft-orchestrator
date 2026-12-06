@@ -1382,6 +1382,37 @@ pub fn run_green(
     ports: &GreenPorts<'_>,
     progress: &mut dyn FnMut(&str),
 ) -> Result<GreenRun, Refusal> {
+    let green = green_steps(project, item, base, timeout, ports, progress)?;
+    let branch = green.branch;
+    progress("orq: stopped at pr: orq run opens the PR in a later version");
+    progress(&format!(
+        "orq: next: run shipcraft pr on {branch} to open the PR"
+    ));
+    Ok(GreenRun {
+        item: green.plan.item().clone(),
+        branch,
+        lock: green.lock,
+    })
+}
+
+/// What the GREEN steps leave: state pr, with the RED's lock closed.
+struct GreenDone {
+    plan: Plan,
+    branch: String,
+    lock: String,
+    tracked: Item,
+}
+
+/// Item 007's steps 1 to 12, up to and including the progress line
+/// `orq: green committed: lock <lock> closed`.
+fn green_steps(
+    project: &str,
+    item: &str,
+    base: &str,
+    timeout: Duration,
+    ports: &GreenPorts<'_>,
+    progress: &mut dyn FnMut(&str),
+) -> Result<GreenDone, Refusal> {
     let run = ports.run;
     let history = ports.history;
 
@@ -1440,14 +1471,11 @@ pub fn run_green(
     // 12. State pr.
     tracked.apply(Fact::GreenCommitted);
     progress(&format!("orq: green committed: lock {lock} closed"));
-    progress("orq: stopped at pr: orq run opens the PR in a later version");
-    progress(&format!(
-        "orq: next: run shipcraft pr on {branch} to open the PR"
-    ));
-    Ok(GreenRun {
-        item: spec.clone(),
+    Ok(GreenDone {
+        plan,
         branch,
         lock,
+        tracked,
     })
 }
 
@@ -1651,10 +1679,13 @@ pub fn interrupted_refusal(
     )
 }
 
+// Item 009: `orq run` through `shipcraft pr`, the CI and review facts and the merge wait.
 mod pr;
 pub use pr::*;
 impl Sha {
+    /// The id as lowercase hex digits, 40 or 64 of them.
     pub fn as_str(&self) -> &str {
-        todo!("item 009 RED stub")
+        // `parse` stores only lowercase ASCII hex digits, so this is always UTF-8.
+        std::str::from_utf8(&self.digits[..usize::from(self.len)]).unwrap_or_default()
     }
 }

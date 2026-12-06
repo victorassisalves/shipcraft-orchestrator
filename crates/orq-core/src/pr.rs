@@ -1,8 +1,15 @@
+//! Item 009: `orq run` through `shipcraft pr`, the CI and review facts and the merge wait.
+
 use crate::*;
 use std::time::Duration;
+
+/// Port: `shipcraft pr`. Never gains a required method.
 pub trait ShipcraftPr {
+    /// Runs `shipcraft pr --title <title> --body <file>` in the project, `body` written to a
+    /// file outside it. `Ok` on exit 0; a Shipcraft refusal is `Refused`.
     fn pr(&self, title: &str, body: &str) -> Result<(), ToolError>;
 }
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum PrState {
@@ -10,6 +17,8 @@ pub enum PrState {
     Closed,
     Merged,
 }
+
+/// A pull request as the hosting reports it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PullRequest {
     number: u64,
@@ -50,6 +59,7 @@ impl PullRequest {
         &self.url
     }
 }
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum StatusState {
@@ -58,6 +68,8 @@ pub enum StatusState {
     Error,
     Pending,
 }
+
+/// One commit status: its context, its own state and its description.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommitStatus {
     context: String,
@@ -82,19 +94,28 @@ impl CommitStatus {
         &self.description
     }
 }
+
+/// Port: what orq reads of the hosting. Never gains a required method. Never writes.
 pub trait Hosting {
+    /// The PR whose head branch is `branch`; `Ok(None)` when there is none.
     fn pull_request(&self, branch: &str) -> Result<Option<PullRequest>, ToolError>;
+    /// The PR with this number; a PR that does not exist is an error.
     fn pull_request_number(&self, number: u64) -> Result<PullRequest, ToolError>;
+    /// The latest status of each context on `commit`, in the hosting's order.
     fn statuses(&self, commit: &Sha) -> Result<Vec<CommitStatus>, ToolError>;
 }
+
+/// Port: time. Never gains a required method.
 pub trait Clock {
     fn sleep(&self, duration: Duration);
 }
+
+/// The ports `run_pr` uses: `run_green`'s ports and the three above. Never grows.
 pub struct PrPorts<'a> {
-    _green: &'a GreenPorts<'a>,
-    _pr: &'a dyn ShipcraftPr,
-    _hosting: &'a dyn Hosting,
-    _clock: &'a dyn Clock,
+    green: &'a GreenPorts<'a>,
+    pr: &'a dyn ShipcraftPr,
+    hosting: &'a dyn Hosting,
+    clock: &'a dyn Clock,
 }
 impl<'a> PrPorts<'a> {
     pub fn new(
@@ -104,13 +125,15 @@ impl<'a> PrPorts<'a> {
         clock: &'a dyn Clock,
     ) -> Self {
         Self {
-            _green: green,
-            _pr: pr,
-            _hosting: hosting,
-            _clock: clock,
+            green,
+            pr,
+            hosting,
+            clock,
         }
     }
 }
+
+/// Where `run_pr` stopped: state done, after the merge commit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PrRun {
     item: ItemSpec,
@@ -125,9 +148,11 @@ impl PrRun {
     pub fn item(&self) -> &ItemSpec {
         &self.item
     }
+    /// "item/<id>-<slug>".
     pub fn branch(&self) -> &str {
         &self.branch
     }
+    /// The RED's lock, closed.
     pub fn lock(&self) -> &str {
         &self.lock
     }
@@ -137,6 +162,7 @@ impl PrRun {
     pub fn url(&self) -> &str {
         &self.url
     }
+    /// The PR head CI and review judged: the commit whose lock closed.
     pub fn head(&self) -> Sha {
         self.head
     }
@@ -144,17 +170,446 @@ impl PrRun {
         self.merge_commit
     }
 }
-pub fn run_pr(
-    _project: &str,
-    _item: &str,
-    _base: &str,
-    _timeout: Duration,
-    _poll: Duration,
-    _ports: &PrPorts<'_>,
-    _progress: &mut dyn FnMut(&str),
-) -> Result<PrRun, Refusal> {
-    todo!("item 009 RED stub")
+
+/// Text from a port, safe to write in a line: every control character but tab dropped
+/// (choice 17), so it cannot move the cursor or forge an `orq:` progress line.
+fn safe(text: &str) -> String {
+    text.chars()
+        .filter(|c| *c == '\t' || !c.is_control())
+        .collect()
 }
-pub fn interrupted_pr_refusal(_signal: &str, _branch: &str, _pr: Option<(u64, &str)>) -> Refusal {
-    todo!("item 009 RED stub")
+
+/// Choice 11's Next line: `shipcraft pr` may have pushed the branch and opened its PR.
+fn pr_next(branch: &str) -> String {
+    format!(
+        "check gh pr view {branch} (shipcraft pr may have pushed the branch and opened its PR), fix what failed, then run shipcraft pr on {branch} again and merge the PR yourself"
+    )
+}
+
+/// A port error orq writes itself: item 006 choice 17's what and Why lines, and `next`.
+fn port_refusal(error: ToolError, next: &str) -> Refusal {
+    match error {
+        ToolError::Refused(refusal) => refusal,
+        ToolError::Missing { program } => Refusal::new(
+            "orq",
+            &format!("{program} is not installed or not on PATH"),
+            &format!("orq run starts {program} and could not find it"),
+            next,
+        ),
+        ToolError::Failed { what, detail } => {
+            Refusal::new("orq", &format!("{what} failed"), &safe(&detail), next)
+        }
+    }
+}
+
+/// Why the steps after `shipcraft pr` stopped before the wait.
+enum Stop {
+    /// Shipcraft's refusal is the run's refusal, unchanged.
+    Shipcraft(Refusal),
+    /// orq's own refusal: Shipcraft's, if any, is quoted before it.
+    Orq(Refusal),
+    /// A refusal the hosting port returned, unchanged.
+    Hosting(Refusal),
+}
+
+/// What steps 4 to 6 read and judge, after `shipcraft pr` ended.
+struct Judge<'j> {
+    hosting: &'j dyn Hosting,
+    branch: &'j str,
+    head: Sha,
+    /// Shipcraft's refusal, when `shipcraft pr` refused.
+    refused: Option<&'j Refusal>,
+}
+impl Judge<'_> {
+    fn orq(&self, what: &str, why: &str, next: &str) -> Stop {
+        Stop::Orq(Refusal::new("orq", what, why, next))
+    }
+    fn port(&self, error: ToolError) -> Stop {
+        match error {
+            ToolError::Refused(refusal) => Stop::Hosting(refusal),
+            error => Stop::Orq(port_refusal(error, &pr_next(self.branch))),
+        }
+    }
+    /// Shipcraft's refusal when there is one, else orq's "no result" refusal.
+    fn no_result(&self, n: u64, layer: &str, status: Option<&CommitStatus>) -> Stop {
+        if let Some(refusal) = self.refused {
+            return Stop::Shipcraft(refusal.clone());
+        }
+        let (head, branch) = (self.head.as_str(), self.branch);
+        let state = if status.is_some() {
+            "pending"
+        } else {
+            "missing"
+        };
+        self.orq(
+            &format!("no {layer} result on PR #{n} at {head}"),
+            &format!(
+                "shipcraft pr exited 0, but {layer} is {state} at {head} (orq 0.1 needs that layer to run on this machine)"
+            ),
+            &pr_next(branch),
+        )
+    }
+
+    /// Steps 4 to 6: the PR, then the statuses at its head. `Ok` is the open PR to wait on.
+    fn judge(
+        &self,
+        tracked: &mut Item,
+        progress: &mut dyn FnMut(&str),
+    ) -> Result<PullRequest, Stop> {
+        let (branch, head) = (self.branch, self.head);
+        let h = head.as_str();
+        let next = pr_next(branch);
+
+        // 4. The PR of the branch.
+        let Some(pr) = self
+            .hosting
+            .pull_request(branch)
+            .map_err(|e| self.port(e))?
+        else {
+            if let Some(refusal) = self.refused {
+                return Err(Stop::Shipcraft(refusal.clone()));
+            }
+            return Err(self.orq(
+                &format!("no PR for {branch} after shipcraft pr"),
+                &format!("shipcraft pr exited 0, and gh pr view {branch} found no PR"),
+                &next,
+            ));
+        };
+        let n = pr.number();
+        let url = safe(pr.url());
+
+        // 5. Open, at the commit whose lock closed.
+        let state = match pr.state() {
+            PrState::Open => None,
+            PrState::Closed => Some("closed"),
+            PrState::Merged => Some("merged"),
+        };
+        if let Some(state) = state {
+            return Err(self.orq(
+                &format!("PR #{n} for {branch} is {state}, not open"),
+                "orq waits for the merge only on an open PR whose CI and review it read",
+                &next,
+            ));
+        }
+        if pr.head() != head {
+            return Err(self.orq(
+                &format!(
+                    "PR #{n} head {} is not HEAD {h} of {branch}",
+                    pr.head().as_str()
+                ),
+                "orq reads CI and review only for the commit whose lock closed",
+                &next,
+            ));
+        }
+        tracked.report(Report::Head(head));
+        progress(&format!("orq: pr #{n} {url} at {h}"));
+
+        // 6. The statuses at the head: each one's own state is the fact (choice 5).
+        let statuses = self.hosting.statuses(&head).map_err(|e| self.port(e))?;
+        let first = |context: &str| statuses.iter().find(|s| s.context() == context);
+        let (ci, review) = (first("shipcraft/ci"), first("shipcraft/review"));
+
+        match ci.map(CommitStatus::state) {
+            Some(StatusState::Failure) => {
+                tracked.report(Report::Ci {
+                    sha: head,
+                    passed: false,
+                });
+                let description = ci.map(|s| safe(s.description())).unwrap_or_default();
+                return Err(self.orq(
+                    &format!("shipcraft/ci did not pass on PR #{n}"),
+                    &format!("shipcraft/ci is failure at {h}: {description}"),
+                    &format!(
+                        "read .git/shipcraft/output/ci.log (Shipcraft's CI log), fix the failure on {branch} as AGENTS.md says (a behavior fix takes a new RED and GREEN), then run shipcraft pr on {branch} and merge it yourself with shipcraft merge {n}; orq run does not run fix rounds yet"
+                    ),
+                ));
+            }
+            Some(StatusState::Error) => {
+                let description = ci.map(|s| safe(s.description())).unwrap_or_default();
+                return Err(self.orq(
+                    &format!("shipcraft/ci ended in error on PR #{n}"),
+                    &format!("shipcraft/ci is error at {h}: {description}"),
+                    &format!(
+                        "read .git/shipcraft/output/ci.log, fix what made CI refuse, then run shipcraft pr on {branch} again and merge it yourself with shipcraft merge {n}; orq run does not run fix rounds yet"
+                    ),
+                ));
+            }
+            Some(StatusState::Success) => {
+                tracked.report(Report::Ci {
+                    sha: head,
+                    passed: true,
+                });
+                let description = ci.map(|s| safe(s.description())).unwrap_or_default();
+                progress(&format!("orq: ci passed at {h}: {description}"));
+            }
+            Some(StatusState::Pending) | None => {
+                return Err(self.no_result(n, "shipcraft/ci", ci));
+            }
+        }
+
+        match review.map(CommitStatus::state) {
+            Some(StatusState::Failure) => {
+                tracked.report(Report::Review {
+                    sha: head,
+                    approved: false,
+                });
+                let description = review.map(|s| safe(s.description())).unwrap_or_default();
+                Err(self.orq(
+                    &format!("shipcraft/review did not approve PR #{n}"),
+                    &format!("shipcraft/review is failure at {h}: {description}"),
+                    &format!(
+                        "read the review on {url} and start a review round on {branch} as AGENTS.md says (only Blocking findings open one: a new RED, then a GREEN), then run shipcraft pr on {branch} and merge it yourself with shipcraft merge {n}; orq run does not run review rounds yet"
+                    ),
+                ))
+            }
+            Some(StatusState::Error) => {
+                let description = review.map(|s| safe(s.description())).unwrap_or_default();
+                Err(self.orq(
+                    &format!("shipcraft/review ended in error on PR #{n}"),
+                    &format!("shipcraft/review is error at {h}: {description}"),
+                    &format!(
+                        "run shipcraft pr on {branch} again (Shipcraft runs the review again); if it errors again, change the reviewer or the timeout as Shipcraft says, then merge it yourself with shipcraft merge {n}; orq run does not run review rounds yet"
+                    ),
+                ))
+            }
+            Some(StatusState::Success) => {
+                let description = review.map(|s| safe(s.description())).unwrap_or_default();
+                progress(&format!("orq: review approved at {h}: {description}"));
+                if let Some(refusal) = self.refused {
+                    // Never reported: the item does not reach merge on a refused PR.
+                    return Err(Stop::Shipcraft(refusal.clone()));
+                }
+                tracked.report(Report::Review {
+                    sha: head,
+                    approved: true,
+                });
+                Ok(pr)
+            }
+            Some(StatusState::Pending) | None => Err(self.no_result(n, "shipcraft/review", review)),
+        }
+    }
+}
+
+/// `orq run` without `--dry-run`: the RED, the GREEN, `shipcraft pr`, the facts and the
+/// merge wait, in the order under Behavior. `timeout` applies to each session; `poll` is
+/// the sleep between two reads of the wait. `progress` gets each line, without a newline.
+pub fn run_pr(
+    project: &str,
+    item: &str,
+    base: &str,
+    timeout: Duration,
+    poll: Duration,
+    ports: &PrPorts<'_>,
+    progress: &mut dyn FnMut(&str),
+) -> Result<PrRun, Refusal> {
+    // 1. Item 007's steps, up to the closed lock.
+    let GreenDone {
+        plan,
+        branch,
+        lock,
+        mut tracked,
+    } = green_steps(project, item, base, timeout, ports.green, progress)?;
+    let spec = plan.item();
+    let id = spec.id();
+    let after = Stage::AfterBranch {
+        base,
+        branch: &branch,
+    };
+
+    // 2. The commit whose lock closed.
+    let text = ports.green.history.head().map_err(|e| after.tool(e))?;
+    let head = Sha::parse(&text).ok_or_else(|| {
+        after.refuse(
+            &format!("HEAD of {branch} is not a commit id: {text}"),
+            "orq reads CI and review only for a full commit id",
+            "",
+        )
+    })?;
+
+    // 3. `shipcraft pr`, with orq's title and body (choices 2 and 3).
+    let title = format!("feat: item {id}, {}", spec.title());
+    let body = format!(
+        "Item {id}: {}\n\nItem file: {}\nOpened by orq run on {branch}. orq never merges; the owner does (ADR-009).\n",
+        spec.title(),
+        spec.path().unwrap_or_default()
+    );
+    progress(&format!("orq: shipcraft pr started: {title}"));
+    let refused = match ports.pr.pr(&title, &body) {
+        Ok(()) => {
+            progress("orq: shipcraft pr ended: exit 0");
+            None
+        }
+        Err(ToolError::Refused(refusal)) => {
+            progress("orq: shipcraft pr ended: refused");
+            Some(refusal)
+        }
+        Err(error) => return Err(port_refusal(error, &pr_next(&branch))),
+    };
+
+    // 4 to 6. The facts, never Shipcraft's words (choices 5 and 6).
+    let judge = Judge {
+        hosting: ports.hosting,
+        branch: &branch,
+        head,
+        refused: refused.as_ref(),
+    };
+    let pr = match judge.judge(&mut tracked, progress) {
+        Ok(pr) => pr,
+        Err(Stop::Shipcraft(refusal) | Stop::Hosting(refusal)) => return Err(refusal),
+        Err(Stop::Orq(refusal)) => {
+            if let Some(shipcraft) = &refused {
+                progress("orq: shipcraft pr refused:");
+                for line in shipcraft.text().lines() {
+                    progress(&shown_line(line));
+                }
+            }
+            return Err(refusal);
+        }
+    };
+
+    // 7. The wait for the owner's merge (choice 10).
+    let wait = Wait {
+        hosting: ports.hosting,
+        clock: ports.clock,
+        poll,
+        branch: &branch,
+        head,
+        number: pr.number(),
+        url: safe(pr.url()),
+    };
+    let merge_commit = wait.wait(&mut tracked, progress)?;
+    progress(&format!("orq: merged {}", merge_commit.as_str()));
+    progress(&format!("orq: done: item {id}"));
+    Ok(PrRun {
+        item: spec.clone(),
+        branch: branch.clone(),
+        lock,
+        number: wait.number,
+        url: wait.url,
+        head,
+        merge_commit,
+    })
+}
+
+/// How many failed reads in a row end the wait.
+const FAILED_READS: u32 = 5;
+
+/// Step 7: reads the PR until the owner merges it at the recorded head.
+struct Wait<'w> {
+    hosting: &'w dyn Hosting,
+    clock: &'w dyn Clock,
+    poll: Duration,
+    branch: &'w str,
+    head: Sha,
+    number: u64,
+    url: String,
+}
+impl Wait<'_> {
+    fn wait(&self, tracked: &mut Item, progress: &mut dyn FnMut(&str)) -> Result<Sha, Refusal> {
+        let (n, url, h) = (self.number, &self.url, self.head.as_str());
+        let next = format!(
+            "PR #{n} stays open at {url}; merge it yourself with shipcraft merge {n} once you checked it; orq run does not resume"
+        );
+        progress(&format!(
+            "orq: waiting for your merge of PR #{n} (shipcraft merge {n}, or the button on {url}); orq never merges"
+        ));
+        let mut failed = 0;
+        loop {
+            match self.hosting.pull_request_number(n) {
+                Ok(now) => {
+                    failed = 0;
+                    let x = now.head();
+                    match (now.state(), now.merge_commit()) {
+                        (PrState::Merged, Some(m)) if x == self.head => {
+                            tracked.apply(Fact::Merged);
+                            return Ok(m);
+                        }
+                        (PrState::Merged, Some(m)) => {
+                            return Err(Refusal::new(
+                                "orq",
+                                &format!("PR #{n} was merged at {}, not at {h}", x.as_str()),
+                                &format!("orq read shipcraft/ci and shipcraft/review at {h} only"),
+                                &format!(
+                                    "check the statuses of {} on {url} and main after the merge commit {}",
+                                    x.as_str(),
+                                    m.as_str()
+                                ),
+                            ));
+                        }
+                        (PrState::Closed, _) => {
+                            return Err(Refusal::new(
+                                "orq",
+                                &format!("PR #{n} was closed without a merge"),
+                                &format!("gh pr view {n} says CLOSED and gives no merge commit"),
+                                &format!(
+                                    "reopen it at {url} and merge it yourself with shipcraft merge {n}, or start the item over as AGENTS.md says; orq run does not resume"
+                                ),
+                            ));
+                        }
+                        (PrState::Open, _) if x != self.head => {
+                            tracked.report(Report::Head(x));
+                            let x = x.as_str();
+                            return Err(Refusal::new(
+                                "orq",
+                                &format!("PR #{n} has a new head {x} while orq waited"),
+                                &format!(
+                                    "shipcraft/ci and shipcraft/review were read at {h}, and nothing has judged {x} yet"
+                                ),
+                                &format!(
+                                    "run shipcraft pr on {} to judge {x}, then merge it yourself with shipcraft merge {n}",
+                                    self.branch
+                                ),
+                            ));
+                        }
+                        // Open at the recorded head, or merged with no merge commit yet.
+                        _ => {}
+                    }
+                }
+                Err(ToolError::Failed { what, detail }) => {
+                    failed += 1;
+                    let (what, detail) = (safe(&what), safe(&detail));
+                    if failed >= FAILED_READS {
+                        return Err(Refusal::new(
+                            "orq",
+                            &format!(
+                                "{what} failed {FAILED_READS} times in a row while orq waited"
+                            ),
+                            &detail,
+                            &next,
+                        ));
+                    }
+                    progress(&format!(
+                        "orq: {what} failed: {detail}; reading again in {} s",
+                        self.poll.as_secs()
+                    ));
+                }
+                Err(error) => return Err(port_refusal(error, &next)),
+            }
+            self.clock.sleep(self.poll);
+        }
+    }
+}
+
+/// The refusal `orq run` writes when SIGINT, SIGTERM or SIGHUP interrupts it after
+/// `shipcraft pr` started (item 009 choice 13). `pr` is the PR's number and url once read.
+/// Pure: reads nothing.
+pub fn interrupted_pr_refusal(signal: &str, branch: &str, pr: Option<(u64, &str)>) -> Refusal {
+    match pr {
+        Some((n, url)) => Refusal::new(
+            "orq",
+            "orq run was interrupted",
+            &format!("orq got {signal} after shipcraft pr opened PR #{n}"),
+            &format!(
+                "PR #{n} stays open at {url}; merge it yourself with shipcraft merge {n} once shipcraft/ci and shipcraft/review pass at its head, or start a review round as AGENTS.md says; orq never merges"
+            ),
+        ),
+        None => Refusal::new(
+            "orq",
+            "orq run was interrupted",
+            &format!("orq got {signal} while shipcraft pr ran on {branch}"),
+            &format!(
+                "check whether shipcraft pr still runs and gh pr view {branch}, then run shipcraft pr on {branch} again and merge the PR yourself"
+            ),
+        ),
+    }
 }

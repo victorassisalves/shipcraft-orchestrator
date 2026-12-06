@@ -1,36 +1,265 @@
-use orq_core::{CommitStatus, Hosting, PullRequest, Sha, ToolError};
-use std::path::Path;
+//! Adapter: GitHub through the `gh` program, behind the core's `Hosting` port (ADR-004).
+//! It only reads: `gh pr view` and `gh api` on a commit's status, never a command that
+//! writes. Every child runs in the project with standard input `/dev/null`, its
+//! environment minus every `GIT_*` variable, `GIT_CEILING_DIRECTORIES` set to the
+//! canonical parent of the canonical project (gh runs git to find the repository) and
+//! `GH_PROMPT_DISABLED=1`. gh reads its own token: none is ever in argv or in an error.
+//! JSON is parsed only here (ADR-003).
+
+use orq_core::{CommitStatus, Hosting, PrState, PullRequest, Sha, StatusState, ToolError};
+use serde_json::{Map, Value};
+use std::ffi::OsString;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+
+const VIEW: &str = "gh pr view";
+const API: &str = "gh api";
+const FIELDS: &str = "number,state,headRefOid,mergeCommit,url";
+/// gh's stderr for a branch with no PR (item 009 fact 3).
+const NO_PR: &str = "no pull requests found for branch ";
+
 pub struct GhCli {
-    _private: (),
+    project: PathBuf,
+    program: PathBuf,
+    /// `None`: orq's own environment, read when a child starts.
+    environment: Option<Vec<(OsString, OsString)>>,
 }
 impl GhCli {
-    pub fn new(_project: &Path) -> Self {
-        Self { _private: () }
+    /// `gh` from PATH, run in `project`; a missing one is `Missing { program: "gh" }`.
+    pub fn new(project: &Path) -> GhCli {
+        Self::with_program(project, Path::new("gh"))
     }
-    pub fn with_program(_project: &Path, _program: &Path) -> Self {
-        Self { _private: () }
+    /// Runs that program; a missing one is `Missing { program: <that path> }`.
+    pub fn with_program(project: &Path, program: &Path) -> GhCli {
+        Self {
+            project: project.to_owned(),
+            program: program.to_owned(),
+            environment: None,
+        }
     }
-    pub fn with_environment(self, _vars: &[(&str, &str)]) -> Self {
+    /// The children's base environment is exactly these variables, minus every `GIT_*` one,
+    /// plus `GIT_CEILING_DIRECTORIES` and `GH_PROMPT_DISABLED=1`.
+    pub fn with_environment(mut self, vars: &[(&str, &str)]) -> GhCli {
+        self.environment = Some(
+            vars.iter()
+                .map(|(name, value)| (OsString::from(name), OsString::from(value)))
+                .collect(),
+        );
         self
     }
+
+    /// Runs gh with `args`; `what` names the command in errors. Returns the output whatever
+    /// the exit code; only a child that did not start is `Err`.
+    fn run(&self, what: &str, args: &[&str]) -> Result<Output, ToolError> {
+        let project = self.project.canonicalize().map_err(|e| {
+            failed(
+                what,
+                format!("cannot resolve the project {}: {e}", self.project.display()),
+            )
+        })?;
+        let ceiling = project.parent().ok_or_else(|| {
+            failed(
+                what,
+                format!(
+                    "the project {} has no parent folder to stop git at",
+                    project.display()
+                ),
+            )
+        })?;
+        let base: Vec<(OsString, OsString)> = match &self.environment {
+            Some(vars) => vars.clone(),
+            None => std::env::vars_os().collect(),
+        };
+        let mut command = Command::new(&self.program);
+        command
+            .args(args)
+            .current_dir(&project)
+            .stdin(Stdio::null())
+            .env_clear();
+        for (name, value) in base {
+            if !name.as_encoded_bytes().starts_with(b"GIT_") {
+                command.env(name, value);
+            }
+        }
+        command
+            .env("GIT_CEILING_DIRECTORIES", ceiling)
+            .env("GH_PROMPT_DISABLED", "1");
+        command.output().map_err(|e| {
+            if e.kind() == ErrorKind::NotFound {
+                ToolError::Missing {
+                    program: self.program.to_string_lossy().into_owned(),
+                }
+            } else {
+                failed(what, format!("cannot run {}: {e}", self.program.display()))
+            }
+        })
+    }
+
+    /// `gh pr view <target> --json …`: `Ok(None)` only for gh's "no pull requests found"
+    /// when `none_ok`.
+    fn view(&self, target: &str, none_ok: bool) -> Result<Option<PullRequest>, ToolError> {
+        let output = self.run(VIEW, &["pr", "view", target, "--json", FIELDS])?;
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            if none_ok && output.status.code() == Some(1) && stderr.starts_with(NO_PR) {
+                return Ok(None);
+            }
+            return Err(failed(VIEW, ended(&output)));
+        }
+        parse_pr(&output.stdout).map(Some)
+    }
 }
+
+fn failed(what: &str, detail: impl Into<String>) -> ToolError {
+    ToolError::Failed {
+        what: what.into(),
+        detail: detail.into(),
+    }
+}
+
+/// Every control character but tab dropped: text from GitHub never moves the cursor or
+/// forges a line (item 009 choice 17).
+fn safe(text: &str) -> String {
+    text.chars()
+        .filter(|c| *c == '\t' || !c.is_control())
+        .collect()
+}
+
+/// How a failed child ended: its exit code and the last line of stderr that is not blank
+/// (stdout's when stderr has none), as `orq-adapter-git` says it.
+fn ended(output: &Output) -> String {
+    let how = match output.status.code() {
+        Some(code) => format!("exit {code}"),
+        None => "ended by a signal".to_owned(),
+    };
+    let last = |bytes: &[u8]| {
+        String::from_utf8_lossy(bytes)
+            .lines()
+            .rev()
+            .map(str::trim)
+            .find(|line| !line.is_empty())
+            .map(safe)
+    };
+    match last(&output.stderr).or_else(|| last(&output.stdout)) {
+        Some(line) => format!("{how}: {line}"),
+        None => how,
+    }
+}
+
+/// stdout as one JSON object.
+fn object(what: &str, stdout: &[u8]) -> Result<Map<String, Value>, ToolError> {
+    match serde_json::from_slice::<Value>(stdout) {
+        Ok(Value::Object(map)) => Ok(map),
+        Ok(_) => Err(failed(what, "stdout is not a JSON object")),
+        Err(e) => Err(failed(what, format!("stdout is not JSON: {e}"))),
+    }
+}
+
+/// A full commit id at `value`.
+fn sha(what: &str, name: &str, value: Option<&Value>) -> Result<Sha, ToolError> {
+    value
+        .and_then(Value::as_str)
+        .and_then(Sha::parse)
+        .ok_or_else(|| failed(what, format!("`{name}` is not a full commit id")))
+}
+
+fn parse_pr(stdout: &[u8]) -> Result<PullRequest, ToolError> {
+    let pr = object(VIEW, stdout)?;
+    let number = pr
+        .get("number")
+        .and_then(Value::as_u64)
+        .filter(|n| *n > 0)
+        .ok_or_else(|| failed(VIEW, "`number` is not a positive integer"))?;
+    let state = match pr.get("state").and_then(Value::as_str) {
+        Some("OPEN") => PrState::Open,
+        Some("CLOSED") => PrState::Closed,
+        Some("MERGED") => PrState::Merged,
+        _ => return Err(failed(VIEW, "`state` is not OPEN, CLOSED or MERGED")),
+    };
+    let head = sha(VIEW, "headRefOid", pr.get("headRefOid"))?;
+    let merge_commit = match pr.get("mergeCommit") {
+        Some(Value::Null) => None,
+        Some(Value::Object(commit)) => Some(sha(VIEW, "mergeCommit.oid", commit.get("oid"))?),
+        _ => return Err(failed(VIEW, "`mergeCommit` is neither null nor an object")),
+    };
+    let url = pr
+        .get("url")
+        .and_then(Value::as_str)
+        .filter(|url| {
+            url.starts_with("https://") && !url.chars().any(|c| c.is_whitespace() || c.is_control())
+        })
+        .ok_or_else(|| failed(VIEW, "`url` is not an https URL without spaces"))?;
+    Ok(PullRequest::new(number, state, head, merge_commit, url))
+}
+
+fn parse_statuses(commit: &Sha, stdout: &[u8]) -> Result<Vec<CommitStatus>, ToolError> {
+    let combined = object(API, stdout)?;
+    let answered = sha(API, "sha", combined.get("sha"))?;
+    if answered != *commit {
+        return Err(failed(
+            API,
+            format!(
+                "asked for the statuses of {}, and gh answered for {}",
+                commit.as_str(),
+                answered.as_str()
+            ),
+        ));
+    }
+    let Some(Value::Array(statuses)) = combined.get("statuses") else {
+        return Err(failed(API, "`statuses` is not an array"));
+    };
+    statuses
+        .iter()
+        .map(|status| {
+            let context = status
+                .get("context")
+                .and_then(Value::as_str)
+                .ok_or_else(|| failed(API, "a status has no string `context`"))?;
+            let state = match status.get("state").and_then(Value::as_str) {
+                Some("success") => StatusState::Success,
+                Some("failure") => StatusState::Failure,
+                Some("error") => StatusState::Error,
+                Some("pending") => StatusState::Pending,
+                _ => {
+                    return Err(failed(
+                        API,
+                        "a status's `state` is not success, failure, error or pending",
+                    ));
+                }
+            };
+            let description = match status.get("description") {
+                None | Some(Value::Null) => String::new(),
+                Some(Value::String(text)) => safe(text),
+                Some(_) => return Err(failed(API, "a status's `description` is not a string")),
+            };
+            Ok(CommitStatus::new(context, state, &description))
+        })
+        .collect()
+}
+
 impl Hosting for GhCli {
-    fn pull_request(&self, _branch: &str) -> Result<Option<PullRequest>, ToolError> {
-        Err(ToolError::Failed {
-            what: "stub".into(),
-            detail: "stub".into(),
-        })
+    fn pull_request(&self, branch: &str) -> Result<Option<PullRequest>, ToolError> {
+        if branch.is_empty() || branch.starts_with('-') {
+            return Err(failed(VIEW, format!("not a branch name: {}", safe(branch))));
+        }
+        self.view(branch, true)
     }
-    fn pull_request_number(&self, _number: u64) -> Result<PullRequest, ToolError> {
-        Err(ToolError::Failed {
-            what: "stub".into(),
-            detail: "stub".into(),
-        })
+
+    fn pull_request_number(&self, number: u64) -> Result<PullRequest, ToolError> {
+        let pr = self.view(&number.to_string(), false)?;
+        pr.ok_or_else(|| failed(VIEW, format!("no PR #{number}")))
     }
-    fn statuses(&self, _commit: &Sha) -> Result<Vec<CommitStatus>, ToolError> {
-        Err(ToolError::Failed {
-            what: "stub".into(),
-            detail: "stub".into(),
-        })
+
+    fn statuses(&self, commit: &Sha) -> Result<Vec<CommitStatus>, ToolError> {
+        let path = format!(
+            "repos/{{owner}}/{{repo}}/commits/{}/status?per_page=100",
+            commit.as_str()
+        );
+        let output = self.run(API, &["api", &path])?;
+        if !output.status.success() {
+            return Err(failed(API, ended(&output)));
+        }
+        parse_statuses(commit, &output.stdout)
     }
 }

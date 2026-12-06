@@ -12,6 +12,7 @@ const STATUS: &str = "shipcraft status";
 pub struct ShipcraftCli {
     project: PathBuf,
     program: PathBuf,
+    temp_dir: Option<PathBuf>,
 }
 impl ShipcraftCli {
     /// Runs `shipcraft` from PATH; a missing one is `Missing { program: "shipcraft" }`.
@@ -23,6 +24,15 @@ impl ShipcraftCli {
         Self {
             project: project.to_owned(),
             program: program.to_owned(),
+            temp_dir: None,
+        }
+    }
+    /// The body's folder goes under `dir` instead of `std::env::temp_dir()`.
+    /// The same rules apply: made absolute, canonicalized, refused inside the project.
+    pub fn with_temp_dir(self, dir: &Path) -> ShipcraftCli {
+        Self {
+            temp_dir: Some(dir.to_owned()),
+            ..self
         }
     }
 }
@@ -266,5 +276,149 @@ impl orq_core::ShipcraftRed for ShipcraftCli {
                 stderr.trim_end()
             ))),
         }
+    }
+}
+
+const PR: &str = "shipcraft pr";
+
+fn pr_failed(detail: impl Into<String>) -> ToolError {
+    ToolError::Failed {
+        what: PR.into(),
+        detail: detail.into(),
+    }
+}
+
+/// How a failed `shipcraft pr` ended: `exit <code>` or `ended by a signal`, then the last
+/// line of stderr that is not blank (stdout's when stderr has none), as `orq-adapter-git`
+/// says it.
+fn ended(output: &std::process::Output) -> String {
+    let how = match output.status.code() {
+        Some(code) => format!("exit {code}"),
+        None => "ended by a signal".to_owned(),
+    };
+    let last = |bytes: &[u8]| {
+        String::from_utf8_lossy(bytes)
+            .lines()
+            .rev()
+            .map(str::trim)
+            .find(|line| !line.is_empty())
+            .map(str::to_owned)
+    };
+    match last(&output.stderr).or_else(|| last(&output.stdout)) {
+        Some(line) => format!("{how}: {line}"),
+        None => how,
+    }
+}
+
+/// A new folder of its own under `base`, which must lie outside `project`. The base is
+/// made absolute against orq's current directory, then canonicalized, so the folder
+/// returned is absolute and names the same place from the project's directory.
+fn body_folder(base: &Path, project: &Path) -> Result<PathBuf, ToolError> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let cannot = |e: &dyn std::fmt::Display| {
+        pr_failed(format!(
+            "cannot create a folder for the PR body under {}: {e}",
+            base.display()
+        ))
+    };
+    let base = std::path::absolute(base)
+        .and_then(std::fs::canonicalize)
+        .map_err(|e| cannot(&e))?;
+    let project = std::fs::canonicalize(project).map_err(|e| {
+        pr_failed(format!(
+            "cannot resolve the project {}: {e}",
+            project.display()
+        ))
+    })?;
+    if base.starts_with(&project) {
+        return Err(pr_failed(format!(
+            "the temporary folder {} is inside the project {}; set TMPDIR to a folder outside it",
+            base.display(),
+            project.display()
+        )));
+    }
+    let pid = std::process::id();
+    let mut last = None;
+    for _ in 0..100 {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.subsec_nanos());
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let folder = base.join(format!("orq-pr-body-{pid}-{n}-{nanos}"));
+        match std::fs::create_dir(&folder) {
+            Ok(()) => return Ok(folder),
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => last = Some(e),
+            Err(e) => return Err(cannot(&e)),
+        }
+    }
+    Err(cannot(&last.map_or_else(String::new, |e| e.to_string())))
+}
+
+impl ShipcraftCli {
+    /// Runs `shipcraft pr` with the body at `body`, and reads how it ended.
+    fn run_pr(&self, title: &str, body: &Path) -> Result<(), ToolError> {
+        let output = match Command::new(&self.program)
+            .arg("pr")
+            .arg("--title")
+            .arg(title)
+            .arg("--body")
+            .arg(body)
+            .current_dir(&self.project)
+            .stdin(std::process::Stdio::null())
+            .output()
+        {
+            Ok(output) => output,
+            Err(e) if e.kind() == ErrorKind::NotFound => {
+                return Err(ToolError::Missing {
+                    program: self.program.to_string_lossy().into_owned(),
+                });
+            }
+            Err(e) => {
+                return Err(pr_failed(format!(
+                    "cannot run {}: {e}",
+                    self.program.display()
+                )));
+            }
+        };
+        if output.status.success() {
+            return Ok(());
+        }
+        if output.status.code() == Some(1) {
+            // The stream was not measured (item 009 fact 7): stderr first, then stdout.
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            if let Some(refusal) = refusal(&stderr).or_else(|| refusal(&stdout)) {
+                return Err(ToolError::Refused(refusal));
+            }
+        }
+        Err(pr_failed(ended(&output)))
+    }
+}
+
+impl orq_core::ShipcraftPr for ShipcraftCli {
+    fn pr(&self, title: &str, body: &str) -> Result<(), ToolError> {
+        if !self.project.is_dir() {
+            return Err(pr_failed(format!(
+                "{} is not a directory",
+                self.project.display()
+            )));
+        }
+        let base = match &self.temp_dir {
+            Some(dir) => dir.clone(),
+            None => std::env::temp_dir(),
+        };
+        let folder = body_folder(&base, &self.project)?;
+        let file = folder.join("pr-body.md");
+        let result = match std::fs::write(&file, body) {
+            Ok(()) => self.run_pr(title, &file),
+            Err(e) => Err(pr_failed(format!(
+                "cannot write the PR body {}: {e}",
+                file.display()
+            ))),
+        };
+        // `shipcraft pr` has ended: nothing reads the body any more.
+        let _ = std::fs::remove_dir_all(&folder);
+        result
     }
 }

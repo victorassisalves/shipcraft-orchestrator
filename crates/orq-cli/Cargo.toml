@@ -21,5 +21,7 @@ orq-adapter-git = { path = "../orq-adapter-git" }
 
 signal-hook = "0.4"
 
+orq-adapter-github = { path = "../orq-adapter-github" }
+
 [lints]
 workspace = true

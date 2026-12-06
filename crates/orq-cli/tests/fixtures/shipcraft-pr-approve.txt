@@ -1,0 +1,70 @@
+shipcraft: item/002-rounds-and-sha published to origin (715b54c)
+shipcraft: PR #7
+shipcraft: Size: 246 product lines against a limit of 500 (+246 / -0, counted as in the PR summary).
+shipcraft: CI on this machine: shipcraft ci --base origin/main (78be78c, up to 1800 s)
+shipcraft: 5 commit(s) checked in 78be78c..HEAD
+shipcraft: running the suite ()
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.01s
+────────────
+ Nextest run ID d1133db0-84e9-4180-9f4f-ca2346e89bd2 with nextest profile: shipcraft
+    Starting 50 tests across 6 binaries
+        PASS [   0.009s] ( 1/50) orq-arch::blueprint the_core_depending_on_an_entry_point_is_refused
+        PASS [   0.009s] ( 2/50) orq-arch::blueprint a_crate_in_no_layer_is_refused
+        PASS [   0.009s] ( 3/50) orq-core::item_rounds ci_cap_is_independent_of_review_cap
+        PASS [   0.009s] ( 4/50) orq-arch::blueprint a_renamed_dependency_is_judged_by_its_package_name
+        PASS [   0.010s] ( 5/50) orq-arch::blueprint an_allowed_dependency_passes
+        PASS [   0.010s] ( 6/50) orq-core::item_rounds heads_outside_allowed_states_are_ignored
+        PASS [   0.010s] ( 7/50) orq-core::item_rounds approval_and_head_changes_preserve_review_rounds
+        PASS [   0.010s] ( 8/50) orq-core::item_rounds done_ignores_every_fact_and_report
+        PASS [   0.010s] ( 9/50) orq-core::item_rounds ci_and_review_reports_outside_their_states_change_nothing
+        PASS [   0.010s] (10/50) orq-core::item_rounds ci_pass_resets_consecutive_failures_only
+        PASS [   0.010s] (11/50) orq-arch::blueprint an_external_dependency_outside_the_core_list_is_refused
+        PASS [   0.011s] (12/50) orq-core::item_rounds first_ci_failure_recovers_on_new_head_with_count_preserved
+        PASS [   0.014s] (13/50) orq-arch::blueprint a_build_dependency_counts_and_a_dev_dependency_does_not
+        PASS [   0.014s] (14/50) orq-core::item_rounds ci_results_in_review_are_ignored
+        PASS [   0.014s] (15/50) orq-arch::blueprint a_target_specific_dependency_is_refused_like_a_plain_one
+        PASS [   0.008s] (16/50) orq-core::item_rounds identical_tracked_inputs_have_identical_outcomes_and_snapshots
+        PASS [   0.009s] (17/50) orq-core::item_rounds previous_head_review_is_ignored_for_both_verdicts
+        PASS [   0.009s] (18/50) orq-core::item_rounds review_cap_is_independent_of_ci_cap
+        PASS [   0.009s] (19/50) orq-core::item_rounds repeated_failures_count_once
+        PASS [   0.009s] (20/50) orq-core::item_rounds same_head_is_ignored_in_ci_review_merge_and_fix
+        PASS [   0.010s] (21/50) orq-core::item_rounds new_head_in_ci_moves_to_ci_and_rejects_old_results
+        PASS [   0.010s] (22/50) orq-core::item_rounds legacy_items_ignore_all_reports_through_both_paths
+        PASS [   0.011s] (23/50) orq-core::item_rounds review_in_ci_is_ignored_and_must_be_reported_again
+        PASS [   0.008s] (24/50) orq-core::item_rounds sha_rejects_invalid_lengths_and_non_ascii_hex
+        PASS [   0.013s] (25/50) orq-core::item_rounds new_head_in_review_or_merge_requires_ci_and_fresh_approval
+        PASS [   0.009s] (26/50) orq-core::item_rounds sha_accepts_both_widths_and_compares_without_case
+        PASS [   0.012s] (27/50) orq-core::item_rounds second_consecutive_ci_failure_reaches_waiting
+        PASS [   0.014s] (28/50) orq-core::item_rounds repeated_success_reports_move_once
+        PASS [   0.013s] (29/50) orq-core::item_rounds second_blocking_review_reaches_waiting
+        PASS [   0.010s] (30/50) orq-core::item_rounds stale_ci_failure_does_not_consume_cap
+        PASS [   0.009s] (31/50) orq-core::item_rounds stale_ci_pass_is_ignored_then_current_pass_moves
+        PASS [   0.027s] (32/50) orq-arch::blueprint every_crate_follows_the_blueprint
+        PASS [   0.008s] (33/50) orq-core::item_rounds tracked_behavior_path_reaches_done
+        PASS [   0.008s] (34/50) orq-core::item_rounds unsigned_results_are_ignored_in_every_tracked_state
+        PASS [   0.008s] (35/50) orq-core::item_rounds tracked_mechanical_path_reaches_done
+        PASS [   0.009s] (36/50) orq-core::item_rounds zero_ci_cap_waits_on_first_failure
+        PASS [   0.010s] (37/50) orq-core::item_rounds zero_review_cap_waits_on_first_blocking_verdict
+        PASS [   0.009s] (38/50) orq-core::item_state_machine behavior_item_ignores_every_unexpected_state_fact_pair
+        PASS [   0.012s] (39/50) orq-core::item_rounds waiting_
+after_either_cap_ignores_every_fact_and_report
+        PASS [   0.008s] (40/50) orq-core::item_state_machine behavior_item_moves_through_all_eight_steps_to_done
+        PASS [   0.010s] (41/50) orq-core::item_state_machine behavior_item_moves_once_when_each_fact_is_applied_twice
+        PASS [   0.009s] (42/50) orq-core::item_state_machine done_mechanical_item_ignores_every_fact_repeatedly
+        PASS [   0.010s] (43/50) orq-core::item_state_machine behavior_item_starts_queued_in_its_lane
+        PASS [   0.010s] (44/50) orq-core::item_state_machine identical_lane_and_fact_stream_produce_identical_results
+        PASS [   0.009s] (45/50) orq-core::item_state_machine mechanical_item_ignores_every_unexpected_state_fact_pair
+        PASS [   0.010s] (46/50) orq-core::item_state_machine done_behavior_item_ignores_every_fact_repeatedly
+        PASS [   0.008s] (47/50) orq-core::item_state_machine mechanical_item_ignores_spec_and_red_facts_at_every_reachable_state
+        PASS [   0.008s] (48/50) orq-core::item_state_machine mechanical_item_moves_once_when_each_fact_is_applied_twice
+        PASS [   0.008s] (49/50) orq-core::item_state_machine mechanical_item_starts_queued_in_its_lane
+        PASS [   0.009s] (50/50) orq-core::item_state_machine mechanical_item_moves_through_six_steps_to_done
+────────────
+     Summary [   0.036s] 50 tests run: 50 passed, 0 skipped
+shipcraft: output cut: the command wrote 5502 bytes; shown: the first 4096 and the last 14 line(s); all of it: .git/shipcraft/output/ci.log (SHIPCRAFT_OUTPUT=full prints everything)
+shipcraft: CI ok.
+shipcraft: ci publishes no status; shipcraft pr runs CI and publishes shipcraft/ci on HEAD.
+shipcraft: shipcraft/ci success: on this machine: CI passed
+shipcraft: review by codex on this machine, in an isolated copy of 715b54c (up to 1200 s); CI is green at 715b54c, so the suite is not rerun
+shipcraft: shipcraft/review success: on this machine: APPROVE, Blocking 0 (codex)
+shipcraft: PR #7 ready: enabled layers passed; merge with `shipcraft merge 7`.

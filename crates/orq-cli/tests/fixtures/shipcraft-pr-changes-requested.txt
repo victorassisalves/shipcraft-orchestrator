@@ -1,0 +1,93 @@
+shipcraft: item/003-run-dry-run published to origin (6571102)
+shipcraft: PR #8
+shipcraft: Size: 1078 product lines against a limit of 500 (+1075 / -3, counted as in the PR summary).
+shipcraft: Above the limit: if this change can ship in working slices, the first slice can be its own PR; if it cannot, a line here saying why helps the reviewer.
+shipcraft: CI on this machine: shipcraft ci --base origin/main (0d720fb, up to 1800 s)
+shipcraft: 9 commit(s) checked in 0d720fb..HEAD
+shipcraft: running the suite ()
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.01s
+────────────
+ Nextest run ID 05582cbf-ad7a-4058-8874-39f0f490aafb with nextest profile: shipcraft
+    Starting 87 tests across 14 binaries
+        PASS [   0.009s] ( 1/87) orq-adapter-shipcraft::shipcraft_cli nonexistent_explicit_program_is_missing_with_its_path
+        PASS [   0.009s] ( 2/87) orq-adapter-item-files::item_files late_lane_is_ignored_but_invalid_header_lane_is_unreadable
+        PASS [   0.010s] ( 3/87) orq-adapter-item-files::item_files lane_is_case_insensitive_and_defaults_to_behavior
+        PASS [   0.010s] ( 4/87) orq-adapter-item-files::item_files ambiguous_id_lists_sorted_project_relative_paths
+        PASS [   0.010s] ( 5/87) orq-adapter-item-files::fences nested_fences_hide_interface_headings_until_the_outer_fence_closes
+        PASS [   0.010s] ( 6/87) orq-adapter-item-files::item_files interface_heading_suffix_and_fenced_headings_are_preserved
+        PASS [   0.011s] ( 7/87) orq-adapter-item-files::item_files missing_id_unpadded_id_and_missing_paths_are_not_found
+        PASS [   0.011s] ( 8/87) orq-adapter-item-files::item_files absent_interface_title_rules_and_filename_fallback_are_explicit
+        PASS [   0.011s] ( 9/87) orq-adapter-item-files::item_files id_relative_path_and_absolute_path_load_the_same_item
+        PASS [   0.011s] (10/87) orq-adapter-shipcraft::shipcraft_cli live_roles_are_read_from_config_without_running_the_program
+        PASS [   0.011s] (11/87) orq-adapter-item-files::item_files live_items_supply_title_default_lane_and_only_the_interface_section
+        PASS [   0.011s] (12/87) orq-adapter-shipcraft::shipcraft_cli absent_config_and_absent_role_keys_are_distinct
+        PASS [   0.013s] (13/87) orq-adapter-shipcraft::shipcraft_cli invalid_toml_missing_agent_and_nonrole_values_fail_config_read
+        PASS [   0.007s] (14/87) orq-arch::blueprint an_external_dependency_outside_the_core_list_is_refused
+        PASS [   0.008s] (15/87) orq-arch::blueprint a_build_dependency_counts_and_a_dev_dependency_does_not
+        PASS [   0.007s] (16/87) orq-arch::blueprint a_renamed_dependency_is_judged_by_its_package_name
+        PASS [   0.007s] (17/87) orq-arch::blueprint an_allowed_dependency_passes
+        PASS [   0.008s] (18/87) orq-arch::blueprint a_crate_in_no_layer_is_refused
+        PASS [   0.008s] (19/87) orq-arch::blueprint a_target_specific_dependency_is_refused_like_a_plain_one
+        PASS [   0.007s] (20/87) orq-arch::blueprint the_core_depending_on_an_entry_point_is_refused
+        PASS [   0.007s] (21/87) orq-core::dry_run behavior_requires_a_nonblank_frozen_interface
+        PASS [   0.007s] (22/87) orq-core::dry_run behavior_plan_uses_live_roles_and_ordered_lines
+        PASS [   0.008s] (23/87) orq-core::dry_run failed_read_preserves_what_and_detail_and_stops
+        PASS [   0.018s] (24/87) orq-arch::blueprint every_crate_follows_the_blueprint
+        PASS [   0.006s] (25/87) orq-core::dry_run lane_required_roles_are_checked_in_order
+        PASS [   0.006s] (26/87) orq-core::dry_run item_errors_become_refusals_before_role_checks
+        PASS [   0.006s] (27/87) orq-core::dry_run mechanical_plan_needs_neither_red_nor_interface
+        PASS [   0.006s] (28/87) orq-core::dry_run mechanical_plan_skips_configured_red_and_shows_locks_and_review_default
+        PASS [   0.006s] (29/87) orq-core::dry_run non_shipcraft_project_stops_before_status_and_item
+        PASS [   0.006s] (30/87) orq-core::dry_run missing_program_from_either_read_becomes_orq_refusal
+        PASS [   0.006s] (31/87) orq-core::dry_run refusal_construction_and_verbatim_keep_exact_text
+        PASS [   0.006s] (32/87) orq-core::dry_run role_display_has_all_four_forms_without_defaults
+        PASS [   0.006s] (33/87) orq-core::item_rounds approval_and_head_changes_preserve_review_rounds
+        PASS [   0.006s] (34/87) orq-core::dry_run shipcraft_refusal_is_returned_unchanged_before_loading_item
+        PASS [   0.006s] (35/87) orq-core::item_rounds ci_and_review_reports_outside_their_states_change_no
+        PASS [   0.006s] (52/87) orq-core::item_rounds second_blocking_review_reaches_waiting
+        PASS [   0.006s] (53/87) orq-core::item_rounds second_consecutive_ci_failure_reaches_waiting
+        PASS [   0.006s] (54/87) orq-core::item_rounds sha_accepts_both_widths_and_compares_without_case
+        PASS [   0.006s] (55/87) orq-core::item_rounds sha_rejects_invalid_lengths_and_non_ascii_hex
+        PASS [   0.006s] (56/87) orq-core::item_rounds stale_ci_failure_does_not_consume_cap
+        PASS [   0.006s] (57/87) orq-core::item_rounds tracked_mechanical_path_reaches_done
+        PASS [   0.006s] (58/87) orq-core::item_rounds stale_ci_pass_is_ignored_then_current_pass_moves
+        PASS [   0.006s] (59/87) orq-core::item_rounds tracked_behavior_path_reaches_done
+        PASS [   0.006s] (60/87) orq-core::item_rounds unsigned_results_are_ignored_in_every_tracked_state
+        PASS [   0.006s] (61/87) orq-core::item_rounds zero_ci_cap_waits_on_first_failure
+        PASS [   0.006s] (62/87) orq-core::item_rounds waiting_after_either_cap_ignores_every_fact_and_report
+        PASS [   0.006s] (63/87) orq-core::item_rounds zero_review_cap_waits_on_first_blocking_verdict
+        PASS [   0.006s] (64/87) orq-core::item_state_machine behavior_item_ignores_every_unexpected_state_fact_pair
+        PASS [   0.006s] (65/87) orq-core::item_state_machine behavior_item_moves_through_all_eight_steps_to_done
+        PASS [   0.006s] (66/87) orq-core::item_state_machine behavior_item_moves_once_when_each_fact_is_applied_twice
+        PASS [   0.006s] (67/87) orq-core::item_state_machine behavior_item_starts_queued_in_its_lane
+        PASS [   0.005s] (68/87) orq-core::item_state_machine done_behavior_item_ignores_every_fact_repeatedly
+        PASS [   0.005s] (69/87) orq-core::item_state_machine identical_lane_and_fact_stream_produce_identical_results
+        PASS [   0.005s] (70/87) orq-core::item_state_machine done_mechanical_item_ignores_every_fact_repeatedly
+        PASS [   0.005s] (71/87) orq-core::item_state_machine mechanical_item_ignores_every_unexpected_state_fact_pair
+        PASS [   0.005s] (72/87) orq-core::item_state_machine mechanical_item_ignores_spec_and_red_facts_at_every_reachable_state
+        PASS [   0.006s] (73/87) orq-core::item_state_machine mechanical_item_moves_once_when_each_fact_is_applied_twice
+        PASS [   0.006s] (74/87) orq-core::item_state_machine mechanical_item_moves_through_six_steps_to_done
+        PASS [   0.006s] (75/87) orq-core::item_state_machine mechanical_item_starts_queued_in_its_lane
+        PASS [   2.336s] (76/87) orq-cli::run_dry_run version_keeps_the_existing_product_version
+        PASS [   2.337s] (77/87) orq-cli::short_flags malformed_toml_and_multiline_details_stay_in_three_line_refusals
+        PASS [   2.337s] (78/87) orq-cli::run_dry_run missing_shipcraft_on_child_path_is_an_orq_refusal
+        PASS [   2.340s] (79/87) orq-cli::short_flags short_and_lone_dash_flags_are_usage_errors_without_running_shipcraft
+        PASS [   2.350s] (80/87) orq-cli::run_dry_run incomplete_unknown_command_and_unknown_flag_are_usage_errors
+        PASS [   2.435s] (81/87) orq-adapter-shipcraft::shipcraft_cli live_status_runs_only_status_in_the_project_directory
+        PASS [   2.446s] (82/87) orq-adapter-shipcraft::shipcraft_cli live_refusal_discards_only_the_stderr_prefix
+        PASS [   4.570s] (83/87) orq-cli::run_dry_run missing_config_and_shipcraft_refusal_exit_one_without_stdout
+        PASS [   4.589s] (84/87) orq-cli::run_dry_run live_project_prints_the_ordered_plan_with_dry_run_in_either_position
+        PASS [   4.650s] (85/87) orq-adapter-shipcraft::shipcraft_cli either_missing_required_status_line_is_a_failed_read
+        PASS [   4.702s] (86/87) orq-adapter-shipcraft::shipcraft_cli one_and_two_open_locks_keep_status_order
+        PASS [   4.725s] (87/87) orq-adapter-shipcraft::shipcraft_cli nonrefusal_exits_keep_exit_code_and_stderr_in_detail
+────────────
+     Summary [   4.735s] 87 tests run: 87 passed, 0 skipped
+shipcraft: output cut: the command wrote 9758 bytes; shown: the first 4096 and the last 38 line(s); all of it: .git/shipcraft/output/ci.log (SHIPCRAFT_OUTPUT=full prints everything)
+shipcraft: CI ok.
+shipcraft: ci publishes no status; shipcraft pr runs CI and publishes shipcraft/ci on HEAD.
+shipcraft: shipcraft/ci success: on this machine: CI passed
+shipcraft: review by codex on this machine, in an isolated copy of 6571102 (up to 1200 s); CI is green at 6571102, so the suite is not rerun
+shipcraft: shipcraft/review failure: on this machine: CHANGES REQUESTED, Blocking 1 (codex)
+shipcraft refused: PR #8 is not ready: review requested changes
+Why: merging requires green CI and review on the latest PR commit
+Next: fix what the layer reported, commit and run shipcraft pr again

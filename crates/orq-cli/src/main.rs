@@ -3,9 +3,10 @@
 
 use orq_adapter_agent::AgentCli;
 use orq_adapter_git::GitCli;
+use orq_adapter_github::GhCli;
 use orq_adapter_item_files::ItemFiles;
 use orq_adapter_shipcraft::ShipcraftCli;
-use orq_core::{GreenPorts, RunPorts, interrupted_refusal};
+use orq_core::{Clock, GreenPorts, PrPorts, RunPorts, interrupted_pr_refusal, interrupted_refusal};
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 use signal_hook::iterator::Signals;
 use std::io::Write;
@@ -21,6 +22,16 @@ const USAGE: &str = "orq: usage: orq run <project> <item> [--dry-run] | orq --ve
 const BASE: &str = "main";
 /// How long each session (the RED, then the GREEN) may run in 0.1.
 const SESSION_TIMEOUT: Duration = Duration::from_secs(60 * 60);
+/// The sleep between two reads of the merge wait (item 009 choice 10).
+const POLL: Duration = Duration::from_secs(30);
+
+/// The `Clock` port: a clock has no outside system, so no adapter crate (item 009 choice 15).
+struct SystemClock;
+impl Clock for SystemClock {
+    fn sleep(&self, duration: Duration) {
+        std::thread::sleep(duration);
+    }
+}
 
 /// The signals that interrupt `orq run` (item 008 choice 1).
 const WATCHED: [i32; 3] = [SIGINT, SIGTERM, SIGHUP];
@@ -30,6 +41,8 @@ static INTERRUPTED: AtomicBool = AtomicBool::new(false);
 static EXIT: Mutex<()> = Mutex::new(());
 /// The item's branch, once the progress line says it was created.
 static BRANCH: Mutex<Option<String>> = Mutex::new(None);
+/// `None` before `shipcraft pr` started; then the PR's number and url, once read.
+static PR_STAGE: Mutex<Option<Option<(u64, String)>>> = Mutex::new(None);
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
@@ -96,7 +109,16 @@ fn watch_signals(agents: Arc<AgentCli>) -> std::io::Result<()> {
         let text = catch_unwind(AssertUnwindSafe(|| {
             let session = agents.stop_session();
             let branch = lock(&BRANCH).clone();
-            interrupted_refusal(signal_name(signal), session, branch.as_deref(), BASE).to_string()
+            let stage = lock(&PR_STAGE).clone();
+            match (stage, branch.as_deref()) {
+                (Some(pr), Some(branch)) => interrupted_pr_refusal(
+                    signal_name(signal),
+                    branch,
+                    pr.as_ref().map(|(n, url)| (*n, url.as_str())),
+                ),
+                _ => interrupted_refusal(signal_name(signal), session, branch.as_deref(), BASE),
+            }
+            .to_string()
         }));
         let _exit = lock(&EXIT);
         if let Ok(text) = text {
@@ -112,6 +134,25 @@ fn created_branch(line: &str) -> Option<&str> {
     let rest = line.strip_prefix("orq: branch ")?;
     let (branch, _) = rest.split_once(" created from ")?;
     Some(branch)
+}
+
+/// The PR's number and url from the core's progress line `orq: pr #<n> <url> at <sha>`.
+fn read_pr(line: &str) -> Option<(u64, String)> {
+    let rest = line.strip_prefix("orq: pr #")?;
+    let (number, rest) = rest.split_once(' ')?;
+    let (url, _) = rest.rsplit_once(" at ")?;
+    Some((number.parse().ok()?, url.to_owned()))
+}
+
+/// Keeps what the watcher needs from a progress line: the branch, the PR stage, the PR.
+fn follow(line: &str) {
+    if let Some(branch) = created_branch(line) {
+        *lock(&BRANCH) = Some(branch.to_owned());
+    } else if line.starts_with("orq: shipcraft pr started: ") {
+        *lock(&PR_STAGE) = Some(None);
+    } else if let Some(pr) = read_pr(line) {
+        *lock(&PR_STAGE) = Some(Some(pr));
+    }
 }
 
 /// Writes `orq run`'s result and exits, unless a signal came first: then the watcher writes.
@@ -159,6 +200,7 @@ fn run(args: &[String]) -> ExitCode {
     let items = ItemFiles::new(path);
     if !dry_run {
         let git = GitCli::new(path);
+        let gh = GhCli::new(path);
         let agents = Arc::new(AgentCli::new());
         if let Err(error) = watch_signals(Arc::clone(&agents)) {
             eprintln!(
@@ -175,18 +217,24 @@ fn run(args: &[String]) -> ExitCode {
         let ports = RunPorts::new(
             &shipcraft, &shipcraft, &shipcraft, &items, &git, &git, &*agents,
         );
-        let ports = GreenPorts::new(&ports, &git);
+        let green = GreenPorts::new(&ports, &git);
+        let ports = PrPorts::new(&green, &shipcraft, &gh, &SystemClock);
         let mut progress = |line: &str| {
             let mut stdout = std::io::stdout().lock();
             let _ = writeln!(stdout, "{line}");
             let _ = stdout.flush();
             drop(stdout);
-            if let Some(branch) = created_branch(line) {
-                *lock(&BRANCH) = Some(branch.to_owned());
-            }
+            follow(line);
         };
-        let result =
-            orq_core::run_green(project, item, BASE, SESSION_TIMEOUT, &ports, &mut progress);
+        let result = orq_core::run_pr(
+            project,
+            item,
+            BASE,
+            SESSION_TIMEOUT,
+            POLL,
+            &ports,
+            &mut progress,
+        );
         finish(result.map(|_| ()).map_err(|refusal| refusal.to_string()));
     }
     match orq_core::dry_run(project, item, &shipcraft, &items) {

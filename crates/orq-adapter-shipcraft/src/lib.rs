@@ -12,6 +12,7 @@ const STATUS: &str = "shipcraft status";
 pub struct ShipcraftCli {
     project: PathBuf,
     program: PathBuf,
+    temp_dir: Option<PathBuf>,
 }
 impl ShipcraftCli {
     /// Runs `shipcraft` from PATH; a missing one is `Missing { program: "shipcraft" }`.
@@ -23,12 +24,16 @@ impl ShipcraftCli {
         Self {
             project: project.to_owned(),
             program: program.to_owned(),
+            temp_dir: None,
         }
     }
     /// The body's folder goes under `dir` instead of `std::env::temp_dir()`.
     /// The same rules apply: made absolute, canonicalized, refused inside the project.
-    pub fn with_temp_dir(self, _dir: &Path) -> ShipcraftCli {
-        self
+    pub fn with_temp_dir(self, dir: &Path) -> ShipcraftCli {
+        Self {
+            temp_dir: Some(dir.to_owned()),
+            ..self
+        }
     }
 }
 
@@ -305,11 +310,34 @@ fn ended(output: &std::process::Output) -> String {
     }
 }
 
-/// A new folder of its own under the system's temporary folder, outside the project.
-fn body_folder() -> Result<PathBuf, ToolError> {
+/// A new folder of its own under `base`, which must lie outside `project`. The base is
+/// made absolute against orq's current directory, then canonicalized, so the folder
+/// returned is absolute and names the same place from the project's directory.
+fn body_folder(base: &Path, project: &Path) -> Result<PathBuf, ToolError> {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT: AtomicU64 = AtomicU64::new(0);
-    let base = std::env::temp_dir();
+    let cannot = |e: &dyn std::fmt::Display| {
+        pr_failed(format!(
+            "cannot create a folder for the PR body under {}: {e}",
+            base.display()
+        ))
+    };
+    let base = std::path::absolute(base)
+        .and_then(std::fs::canonicalize)
+        .map_err(|e| cannot(&e))?;
+    let project = std::fs::canonicalize(project).map_err(|e| {
+        pr_failed(format!(
+            "cannot resolve the project {}: {e}",
+            project.display()
+        ))
+    })?;
+    if base.starts_with(&project) {
+        return Err(pr_failed(format!(
+            "the temporary folder {} is inside the project {}; set TMPDIR to a folder outside it",
+            base.display(),
+            project.display()
+        )));
+    }
     let pid = std::process::id();
     let mut last = None;
     for _ in 0..100 {
@@ -321,19 +349,10 @@ fn body_folder() -> Result<PathBuf, ToolError> {
         match std::fs::create_dir(&folder) {
             Ok(()) => return Ok(folder),
             Err(e) if e.kind() == ErrorKind::AlreadyExists => last = Some(e),
-            Err(e) => {
-                return Err(pr_failed(format!(
-                    "cannot create a folder for the PR body under {}: {e}",
-                    base.display()
-                )));
-            }
+            Err(e) => return Err(cannot(&e)),
         }
     }
-    Err(pr_failed(format!(
-        "cannot create a folder for the PR body under {}: {}",
-        base.display(),
-        last.map_or_else(String::new, |e| e.to_string())
-    )))
+    Err(cannot(&last.map_or_else(String::new, |e| e.to_string())))
 }
 
 impl ShipcraftCli {
@@ -385,7 +404,11 @@ impl orq_core::ShipcraftPr for ShipcraftCli {
                 self.project.display()
             )));
         }
-        let folder = body_folder()?;
+        let base = match &self.temp_dir {
+            Some(dir) => dir.clone(),
+            None => std::env::temp_dir(),
+        };
+        let folder = body_folder(&base, &self.project)?;
         let file = folder.join("pr-body.md");
         let result = match std::fs::write(&file, body) {
             Ok(()) => self.run_pr(title, &file),

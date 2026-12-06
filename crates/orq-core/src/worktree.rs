@@ -92,8 +92,8 @@ impl CheckoutRun {
     pub fn dir(&self) -> &str {
         &self.dir
     }
-    /// What the inner run loads: in `W`, the item's id, or its path relative to the project when
-    /// the file is outside `docs/items`; in the project (row 6), the argument as given.
+    /// What the inner run loads: in `W`, the item's id when the argument is an id, else the item
+    /// file's path relative to the project; in the project (row 6), the argument as given.
     pub fn item(&self) -> &str {
         &self.item
     }
@@ -195,9 +195,12 @@ pub fn run_in_worktree(
         // 5. The add.
         Row::Add => Some(tree.add(path, &root, progress)?),
     };
-    // 6. The run in `W`: an item file outside `docs/items` goes by its path, the same in `W`.
+    // 6. The run in `W`: an id goes as the item's id; a path goes as the loaded file's path
+    // relative to the project, the same in `W` (item 003: an id neither contains `/` nor ends
+    // in `.md`).
+    let by_path = item.contains('/') || item.ends_with(".md");
     let inner = match spec.path() {
-        Some(path) if !path.starts_with("docs/items/") => path,
+        Some(path) if by_path => path,
         _ => spec.id(),
     };
     let run = CheckoutRun::new(&tree.at.to_string_lossy(), inner, base, true);

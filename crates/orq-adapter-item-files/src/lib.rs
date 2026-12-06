@@ -184,7 +184,10 @@ impl ItemSource for ItemFiles {
                 });
             }
         };
-        let path = self.relative(&file).unwrap_or_else(|| shown.clone());
+        let path = self
+            .relative(&file)
+            .or_else(|| self.outside(&file))
+            .unwrap_or_else(|| shown.clone());
         parse(&id_of(&file), &text)
             .map(|spec| spec.with_path(&path))
             .map_err(|detail| ItemError::Unreadable {
@@ -210,5 +213,16 @@ impl ItemFiles {
             })
             .collect::<Option<Vec<_>>>()?;
         (!parts.is_empty()).then(|| parts.join("/"))
+    }
+
+    /// The canonical file, absolute, when it is not inside the canonical project (a
+    /// symlink under `docs/items` may point outside it); `None` otherwise.
+    fn outside(&self, file: &Path) -> Option<String> {
+        let project = self.project.canonicalize().ok()?;
+        let file = file.canonicalize().ok()?;
+        if file.starts_with(&project) {
+            return None;
+        }
+        file.to_str().map(str::to_owned)
     }
 }

@@ -342,3 +342,15 @@ fn one_line(text: &str, fallback: &str) -> String {
         joined
     }
 }
+
+impl orq_core::VcsHistory for GitCli {
+    fn head(&self) -> Result<String, ToolError> {
+        todo!("item 007 RED stub")
+    }
+    fn contains(&self, _commit: &str) -> Result<bool, ToolError> {
+        todo!("item 007 RED stub")
+    }
+    fn changed_by_head(&self) -> Result<Vec<String>, ToolError> {
+        todo!("item 007 RED stub")
+    }
+}

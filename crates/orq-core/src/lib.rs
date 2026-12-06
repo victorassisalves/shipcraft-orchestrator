@@ -1252,3 +1252,48 @@ pub fn run_red(
         lock: lock.to_owned(),
     })
 }
+
+/// Port for reading HEAD and its ancestry.
+pub trait VcsHistory {
+    fn head(&self) -> Result<String, ToolError>;
+    fn contains(&self, commit: &str) -> Result<bool, ToolError>;
+    fn changed_by_head(&self) -> Result<Vec<String>, ToolError>;
+}
+/// Ports for the RED through GREEN slice.
+pub struct GreenPorts<'a> {
+    _run: &'a RunPorts<'a>,
+    _history: &'a dyn VcsHistory,
+}
+impl<'a> GreenPorts<'a> {
+    pub fn new(_run: &'a RunPorts<'a>, _history: &'a dyn VcsHistory) -> GreenPorts<'a> {
+        todo!("item 007 RED stub")
+    }
+}
+/// The closed-lock result at state pr.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GreenRun {
+    item: ItemSpec,
+    branch: String,
+    lock: String,
+}
+impl GreenRun {
+    pub fn item(&self) -> &ItemSpec {
+        todo!("item 007 RED stub")
+    }
+    pub fn branch(&self) -> &str {
+        todo!("item 007 RED stub")
+    }
+    pub fn lock(&self) -> &str {
+        todo!("item 007 RED stub")
+    }
+}
+pub fn run_green(
+    _project: &str,
+    _item: &str,
+    _base: &str,
+    _timeout: Duration,
+    _ports: &GreenPorts<'_>,
+    _progress: &mut dyn FnMut(&str),
+) -> Result<GreenRun, Refusal> {
+    todo!("item 007 RED stub")
+}

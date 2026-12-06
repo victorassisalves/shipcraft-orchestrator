@@ -304,6 +304,9 @@ fn reuse_precedes_project_adoption_and_passes_the_loaded_id() {
                 assert_eq!(f.args(P, arg, "main"), result);
                 let mut prefix = reused();
                 prefix[0] = format!("load:{arg}");
+                if arg == IP {
+                    prefix[4] = format!("run:{W}:{IP}:main:true");
+                }
                 let tail = if ok {
                     gone()
                 } else {

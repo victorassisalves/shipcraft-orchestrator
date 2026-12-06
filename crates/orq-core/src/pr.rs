@@ -613,3 +613,71 @@ pub fn interrupted_pr_refusal(signal: &str, branch: &str, pr: Option<(u64, &str)
         ),
     }
 }
+
+/// The one mechanical session's prompt (item 010).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MechanicalPrompt {
+    item: ItemSpec,
+    item_path: String,
+}
+impl MechanicalPrompt {
+    pub fn new(item: &ItemSpec, item_path: &str) -> Self {
+        Self {
+            item: item.clone(),
+            item_path: item_path.into(),
+        }
+    }
+}
+impl std::fmt::Display for MechanicalPrompt {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("stub")
+    }
+}
+
+/// Where an item run stopped, after its merge commit, on either lane.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ItemRun {
+    item: ItemSpec,
+    branch: String,
+    lock: Option<String>,
+    number: u64,
+    url: String,
+    head: Sha,
+    merge_commit: Sha,
+}
+impl ItemRun {
+    pub fn item(&self) -> &ItemSpec {
+        &self.item
+    }
+    pub fn branch(&self) -> &str {
+        &self.branch
+    }
+    pub fn lock(&self) -> Option<&str> {
+        self.lock.as_deref()
+    }
+    pub fn number(&self) -> u64 {
+        self.number
+    }
+    pub fn url(&self) -> &str {
+        &self.url
+    }
+    pub fn head(&self) -> Sha {
+        self.head
+    }
+    pub fn merge_commit(&self) -> Sha {
+        self.merge_commit
+    }
+}
+
+/// Runs an item on either lane (item 010; RED stub).
+pub fn run_item(
+    _project: &str,
+    _item: &str,
+    _base: &str,
+    _timeout: Duration,
+    _poll: Duration,
+    _ports: &PrPorts<'_>,
+    _progress: &mut dyn FnMut(&str),
+) -> Result<ItemRun, Refusal> {
+    Err(Refusal::new("orq", "stub", "stub", "stub"))
+}

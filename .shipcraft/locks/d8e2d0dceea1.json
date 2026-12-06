@@ -32,7 +32,7 @@
     "crates/orq-adapter-agent/tests/review_round1.rs": "sha256:bf72bf8f3e7ccb0d97f8fe562b65dea2ff16200ffc90bfc94804ddc2ce7727a8",
     "crates/orq-adapter-git/tests/fixtures/refusal.txt": "sha256:5124a6d521d6eddfaaabc2cad7790370ed9220dc961dbcb45e1c884e66219ae9",
     "crates/orq-adapter-git/tests/fixtures/run_support.rs": "sha256:b9abd9ae98ffb6fe0977a215641e8f49e22b5dcd5fb621d76a0725941d544efa",
-    "crates/orq-adapter-git/tests/git_cli.rs": "sha256:bfc796d56684ab9b209168f27b364a3738b4efd15f72cef511832b52f898181c",
+    "crates/orq-adapter-git/tests/git_cli.rs": "sha256:a1b5df291e2b94119cbe018e5d774df6cfca6a2c68fd896fce3766faf39ffd4a",
     "crates/orq-adapter-git/tests/git_tags.rs": "sha256:d672e525180c82fe77054becdcafaed45a666124d30ed78d74cbabaad1d1f4ef",
     "crates/orq-adapter-item-files/tests/fences.rs": "sha256:52925ca10f0d601e28158e9696258f81741c7563481db0897ddf33dc0b693e65",
     "crates/orq-adapter-item-files/tests/fixtures/item-001-state-machine.md": "sha256:114419fee791253cd3b8746b2ba90e6ee39ab4dcd5303d1526496670798c84e4",
@@ -249,6 +249,7 @@
     "orq-core::session_types::session_defaults_and_all_five_token_counters_are_explicit"
   ],
   "failing_at_red": [
+    "orq-adapter-git::git_cli::explicit_program_missing_and_sanitized_environment_with_project_parent_ceiling",
     "orq-adapter-git::git_tags::changed_since_uses_base_branch_instead_of_matching_older_tag",
     "orq-adapter-git::git_tags::current_branch_returns_exact_branch_names_despite_matching_tags"
   ],
@@ -256,5 +257,5 @@
   "kind": "feature",
   "reported_at": null,
   "fixes_release": null,
-  "seal": "7b1aa4aec7fd77a23cadae370617d55f47f2504c4a071b5a0fb27e1b0e5cd3ca"
+  "seal": "e763538b17f29214c40b850d442b2889c6fce8685fdf78cc8eaf57edfa0fb0bd"
 }

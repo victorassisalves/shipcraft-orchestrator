@@ -221,7 +221,7 @@ fn explicit_program_missing_and_sanitized_environment_with_project_parent_ceilin
     let fake = c.script(
         "git",
         &format!(
-            "/usr/bin/env > {}\nprintf '%s\\n' \"$@\" > {}\nprintf 'main\\n'",
+            "/usr/bin/env > {}\nprintf '%s\\n' \"$@\" > {}\nprintf 'refs/heads/main\\n'",
             quote(&record),
             quote(&args)
         ),
@@ -250,6 +250,6 @@ fn explicit_program_missing_and_sanitized_environment_with_project_parent_ceilin
     );
     assert_eq!(
         fs::read_to_string(args).unwrap(),
-        "symbolic-ref\n--quiet\n--short\nHEAD\n"
+        "symbolic-ref\n--quiet\nHEAD\n"
     );
 }

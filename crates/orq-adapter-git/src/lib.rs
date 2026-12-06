@@ -397,17 +397,39 @@ impl VcsHistory for GitCli {
     }
 }
 
+impl GitCli {
+    /// `git rev-parse --path-format=absolute <flag>`: the printed path, without its newline.
+    /// A non-zero exit is `root()`'s refusal text (item 012's `VcsDirs`).
+    fn rev_parse_dir(&self, flag: &str) -> Result<PathBuf, ToolError> {
+        const WHAT: &str = "git rev-parse";
+        let output = self.run(WHAT, &["rev-parse", "--path-format=absolute", flag])?;
+        let failed = |detail: String| ToolError::Failed {
+            what: WHAT.into(),
+            detail,
+        };
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            return Err(failed(format!(
+                "{} is not the top folder of a git checkout: {}",
+                self.project.display(),
+                one_line(&stderr, &ended(&output))
+            )));
+        }
+        let shown = String::from_utf8(output.stdout)
+            .map_err(|_| failed(format!("the path git printed for {flag} is not UTF-8")))?;
+        let shown = shown.trim_end_matches(['\n', '\r']);
+        if shown.is_empty() {
+            return Err(failed(format!("git printed no path for {flag}")));
+        }
+        Ok(PathBuf::from(shown))
+    }
+}
+
 impl orq_core::VcsDirs for GitCli {
     fn git_dir(&self) -> Result<PathBuf, ToolError> {
-        Err(ToolError::Failed {
-            what: "stub".into(),
-            detail: "stub".into(),
-        })
+        self.rev_parse_dir("--git-dir")
     }
     fn common_dir(&self) -> Result<PathBuf, ToolError> {
-        Err(ToolError::Failed {
-            what: "stub".into(),
-            detail: "stub".into(),
-        })
+        self.rev_parse_dir("--git-common-dir")
     }
 }

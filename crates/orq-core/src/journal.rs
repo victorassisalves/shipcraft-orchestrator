@@ -1,4 +1,4 @@
-//! Item 012 journal interface; RED stubs only.
+//! Item 012: the attempt journal's pure rows and its ports (choices 8 and 13).
 use crate::*;
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -6,20 +6,126 @@ use std::path::{Path, PathBuf};
 pub struct Timestamp {
     millis: u64,
 }
+/// 9999-12-31T23:59:59.999Z, the last instant the written form holds.
+const MAX_MILLIS: u64 = 253_402_300_799_999;
+const DAY_MILLIS: u64 = 86_400_000;
+
+/// Days since 1970-01-01 of a proleptic Gregorian date (H. Hinnant's `days_from_civil`).
+fn days_from_civil(year: u64, month: u64, day: u64) -> u64 {
+    // Only years from 1970 reach here, so every value stays unsigned.
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = year / 400;
+    let year_of_era = year - era * 400;
+    let month_index = if month > 2 { month - 3 } else { month + 9 };
+    let day_of_year = (153 * month_index + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    era * 146_097 + day_of_era - 719_468
+}
+
+/// The date of a day count since 1970-01-01: (year, month, day).
+fn civil_from_days(days: u64) -> (u64, u64, u64) {
+    let z = days + 719_468;
+    let era = z / 146_097;
+    let day_of_era = z - era * 146_097;
+    let year_of_era =
+        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_index = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_index + 2) / 5 + 1;
+    let month = if month_index < 10 {
+        month_index + 3
+    } else {
+        month_index - 9
+    };
+    let year = year_of_era + era * 400 + u64::from(month <= 2);
+    (year, month, day)
+}
+
+fn days_in_month(year: u64, month: u64) -> u64 {
+    match month {
+        2 if year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400)) => {
+            29
+        }
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    }
+}
+
 impl Timestamp {
+    /// A value past 9999-12-31T23:59:59.999Z is held as that instant.
     pub fn from_unix_millis(millis: u64) -> Timestamp {
-        Self { millis }
+        Self {
+            millis: millis.min(MAX_MILLIS),
+        }
     }
     pub fn unix_millis(self) -> u64 {
         self.millis
     }
-    pub fn parse(_text: &str) -> Option<Timestamp> {
-        None
+    /// Exactly the written form, a real date, years 1970 to 9999; anything else is `None`.
+    pub fn parse(text: &str) -> Option<Timestamp> {
+        let bytes = text.as_bytes();
+        if bytes.len() != 24 {
+            return None;
+        }
+        // Every position is a digit but these, which must be exactly this byte.
+        let fixed = [
+            (4, b'-'),
+            (7, b'-'),
+            (10, b'T'),
+            (13, b':'),
+            (16, b':'),
+            (19, b'.'),
+            (23, b'Z'),
+        ];
+        for (index, byte) in bytes.iter().enumerate() {
+            match fixed.iter().find(|(at, _)| *at == index) {
+                Some((_, want)) if byte != want => return None,
+                Some(_) => {}
+                None if !byte.is_ascii_digit() => return None,
+                None => {}
+            }
+        }
+        let number = |from: usize, to: usize| {
+            bytes[from..to]
+                .iter()
+                .fold(0u64, |n, digit| n * 10 + u64::from(digit - b'0'))
+        };
+        let (year, month, day) = (number(0, 4), number(5, 7), number(8, 10));
+        let (hour, minute, second, millis) = (
+            number(11, 13),
+            number(14, 16),
+            number(17, 19),
+            number(20, 23),
+        );
+        if !(1970..=9999).contains(&year)
+            || !(1..=12).contains(&month)
+            || day < 1
+            || day > days_in_month(year, month)
+            || hour > 23
+            || minute > 59
+            || second > 59
+        {
+            return None;
+        }
+        let days = days_from_civil(year, month, day);
+        let seconds = days * 86_400 + hour * 3600 + minute * 60 + second;
+        Some(Timestamp {
+            millis: seconds * 1000 + millis,
+        })
     }
 }
 impl fmt::Display for Timestamp {
+    /// `YYYY-MM-DDTHH:MM:SS.mmmZ`, in UTC.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("stub")
+        let (year, month, day) = civil_from_days(self.millis / DAY_MILLIS);
+        let in_day = self.millis % DAY_MILLIS;
+        let (hour, minute) = (in_day / 3_600_000, in_day / 60_000 % 60);
+        let (second, millis) = (in_day / 1000 % 60, in_day % 1000);
+        write!(
+            f,
+            "{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}.{millis:03}Z"
+        )
     }
 }
 pub trait WallClock {
@@ -39,16 +145,34 @@ pub enum AttemptResult {
     Interrupted,
 }
 impl AttemptResult {
+    const ALL: [AttemptResult; 5] = [
+        AttemptResult::Ok,
+        AttemptResult::WrongTest,
+        AttemptResult::Refused,
+        AttemptResult::Failed,
+        AttemptResult::Interrupted,
+    ];
+    /// "ok", "wrong_test", "refused", "failed", "interrupted".
     pub fn name(self) -> &'static str {
-        "stub"
+        match self {
+            AttemptResult::Ok => "ok",
+            AttemptResult::WrongTest => "wrong_test",
+            AttemptResult::Refused => "refused",
+            AttemptResult::Failed => "failed",
+            AttemptResult::Interrupted => "interrupted",
+        }
     }
-    pub fn parse(_name: &str) -> Option<AttemptResult> {
-        None
+    /// The inverse of `name`; any other text is `None`.
+    pub fn parse(name: &str) -> Option<AttemptResult> {
+        Self::ALL.into_iter().find(|result| result.name() == name)
     }
 }
 impl Phase {
-    pub fn parse(_name: &str) -> Option<Phase> {
-        None
+    /// The inverse of `name`: "red" and "green"; any other text is `None` (case counts).
+    pub fn parse(name: &str) -> Option<Phase> {
+        [Phase::Red, Phase::Green]
+            .into_iter()
+            .find(|phase| phase.name() == name)
     }
 }
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -113,10 +237,14 @@ impl AttemptStart {
     pub fn lock(&self) -> Option<&str> {
         self.lock.as_deref()
     }
-    pub fn with_red_commit(self, _commit: Sha) -> Self {
+    /// The RED commit a GREEN starts from (item 012 choice 17).
+    pub fn with_red_commit(mut self, commit: Sha) -> Self {
+        self.red_commit = Some(commit);
         self
     }
-    pub fn with_lock(self, _lock: &str) -> Self {
+    /// The RED's lock a GREEN starts from, as `shipcraft status` prints it.
+    pub fn with_lock(mut self, lock: &str) -> Self {
+        self.lock = Some(lock.to_owned());
         self
     }
 }
@@ -178,13 +306,22 @@ impl AttemptEnd {
     pub fn lock(&self) -> Option<&str> {
         self.lock.as_deref()
     }
-    pub fn with_session(self, _end: &SessionEnd) -> Self {
+    /// Copies the exit code, the timeout, the session id, the tokens and the cost.
+    pub fn with_session(mut self, end: &SessionEnd) -> Self {
+        self.exit_code = end.exit_code();
+        self.timed_out = end.timed_out();
+        self.session_id = end.session_id().map(str::to_owned);
+        self.tokens = end.tokens();
+        self.cost_usd = end.cost_usd();
         self
     }
-    pub fn with_red_commit(self, _commit: Sha) -> Self {
+    pub fn with_red_commit(mut self, commit: Sha) -> Self {
+        self.red_commit = Some(commit);
         self
     }
-    pub fn with_lock(self, _lock: &str) -> Self {
+    /// The RED's lock, as `shipcraft status` prints it.
+    pub fn with_lock(mut self, lock: &str) -> Self {
+        self.lock = Some(lock.to_owned());
         self
     }
     pub fn interrupted(start: &AttemptStart, at: Timestamp) -> Self {
@@ -284,10 +421,13 @@ pub trait RunLock {
     fn release(&self);
 }
 impl SessionEnd {
-    pub fn with_session_id(self, _id: &str) -> SessionEnd {
+    /// Trimmed; empty after that leaves `session_id()` `None`. `new` leaves it `None`.
+    pub fn with_session_id(mut self, id: &str) -> SessionEnd {
+        let id = id.trim();
+        self.session_id = (!id.is_empty()).then(|| id.to_owned());
         self
     }
     pub fn session_id(&self) -> Option<&str> {
-        None
+        self.session_id.as_deref()
     }
 }

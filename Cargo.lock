@@ -104,6 +104,7 @@ dependencies = [
  "orq-adapter-git",
  "orq-adapter-github",
  "orq-adapter-item-files",
+ "orq-adapter-journal",
  "orq-adapter-shipcraft",
  "orq-core",
  "serde_json",

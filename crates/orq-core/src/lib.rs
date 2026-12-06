@@ -756,6 +756,7 @@ pub struct SessionEnd {
     error: Option<String>,
     tokens: Tokens,
     cost_usd: Option<f64>,
+    session_id: Option<String>,
 }
 impl SessionEnd {
     /// No final message, no error, zero tokens, no cost.
@@ -767,6 +768,7 @@ impl SessionEnd {
             error: None,
             tokens: Tokens::default(),
             cost_usd: None,
+            session_id: None,
         }
     }
     /// Trailing whitespace dropped; empty after that leaves `final_message()` `None`.
@@ -972,6 +974,41 @@ fn slug<'p>(file_name: &'p str, id: &str) -> Option<&'p str> {
         .filter(|slug| !slug.is_empty())
 }
 
+/// Where the lanes tell the attempt journal about a session (item 012). `run_item` and the
+/// earlier entry points pass [`NoRows`], so they keep their port calls; `run_journaled`
+/// passes its own, which appends the rows. Each `Err` is refused by the caller as a port
+/// error after the branch (item 006 choice 17).
+trait Rows {
+    /// Right before a session starts. `red`: the RED's lock and commit a GREEN starts from.
+    fn start(
+        &mut self,
+        phase: Phase,
+        role: &Role,
+        red: Option<(&str, Option<Sha>)>,
+    ) -> Result<(), ToolError>;
+    /// The session that started last ended so.
+    fn session(&mut self, end: &SessionEnd);
+    /// The phase's fact was reached. `red`: the RED's lock and commit, on a RED's row.
+    fn ok(&mut self, red: Option<(&str, Option<Sha>)>) -> Result<(), ToolError>;
+}
+
+/// No journal: every row is dropped.
+struct NoRows;
+impl Rows for NoRows {
+    fn start(
+        &mut self,
+        _phase: Phase,
+        _role: &Role,
+        _red: Option<(&str, Option<Sha>)>,
+    ) -> Result<(), ToolError> {
+        Ok(())
+    }
+    fn session(&mut self, _end: &SessionEnd) {}
+    fn ok(&mut self, _red: Option<(&str, Option<Sha>)>) -> Result<(), ToolError> {
+        Ok(())
+    }
+}
+
 /// `.shipcraft/locks/<name>.json`, with no `/` in `<name>`.
 fn is_lock_path(path: &str) -> bool {
     path.strip_prefix(".shipcraft/locks/")
@@ -1002,7 +1039,7 @@ pub fn run_red(
     progress: &mut dyn FnMut(&str),
 ) -> Result<RedRun, Refusal> {
     let plan = dry_run(project, item, ports.shipcraft, ports.items)?;
-    let red = red_steps(plan, base, timeout, ports, false, progress)?;
+    let red = red_steps(plan, base, timeout, ports, false, &mut NoRows, progress)?;
     let path = red.path();
     progress("orq: stopped at green: orq run starts the GREEN session in a later version");
     progress(&format!(
@@ -1133,6 +1170,7 @@ fn red_steps(
     timeout: Duration,
     ports: &RunPorts<'_>,
     green: bool,
+    rows: &mut dyn Rows,
     progress: &mut dyn FnMut(&str),
 ) -> Result<RedDone, Refusal> {
     let spec = plan.item();
@@ -1203,7 +1241,10 @@ fn red_steps(
     progress(&format!("orq: red started: {red_role}"));
     let prompt = PhasePrompt::new(Phase::Red, &brief, spec, path).to_string();
     let request = SessionRequest::new(red_role, Phase::Red, &root, &prompt, timeout);
+    rows.start(Phase::Red, red_role, None)
+        .map_err(|e| after.tool(e))?;
     let end = ports.agents.run(&request).map_err(|e| after.tool(e))?;
+    rows.session(&end);
     let how = session_how(&end, request.timeout());
     progress(&format!("orq: red ended: {how}"));
     let agent = &red_role.agent;
@@ -1399,7 +1440,7 @@ pub fn run_green(
     progress: &mut dyn FnMut(&str),
 ) -> Result<GreenRun, Refusal> {
     let plan = dry_run(project, item, ports.run.shipcraft, ports.run.items)?;
-    let green = green_steps(plan, base, timeout, ports, progress)?;
+    let green = green_steps(plan, base, timeout, ports, &mut NoRows, progress)?;
     let branch = green.branch;
     progress("orq: stopped at pr: orq run opens the PR in a later version");
     progress(&format!(
@@ -1427,6 +1468,7 @@ fn green_steps(
     base: &str,
     timeout: Duration,
     ports: &GreenPorts<'_>,
+    rows: &mut dyn Rows,
     progress: &mut dyn FnMut(&str),
 ) -> Result<GreenDone, Refusal> {
     let run = ports.run;
@@ -1440,7 +1482,7 @@ fn green_steps(
         lock,
         green_brief,
         mut tracked,
-    } = red_steps(plan, base, timeout, run, true, progress)?;
+    } = red_steps(plan, base, timeout, run, true, rows, progress)?;
     let spec = plan.item();
     let id = spec.id();
     let path = spec.path().unwrap_or_default();
@@ -1450,15 +1492,28 @@ fn green_steps(
         branch: &branch,
     };
 
-    // 4. The RED commit, read before the GREEN starts.
-    let red = history.head().map_err(|e| after.tool(e))?;
+    // 4. The RED commit, read before the GREEN starts; the RED's row ends with it (item 012
+    // choice 17), or with the lock alone when the read fails.
+    let red = match history.head() {
+        Ok(red) => red,
+        Err(e) => {
+            rows.ok(Some((&lock, None))).map_err(|e| after.tool(e))?;
+            return Err(after.tool(e));
+        }
+    };
+    let red_commit = Sha::parse(&red);
+    rows.ok(Some((&lock, red_commit)))
+        .map_err(|e| after.tool(e))?;
 
     // 5 and 6. The GREEN session.
     let green_role = plan.green();
     progress(&format!("orq: green started: {green_role}"));
     let prompt = PhasePrompt::new(Phase::Green, &green_brief, spec, path).to_string();
     let request = SessionRequest::new(green_role, Phase::Green, &root, &prompt, timeout);
+    rows.start(Phase::Green, green_role, Some((&lock, red_commit)))
+        .map_err(|e| after.tool(e))?;
     let end = run.agents.run(&request).map_err(|e| after.tool(e))?;
+    rows.session(&end);
     let how = session_how(&end, request.timeout());
     progress(&format!("orq: green ended: {how}"));
 
@@ -1487,6 +1542,7 @@ fn green_steps(
     // 12. State pr.
     tracked.apply(Fact::GreenCommitted);
     progress(&format!("orq: green committed: lock {lock} closed"));
+    rows.ok(None).map_err(|e| after.tool(e))?;
     Ok(GreenDone {
         plan,
         branch,

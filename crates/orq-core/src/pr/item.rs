@@ -110,8 +110,22 @@ pub fn run_item(
     let run = ports.green.run;
     // 1. Every check of the dry run, once.
     let plan = dry_run(project, item, run.shipcraft, run.items)?;
+    item_lane(plan, base, timeout, poll, ports, &mut NoRows, progress)
+}
+
+/// `run_item` from the plan `dry_run` gave (its steps 2 on), telling `rows` about each session.
+pub(super) fn item_lane(
+    plan: Plan,
+    base: &str,
+    timeout: Duration,
+    poll: Duration,
+    ports: &PrPorts<'_>,
+    rows: &mut dyn Rows,
+    progress: &mut dyn FnMut(&str),
+) -> Result<ItemRun, Refusal> {
+    let run = ports.green.run;
     if plan.item().lane() == Lane::Behavior {
-        let done = behavior_lane(plan, base, timeout, poll, ports, progress)?;
+        let done = behavior_lane(plan, base, timeout, poll, ports, rows, progress)?;
         return Ok(ItemRun {
             item: done.item,
             branch: done.branch,
@@ -151,7 +165,10 @@ pub fn run_item(
     progress(&format!("orq: green started: {green_role}"));
     let prompt = MechanicalPrompt::new(spec, path).to_string();
     let request = SessionRequest::new(green_role, Phase::Green, &root, &prompt, timeout);
+    rows.start(Phase::Green, green_role, None)
+        .map_err(|e| after.tool(e))?;
     let end = run.agents.run(&request).map_err(|e| after.tool(e))?;
+    rows.session(&end);
     let how = session_how(&end, request.timeout());
     progress(&format!("orq: green ended: {how}"));
 
@@ -180,6 +197,7 @@ pub fn run_item(
     // 12. State pr.
     tracked.apply(Fact::GreenCommitted);
     progress("orq: green committed: mechanical change, no lock");
+    rows.ok(None).map_err(|e| after.tool(e))?;
 
     // 13. Item 009's PR stage, with choice 4's title and body.
     let title = format!("chore: item {id}, {}", spec.title());

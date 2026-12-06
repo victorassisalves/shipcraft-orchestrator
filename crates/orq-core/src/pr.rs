@@ -404,7 +404,7 @@ pub fn run_pr(
 ) -> Result<PrRun, Refusal> {
     let run = ports.green.run;
     let plan = dry_run(project, item, run.shipcraft, run.items)?;
-    behavior_lane(plan, base, timeout, poll, ports, progress)
+    behavior_lane(plan, base, timeout, poll, ports, &mut NoRows, progress)
 }
 
 /// `run_pr` from the plan `dry_run` gave: item 007's steps, then the PR stage with item 009's
@@ -415,6 +415,7 @@ fn behavior_lane(
     timeout: Duration,
     poll: Duration,
     ports: &PrPorts<'_>,
+    rows: &mut dyn Rows,
     progress: &mut dyn FnMut(&str),
 ) -> Result<PrRun, Refusal> {
     // 1. Item 007's steps, up to the closed lock.
@@ -423,7 +424,7 @@ fn behavior_lane(
         branch,
         lock,
         mut tracked,
-    } = green_steps(plan, base, timeout, ports.green, progress)?;
+    } = green_steps(plan, base, timeout, ports.green, rows, progress)?;
     let spec = plan.item();
     let id = spec.id();
 
@@ -678,39 +679,6 @@ pub fn interrupted_pr_refusal(signal: &str, branch: &str, pr: Option<(u64, &str)
 mod item;
 pub use item::*;
 
-// Item 012: RED interface stub beside run_item.
-pub struct JournalPorts<'a> {
-    _pr: &'a PrPorts<'a>,
-    _dirs: &'a dyn VcsDirs,
-    _journal: &'a dyn Journal,
-    _lock: &'a dyn RunLock,
-    _wall: &'a dyn WallClock,
-}
-impl<'a> JournalPorts<'a> {
-    pub fn new(
-        pr: &'a PrPorts<'a>,
-        dirs: &'a dyn VcsDirs,
-        journal: &'a dyn Journal,
-        lock: &'a dyn RunLock,
-        wall: &'a dyn WallClock,
-    ) -> JournalPorts<'a> {
-        Self {
-            _pr: pr,
-            _dirs: dirs,
-            _journal: journal,
-            _lock: lock,
-            _wall: wall,
-        }
-    }
-}
-pub fn run_journaled(
-    _project: &str,
-    _item: &str,
-    _base: &str,
-    _timeout: Duration,
-    _poll: Duration,
-    _ports: &JournalPorts<'_>,
-    _progress: &mut dyn FnMut(&str),
-) -> Result<ItemRun, Refusal> {
-    Err(Refusal::new("orq", "stub", "stub", "stub"))
-}
+// Item 012: `run_item` with the run lock and the attempt journal.
+mod journaled;
+pub use journaled::*;

@@ -20,7 +20,7 @@ use std::time::Duration;
 const USAGE: &str = "orq: usage: orq run <project> <item> [--dry-run] | orq --version";
 /// The branch every item starts from in 0.1 (a later item adds `--base`).
 const BASE: &str = "main";
-/// How long each session (the RED, then the GREEN) may run in 0.1.
+/// How long each agent session (the RED, the GREEN, or a mechanical item's one session) may run in 0.1.
 const SESSION_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 /// The sleep between two reads of the merge wait (item 009 choice 10).
 const POLL: Duration = Duration::from_secs(30);

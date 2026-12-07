@@ -228,7 +228,7 @@ fn start_guides_roundtrip_and_invalid_guides_are_skipped_only_on_starts() {
     let v = json!({"v":1,"kind":"start","item":"002","phase":"green","attempt":1,"agent":"claude","model":null,"effort":null,"at":t(1).to_string(),"pack":"c760600c8920","red_commit":R,"lock":L,"guides":{".shipcraft/briefs/green.md":"620a1b74df7b","AGENTS.md":"c760600c8920"}});
     assert_eq!(read_values(&path(&d)), vec![v.clone()]);
     let got = JournalFiles::new().open(&d).unwrap();
-    assert_eq!(got.rows(), [s.clone()]);
+    assert_eq!(got.rows(), std::slice::from_ref(&s));
     assert!(got.skipped().is_empty());
     let d2 = c.dir("old");
     let old = JournalRow::Start(base);

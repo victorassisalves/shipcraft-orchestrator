@@ -63,16 +63,16 @@ impl Case {
 impl Drop for Case {
     fn drop(&mut self) {
         // Only the background sleep recorded by this case can outlive a broken adapter.
-        if let Ok(s) = fs::read_to_string(self.path("child.pid")) {
-            if let Ok(pid) = s.trim().parse::<u32>() {
-                if pid > 1 && alive(pid) {
-                    let _ = Command::new("/bin/kill")
-                        .args(["-s", "KILL", &pid.to_string()])
-                        .stdout(Stdio::null())
-                        .stderr(Stdio::null())
-                        .status();
-                }
-            }
+        if let Ok(s) = fs::read_to_string(self.path("child.pid"))
+            && let Ok(pid) = s.trim().parse::<u32>()
+            && pid > 1
+            && alive(pid)
+        {
+            let _ = Command::new("/bin/kill")
+                .args(["-s", "KILL", &pid.to_string()])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
         }
         let _ = fs::remove_dir_all(&self.d);
     }

@@ -1,10 +1,10 @@
 //! Item 022's pure planner contract. No files, tools, clock, or environment.
-use orq_core::*;
 use AttemptResult as AR;
 use EntryState::{CanStart, Done, Running};
 use PersonReason as PR;
 use Phase::{Fix, Green, Red};
 use WaitReason as WR;
+use orq_core::*;
 
 const F: EntryState = CanStart(StartKind::Fresh);
 const R: EntryState = CanStart(StartKind::Resume);
@@ -216,7 +216,7 @@ fn no_entries_other_lists_and_missing_project_facts() {
     );
     for entry in [now("p", "001"), next("p", "001")] {
         check(
-            &plan(&[entry.clone()], &[pr("p", 2)], &[], 2, &[]),
+            &plan(std::slice::from_ref(&entry), &[pr("p", 2)], &[], 2, &[]),
             &[entry],
             &[waits(WR::NoFacts)],
             &[],
@@ -306,10 +306,12 @@ fn unlisted_items_count_and_project_reason_precedes_overall() {
         facts("p", vec![item("001", &["a"]), item("002", &["b"])]),
         facts(
             "q",
-            vec![ItemFacts::new("007")
-                .with_worktree()
-                .with_branch()
-                .with_run_lock()],
+            vec![
+                ItemFacts::new("007")
+                    .with_worktree()
+                    .with_branch()
+                    .with_run_lock(),
+            ],
         ),
     ];
     for (limit, reason) in [(1, pl(1, 1)), (2, ol(2, 2))] {
@@ -1198,10 +1200,12 @@ fn deterministic_plans_merge_repeated_facts_fail_closed_and_choose_smallest_limi
         facts("p", area_items()),
         facts(
             "p",
-            vec![item("001", &[])
-                .with_worktree()
-                .with_branch()
-                .with_item_lock()],
+            vec![
+                item("001", &[])
+                    .with_worktree()
+                    .with_branch()
+                    .with_item_lock(),
+            ],
         )
         .with_stale_base(),
     ];

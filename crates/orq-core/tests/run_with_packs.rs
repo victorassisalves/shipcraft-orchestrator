@@ -1110,10 +1110,10 @@ struct FilesFake<'a> {
 impl PackFiles for FilesFake<'_> {
     fn text(&self, p: &str) -> Result<Option<String>, ToolError> {
         self.f.call(&format!("pack:text:{p}"));
-        if p == "AGENTS.md" {
-            if let Some(r) = &self.rules {
-                return r.clone();
-            }
+        if p == "AGENTS.md"
+            && let Some(r) = &self.rules
+        {
+            return r.clone();
         }
         Ok(Some(
             match p {

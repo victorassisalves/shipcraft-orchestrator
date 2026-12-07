@@ -1,5 +1,6 @@
-//! Item 022: queue values and RED stubs.
-use crate::{JournalRow, Phase};
+//! Item 022: the queue's values and its pure planner.
+use crate::{AttemptResult, JournalRow, Phase};
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -107,8 +108,25 @@ impl Areas {
     pub fn names(&self) -> &[String] {
         &self.names
     }
-    pub fn shared_with(&self, _other: &Areas) -> Option<String> {
-        None
+    pub fn shared_with(&self, other: &Areas) -> Option<String> {
+        if self.is_whole() || other.is_whole() {
+            return Some("*".into());
+        }
+        self.names
+            .iter()
+            .find(|name| other.names.contains(name))
+            .cloned()
+    }
+    /// The whole project when either is; else the union of the names.
+    fn join(&self, other: &Areas) -> Areas {
+        if self.is_whole() || other.is_whole() {
+            return Areas::whole();
+        }
+        let mut names = self.names.clone();
+        names.extend(other.names.iter().cloned());
+        names.sort();
+        names.dedup();
+        Areas { names }
     }
 }
 #[derive(Debug, Clone, PartialEq)]
@@ -321,12 +339,373 @@ impl QueuePlan {
     }
 }
 
+/// Merges a repeated item's facts so that every fact counts (choice 12).
+fn merge_item(into: &mut ItemFacts, other: &ItemFacts) {
+    into.worktree |= other.worktree;
+    into.old_layout |= other.old_layout;
+    into.branch |= other.branch;
+    into.item_lock |= other.item_lock;
+    into.run_lock |= other.run_lock;
+    into.recorded_areas = match (into.recorded_areas.take(), &other.recorded_areas) {
+        (Some(a), Some(b)) => Some(a.join(b)),
+        (Some(a), None) => Some(a),
+        (None, b) => b.clone(),
+    };
+    into.areas = into.areas.join(&other.areas);
+    if into.rows.is_empty() {
+        into.rows = other.rows.clone();
+    }
+}
+
+struct MergedProject {
+    stale_base: bool,
+    items: BTreeMap<String, ItemFacts>,
+}
+
+fn merge_facts(facts: &[ProjectFacts]) -> BTreeMap<String, MergedProject> {
+    let mut merged: BTreeMap<String, MergedProject> = BTreeMap::new();
+    for project in facts {
+        let entry = merged
+            .entry(project.project.clone())
+            .or_insert_with(|| MergedProject {
+                stale_base: false,
+                items: BTreeMap::new(),
+            });
+        entry.stale_base |= project.stale_base;
+        for item in &project.items {
+            match entry.items.get_mut(&item.id) {
+                Some(existing) => merge_item(existing, item),
+                None => {
+                    entry.items.insert(item.id.clone(), item.clone());
+                }
+            }
+        }
+    }
+    merged
+}
+
+/// What an item in progress holds, and whether it runs.
+struct Holding {
+    areas: Areas,
+    runs: bool,
+    old_layout: bool,
+}
+
+fn is_ok_end_after_red(row: &JournalRow) -> Option<Phase> {
+    match row {
+        JournalRow::Start(_) => None,
+        JournalRow::End(end) => match (end.result(), end.key().phase()) {
+            (AttemptResult::Ok, Phase::Green) => Some(Phase::Green),
+            (AttemptResult::Ok, Phase::Fix) => Some(Phase::Fix),
+            (AttemptResult::Ok, Phase::Red)
+            | (AttemptResult::WrongTest, _)
+            | (AttemptResult::Refused, _)
+            | (AttemptResult::Failed, _)
+            | (AttemptResult::Interrupted, _) => None,
+        },
+    }
+}
+
+/// Step 4: an ended row that needs a person.
+fn ended_reason(row: &JournalRow) -> Option<PersonReason> {
+    match row {
+        JournalRow::Start(_) => None,
+        JournalRow::End(end) => {
+            let phase = end.key().phase();
+            match end.result() {
+                AttemptResult::Refused => Some(PersonReason::Refused(phase)),
+                AttemptResult::Failed => Some(PersonReason::Failed(phase)),
+                AttemptResult::WrongTest => Some(PersonReason::WrongTest(phase)),
+                AttemptResult::Ok | AttemptResult::Interrupted => None,
+            }
+        }
+    }
+}
+
+/// The two most recent end rows of `phase` are both `interrupted`.
+fn two_interrupts(rows: &[JournalRow], phase: Phase) -> bool {
+    let mut ends = rows.iter().rev().filter_map(|row| match row {
+        JournalRow::End(end) if end.key().phase() == phase => Some(end.result()),
+        JournalRow::Start(_) | JournalRow::End(_) => None,
+    });
+    matches!(
+        (ends.next(), ends.next()),
+        (
+            Some(AttemptResult::Interrupted),
+            Some(AttemptResult::Interrupted)
+        )
+    )
+}
+
+/// Step 8, the resume rule as an allow-list: `None` resumes.
+fn resume_refusal(rows: &[JournalRow]) -> Option<PersonReason> {
+    let Some(last) = rows.last() else {
+        return Some(PersonReason::NoRows);
+    };
+    let phase = last.key().phase();
+    let counted = || {
+        if two_interrupts(rows, phase) {
+            Some(PersonReason::TwoInterrupts(phase))
+        } else {
+            None
+        }
+    };
+    match last {
+        JournalRow::Start(_) => counted(),
+        JournalRow::End(end) => match (end.result(), phase) {
+            (AttemptResult::Ok, Phase::Red) => None,
+            (AttemptResult::Interrupted, Phase::Red | Phase::Green | Phase::Fix) => counted(),
+            (AttemptResult::Ok, Phase::Green | Phase::Fix) => Some(PersonReason::OkEnd(phase)),
+            (AttemptResult::Refused, Phase::Red | Phase::Green | Phase::Fix) => {
+                Some(PersonReason::Refused(phase))
+            }
+            (AttemptResult::Failed, Phase::Red | Phase::Green | Phase::Fix) => {
+                Some(PersonReason::Failed(phase))
+            }
+            (AttemptResult::WrongTest, Phase::Red | Phase::Green | Phase::Fix) => {
+                Some(PersonReason::WrongTest(phase))
+            }
+        },
+    }
+}
+
+fn count(n: usize) -> u32 {
+    u32::try_from(n).unwrap_or(u32::MAX)
+}
+
+/// Pure: reads nothing and writes nothing (item 022's Behavior).
 pub fn plan_queue(
-    _entries: &[QueueEntry],
-    _projects: &[QueueProject],
-    _facts: &[ProjectFacts],
-    _limits: &QueueLimits,
-    _started_here: &[StartedHere],
+    entries: &[QueueEntry],
+    projects: &[QueueProject],
+    facts: &[ProjectFacts],
+    limits: &QueueLimits,
+    started_here: &[StartedHere],
 ) -> QueuePlan {
-    QueuePlan::default()
+    let merged = merge_facts(facts);
+    let mut allowed_by_project: BTreeMap<&str, u32> = BTreeMap::new();
+    for project in projects {
+        let allowed = allowed_by_project
+            .entry(&project.name)
+            .or_insert(project.wip);
+        *allowed = (*allowed).min(project.wip);
+    }
+
+    // What is held before any entry (steps 1 and 2).
+    let mut held: BTreeMap<(String, String), Holding> = BTreeMap::new();
+    for (project, facts) in &merged {
+        for (id, item) in &facts.items {
+            let runs = item.item_lock || item.run_lock;
+            if !(item.worktree || item.old_layout || runs) {
+                continue;
+            }
+            let areas = if item.old_layout {
+                Areas::whole()
+            } else {
+                item.recorded_areas.clone().unwrap_or_else(Areas::whole)
+            };
+            held.insert(
+                (project.clone(), id.clone()),
+                Holding {
+                    areas,
+                    runs,
+                    old_layout: item.old_layout,
+                },
+            );
+        }
+    }
+    let mut live: BTreeSet<(String, String)> = BTreeSet::new();
+    for here in started_here.iter().filter(|here| here.alive) {
+        let key = (here.start.project.clone(), here.start.item.clone());
+        match held.get_mut(&key) {
+            Some(holding) => {
+                holding.areas = holding.areas.join(&here.start.areas);
+                holding.runs = true;
+            }
+            None => {
+                held.insert(
+                    key.clone(),
+                    Holding {
+                        areas: here.start.areas.clone(),
+                        runs: true,
+                        old_layout: false,
+                    },
+                );
+            }
+        }
+        live.insert(key);
+    }
+    let in_progress: Vec<(String, String)> = held.keys().cloned().collect();
+
+    let order = entries
+        .iter()
+        .enumerate()
+        .filter(|(_, entry)| entry.list == QueueList::Now)
+        .chain(
+            entries
+                .iter()
+                .enumerate()
+                .filter(|(_, entry)| entry.list != QueueList::Now),
+        );
+    let mut states: Vec<Option<EntryState>> = vec![None; entries.len()];
+    let mut starts = Vec::new();
+    for (index, entry) in order {
+        let state = decide(
+            entry,
+            &allowed_by_project,
+            &merged,
+            limits,
+            started_here,
+            &mut held,
+            &mut live,
+            &mut starts,
+        );
+        if let Some(slot) = states.get_mut(index) {
+            *slot = Some(state);
+        }
+    }
+    QueuePlan {
+        starts,
+        entries: entries
+            .iter()
+            .zip(states)
+            .map(|(entry, state)| {
+                PlannedEntry::new(
+                    entry.clone(),
+                    state.unwrap_or(EntryState::Waits(WaitReason::NoFacts)),
+                )
+            })
+            .collect(),
+        in_progress,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn decide(
+    entry: &QueueEntry,
+    allowed_by_project: &BTreeMap<&str, u32>,
+    merged: &BTreeMap<String, MergedProject>,
+    limits: &QueueLimits,
+    started_here: &[StartedHere],
+    held: &mut BTreeMap<(String, String), Holding>,
+    live: &mut BTreeSet<(String, String)>,
+    starts: &mut Vec<QueueStart>,
+) -> EntryState {
+    let key = (entry.project.clone(), entry.item.clone());
+    // 1. Unknown project.
+    let Some(&allowed) = allowed_by_project.get(entry.project.as_str()) else {
+        return EntryState::Waits(WaitReason::UnknownProject);
+    };
+    let project = merged.get(&entry.project);
+    let fallback = ItemFacts::new(&entry.item);
+    let item = project
+        .and_then(|project| project.items.get(&entry.item))
+        .unwrap_or(&fallback);
+    // 2. Running.
+    if item.item_lock || item.run_lock || live.contains(&key) {
+        return EntryState::Running;
+    }
+    // 3. No facts.
+    let Some(project) = project else {
+        return EntryState::Waits(WaitReason::NoFacts);
+    };
+    let last = item.rows.last();
+    // 4. An ended row that needs a person.
+    if let Some(reason) = last.and_then(ended_reason) {
+        return EntryState::WaitsForPerson(reason);
+    }
+    // 5. A branch with no checkout.
+    if item.branch && !item.worktree && !item.old_layout {
+        return if last.and_then(is_ok_end_after_red).is_some() {
+            EntryState::Done
+        } else {
+            EntryState::WaitsForPerson(PersonReason::BranchExists)
+        };
+    }
+    // 6. The old layout.
+    if item.old_layout {
+        return EntryState::WaitsForPerson(PersonReason::OldLayout);
+    }
+    // 7. An `ok` end after red.
+    if let Some(phase) = last.and_then(is_ok_end_after_red) {
+        return EntryState::WaitsForPerson(PersonReason::OkEnd(phase));
+    }
+    // 8. The resume rule.
+    let resume = item.worktree;
+    if resume && let Some(reason) = resume_refusal(&item.rows) {
+        return EntryState::WaitsForPerson(reason);
+    }
+    // 9. Not in Now.
+    if entry.list != QueueList::Now {
+        return EntryState::Waits(WaitReason::NotInNow);
+    }
+    // 10. Started already.
+    if started_here
+        .iter()
+        .any(|here| here.start.project == entry.project && here.start.item == entry.item)
+    {
+        return EntryState::Waits(WaitReason::StartedAlready);
+    }
+    // 11. The stale base.
+    if !resume && project.stale_base {
+        return EntryState::Waits(WaitReason::StaleBase);
+    }
+    // 12. The area lock.
+    let areas = item.areas.clone();
+    let holder = held
+        .iter()
+        .filter(|((p, i), _)| *p == entry.project && *i != entry.item)
+        .filter(|(_, holding)| !resume || holding.runs || holding.old_layout)
+        .find_map(|((_, i), holding)| {
+            areas
+                .shared_with(&holding.areas)
+                .map(|area| (i.clone(), area))
+        });
+    if let Some((holder, area)) = holder {
+        return EntryState::Waits(WaitReason::AreaHeld { holder, area });
+    }
+    if !resume {
+        // 13. The project limit.
+        let used = count(held.keys().filter(|(p, _)| *p == entry.project).count());
+        if used >= allowed {
+            return EntryState::Waits(WaitReason::ProjectLimit { used, allowed });
+        }
+        // 14. The overall limit.
+        let used = count(held.len());
+        if used >= limits.wip {
+            return EntryState::Waits(WaitReason::OverallLimit {
+                used,
+                allowed: limits.wip,
+            });
+        }
+    }
+    // 15. Start.
+    let kind = if resume {
+        StartKind::Resume
+    } else {
+        StartKind::Fresh
+    };
+    starts.push(QueueStart::new(
+        &entry.project,
+        &entry.item,
+        kind,
+        areas.clone(),
+    ));
+    match held.get_mut(&key) {
+        Some(holding) => {
+            holding.areas = holding.areas.join(&areas);
+            holding.runs = true;
+        }
+        None => {
+            held.insert(
+                key.clone(),
+                Holding {
+                    areas,
+                    runs: true,
+                    old_layout: false,
+                },
+            );
+        }
+    }
+    live.insert(key);
+    EntryState::CanStart(kind)
 }

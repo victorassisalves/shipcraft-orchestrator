@@ -1989,6 +1989,8 @@ pub use pack::*;
 
 mod numbers;
 pub use numbers::*;
+mod slots;
+pub use slots::*;
 
 /// The default round caps for a run.
 pub const DEFAULT_CAPS: Caps = Caps { ci: 2, review: 2 };

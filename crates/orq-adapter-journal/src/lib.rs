@@ -591,3 +591,6 @@ impl orq_core::JournalReader for JournalFiles {
         Ok(Some(JournalRead::new(&shown, rows, skipped)))
     }
 }
+
+mod slots;
+pub use slots::SlotFiles;

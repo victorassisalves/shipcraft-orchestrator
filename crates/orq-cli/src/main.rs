@@ -318,13 +318,15 @@ fn finish(result: Result<(), String>) -> ! {
 }
 
 /// `run_with_fixes` in the checkout `dir`, with today's ports on that path and the shared
-/// agent runner and journal.
+/// agent runner and journal; with `pack`, every session gets a context pack read from that
+/// checkout and kept by the journal (item 018).
 fn run_item(
     dir: &str,
     item: &str,
     base: &str,
     agents: &AgentCli,
     journal: &JournalFiles,
+    pack: bool,
     progress: &mut dyn FnMut(&str),
 ) -> Result<ItemRun, Refusal> {
     let path = Path::new(dir);
@@ -339,7 +341,10 @@ fn run_item(
     let pr = PrPorts::new(&green, &shipcraft, &gh, &SystemClock);
     let journaled = JournalPorts::new(&pr, &git, journal, journal, &SystemClock);
     let resume = ResumePorts::new(&journaled, agents);
-    let ports = FixPorts::new(&resume, &shipcraft, &gh, &git);
+    let mut ports = FixPorts::new(&resume, &shipcraft, &gh, &git);
+    if pack {
+        ports = ports.with_packs(&items, journal);
+    }
     orq_core::run_with_fixes(dir, item, base, SESSION_TIMEOUT, POLL, &ports, progress)
 }
 
@@ -349,6 +354,7 @@ fn run_item(
 struct Checkout<'a> {
     agents: &'a AgentCli,
     journal: &'a JournalFiles,
+    pack: bool,
 }
 impl ItemCheckout for Checkout<'_> {
     fn run(&self, run: &CheckoutRun, progress: &mut dyn FnMut(&str)) -> Result<ItemRun, Refusal> {
@@ -358,6 +364,7 @@ impl ItemCheckout for Checkout<'_> {
             run.base(),
             self.agents,
             self.journal,
+            self.pack,
             progress,
         );
         if INTERRUPTED.load(Ordering::SeqCst) {
@@ -375,12 +382,15 @@ fn usage() -> ExitCode {
 fn run(args: &[String]) -> ExitCode {
     let mut dry_run = false;
     let mut worktree = false;
+    let mut pack = false;
     let mut positional = Vec::new();
     for arg in args {
         if arg == "--dry-run" {
             dry_run = true;
         } else if arg == "--worktree" {
             worktree = true;
+        } else if arg == "--pack" {
+            pack = true;
         } else if arg.starts_with('-') {
             return usage();
         } else {
@@ -426,6 +436,7 @@ fn run(args: &[String]) -> ExitCode {
             let checkout = Checkout {
                 agents: &agents,
                 journal: &journal,
+                pack,
             };
             let ports = WorktreePorts::new(&items, &git, &git, &lock, &SystemClock, &checkout);
             orq_core::run_in_worktree(project, item, BASE, &ports, &mut progress)
@@ -437,7 +448,7 @@ fn run(args: &[String]) -> ExitCode {
                 drop(stdout);
                 follow(line);
             };
-            run_item(project, item, BASE, &agents, &journal, &mut progress)
+            run_item(project, item, BASE, &agents, &journal, pack, &mut progress)
         };
         finish(result.map(|_| ()).map_err(|refusal| refusal.to_string()));
     }

@@ -8,6 +8,7 @@ Working name of the command: `orq`. The name is an open question.
 
 - `orq run <project> <item>`: takes one item through the pipeline.
 - `orq run <project> <item> --worktree` runs the item in its own git worktree, `<main checkout>.orq/item-<id>`, and removes it after the merge (item 017).
+- `orq run <project> <item> --pack` gives each session a context pack and records its version (item 018).
 - `orq status [--json]`: items, state, phase attempt, what each is waiting for.
 - `orq pending [--json]`: what needs a person, with the evidence.
 - `orq answer <pending> <choice>`: resolves a pending decision.

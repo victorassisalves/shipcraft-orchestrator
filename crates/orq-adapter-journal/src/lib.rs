@@ -188,6 +188,14 @@ fn row_json(row: &JournalRow) -> Value {
                 object.insert("reason".into(), json!(reason.name()));
                 object.insert("head".into(), json!(head.as_str()));
             }
+            // Item 018 choice 6: only a row with a pack has guides.
+            if let (Some(guides), Value::Object(object)) = (start.guides(), &mut row) {
+                let guides: Map<String, Value> = guides
+                    .iter()
+                    .map(|(path, version)| (path.clone(), json!(version)))
+                    .collect();
+                object.insert("guides".into(), Value::Object(guides));
+            }
             row
         }
         JournalRow::End(end) => {
@@ -279,6 +287,15 @@ fn parse_row(object: &Map<String, Value>) -> Option<JournalRow> {
                 let reason = FixReason::parse(object.get("reason")?.as_str()?)?;
                 let head = Sha::parse(object.get("head")?.as_str()?)?;
                 start = start.with_fix(reason, head);
+            }
+            // Item 018: an object of strings, or a line this orq does not read.
+            if let Some(guides) = object.get("guides") {
+                let guides = guides.as_object()?;
+                let mut pairs: Vec<(&str, &str)> = vec![];
+                for (path, version) in guides {
+                    pairs.push((path.as_str(), version.as_str()?));
+                }
+                start = start.with_guides(&pairs);
             }
             Some(JournalRow::Start(start))
         }
@@ -485,5 +502,62 @@ impl RunLock for JournalFiles {
         if let Some(file) = self.state().lock.take() {
             release_file(file);
         }
+    }
+}
+
+/// Item 018: a pack failure of this adapter.
+fn pack_error(detail: String) -> ToolError {
+    ToolError::Failed {
+        what: "pack".into(),
+        detail,
+    }
+}
+
+impl orq_core::PackStore for JournalFiles {
+    /// Writes the pack to a part file beside its name, then renames it over the name, so a
+    /// signal never leaves a partial `<version>.txt` (item 018). Nothing goes to `TMPDIR`.
+    fn keep(
+        &self,
+        common_dir: &Path,
+        item: &str,
+        pack: &orq_core::Pack,
+    ) -> Result<PathBuf, ToolError> {
+        if item.is_empty()
+            || item == "."
+            || item == ".."
+            || item
+                .chars()
+                .any(|c| c == '/' || c == '\\' || c.is_control())
+        {
+            let shown: String = item.chars().filter(|c| !c.is_control()).collect();
+            return Err(pack_error(format!("item id {shown} cannot name a folder")));
+        }
+        let folder = common_dir.join("orq/items").join(item).join("packs");
+        let version = pack.version();
+        let path = folder.join(format!("{version}.txt"));
+        let failed =
+            |e: std::io::Error| pack_error(format!("cannot write {}: {e}", path.display()));
+        fs::create_dir_all(&folder).map_err(failed)?;
+        let part = folder.join(format!(".{version}.txt.{}.part", std::process::id()));
+        let written = (|| {
+            // A part file left by an earlier signal is replaced, never followed.
+            if fs::symlink_metadata(&part).is_ok() {
+                fs::remove_file(&part)?;
+            }
+            let mut file = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&part)?;
+            file.write_all(pack.text().as_bytes())?;
+            file.sync_all()?;
+            fs::rename(&part, &path)
+        })();
+        if let Err(e) = written {
+            if fs::symlink_metadata(&part).is_ok() {
+                let _ = fs::remove_file(&part);
+            }
+            return Err(failed(e));
+        }
+        Ok(path)
     }
 }

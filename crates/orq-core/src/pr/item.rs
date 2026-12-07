@@ -202,7 +202,10 @@ pub(super) fn item_lane(
     // 5 and 6. The one session, the green role's (choices 1 and 2).
     let green_role = plan.green();
     progress(&format!("orq: green started: {green_role}"));
-    let prompt = MechanicalPrompt::new(spec, path).to_string();
+    let prompt = match rows.pack(PackKind::Mechanical, spec, path, None, progress)? {
+        Some(text) => text,
+        None => MechanicalPrompt::new(spec, path).to_string(),
+    };
     let request = session_request(
         &*rows,
         SessionRequest::new(green_role, Phase::Green, &root, &prompt, timeout),

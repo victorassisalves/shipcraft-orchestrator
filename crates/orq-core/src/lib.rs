@@ -1017,6 +1017,19 @@ trait Rows {
     fn fixes(&mut self) -> Option<&mut dyn Fixes> {
         None
     }
+    /// Item 018: the session's context pack, built and kept right after its `started` line
+    /// and before its start row; its text is the session's prompt. `Ok(None)` without packs:
+    /// the caller builds today's prompt. `red`: the lock and RED commit a GREEN starts from.
+    fn pack(
+        &mut self,
+        _kind: PackKind,
+        _spec: &ItemSpec,
+        _path: &str,
+        _red: Option<(&str, Option<Sha>)>,
+        _progress: &mut dyn FnMut(&str),
+    ) -> Result<Option<String>, Refusal> {
+        Ok(None)
+    }
 }
 
 /// A phase's session request, with the session dir `rows` gives.
@@ -1378,7 +1391,10 @@ fn red_steps(
 
     // 12 and 13. The RED session.
     progress(&format!("orq: red started: {red_role}"));
-    let prompt = PhasePrompt::new(Phase::Red, &brief, spec, path).to_string();
+    let prompt = match rows.pack(PackKind::Red, spec, path, None, progress)? {
+        Some(text) => text,
+        None => PhasePrompt::new(Phase::Red, &brief, spec, path).to_string(),
+    };
     let request = session_request(
         &*rows,
         SessionRequest::new(red_role, Phase::Red, &root, &prompt, timeout),
@@ -1671,7 +1687,11 @@ fn green_after_red(
     // 5 and 6. The GREEN session.
     let green_role = plan.green();
     progress(&format!("orq: green started: {green_role}"));
-    let prompt = PhasePrompt::new(Phase::Green, &green_brief, spec, path).to_string();
+    let red_start = Some((lock.as_str(), red_commit));
+    let prompt = match rows.pack(PackKind::Green, spec, path, red_start, progress)? {
+        Some(text) => text,
+        None => PhasePrompt::new(Phase::Green, &green_brief, spec, path).to_string(),
+    };
     let request = session_request(
         &*rows,
         SessionRequest::new(green_role, Phase::Green, &root, &prompt, timeout),
@@ -1939,3 +1959,6 @@ pub use fix::*;
 
 mod worktree;
 pub use worktree::*;
+
+mod pack;
+pub use pack::*;

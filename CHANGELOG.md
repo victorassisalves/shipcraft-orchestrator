@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.2.0...shipcraft-orchestrator-v0.3.0) (2026-12-07)
+
+
+### Features
+
+* item 022, A pure planner decides which Now items start and why the others wait (0.2 Flow) ([#28](https://github.com/victorassisalves/shipcraft-orchestrator/issues/28)) ([55119ab](https://github.com/victorassisalves/shipcraft-orchestrator/commit/55119ab35dea2fb4504cd8b04f2d20e648287e30))
+
 ## [0.2.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.1.0...shipcraft-orchestrator-v0.2.0) (2026-12-07)
 
 

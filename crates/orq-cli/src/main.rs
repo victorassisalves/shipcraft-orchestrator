@@ -10,9 +10,9 @@ use orq_adapter_notify::CommandNotifier;
 use orq_adapter_shipcraft::ShipcraftCli;
 use orq_core::{
     AttemptEnd, AttemptNumbers, AttemptResult, AttemptStart, Caps, CheckoutRun, Clock, FixPorts,
-    GreenPorts, ItemCheckout, ItemNumbers, ItemRun, JournalPorts, NOT_MEASURED, Numbers, PrPorts,
-    Refusal, ResumePorts, RunPorts, Sha, Sums, Timestamp, Tokens, WallClock, WorktreePorts,
-    interrupted_fix_refusal, interrupted_pr_refusal, interrupted_refusal,
+    GreenPorts, ItemCheckout, ItemNumbers, ItemRun, ItemSource, JournalPorts, NOT_MEASURED,
+    Numbers, PrPorts, Refusal, ResumePorts, RunPorts, Sha, Sums, Timestamp, Tokens, WallClock,
+    WorktreePorts, interrupted_fix_refusal, interrupted_pr_refusal, interrupted_refusal,
 };
 use serde_json::{Map, Value, json};
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
@@ -546,7 +546,12 @@ fn run(args: &[String]) -> ExitCode {
             merge_wait,
             notifier: notifier.as_ref(),
         };
-        let agents = Arc::new(AgentCli::new());
+        // Item 029: every session gets `ORQ_SESSION=<item id>`.
+        let session_item = items
+            .load(item)
+            .map(|spec| spec.id().to_owned())
+            .unwrap_or_else(|_| item.to_owned());
+        let agents = Arc::new(AgentCli::new().with_item(&session_item));
         let journal = Arc::new(JournalFiles::new());
         let watched = watch_signals(Arc::clone(&agents), Arc::clone(&journal), notifier.clone());
         if let Err(error) = watched {

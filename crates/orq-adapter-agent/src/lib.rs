@@ -105,7 +105,8 @@ impl AgentCli {
     }
 
     /// `codex` and `claude` from the PATH of the child's environment (`Missing { program: "codex" }`
-    /// or `"claude"`); the child gets orq's environment minus every `SHIPCRAFT_*` variable.
+    /// or `"claude"`); the child gets orq's environment minus every `SHIPCRAFT_*` variable,
+    /// with `ORQ_SESSION` set as `with_item` says.
     pub fn new() -> AgentCli {
         Self {
             codex: PathBuf::from("codex"),
@@ -148,8 +149,14 @@ impl AgentCli {
             Some(vars) => vars.clone(),
             None => std::env::vars_os().collect(),
         };
+        let marker = match self.item.as_deref() {
+            Some(item) if !item.is_empty() => item,
+            _ => "1",
+        };
         base.into_iter()
             .filter(|(name, _)| !name.as_encoded_bytes().starts_with(b"SHIPCRAFT_"))
+            .filter(|(name, _)| name != SESSION_MARKER)
+            .chain([(OsString::from(SESSION_MARKER), OsString::from(marker))])
             .collect()
     }
 }

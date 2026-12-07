@@ -92,14 +92,30 @@ impl SlotState {
 pub trait SlotProbe {
     fn probe_slot(&self, kind: SlotKind, index: u32) -> SlotState;
 }
+
+/// Item 027 choice 11: the recorded areas that count, or `None` (the whole project).
 pub fn held_areas(
     item_lock: Option<&ItemLockState>,
     run_lock: bool,
     rows: &[JournalRow],
 ) -> Option<Areas> {
-    let _ = (item_lock, run_lock, rows);
-    None
+    let state = item_lock?;
+    let holder = state.holder()?;
+    if state.held() {
+        return Some(holder.areas().clone());
+    }
+    if run_lock {
+        return None;
+    }
+    let last_start = rows.iter().rev().find_map(|row| match row {
+        JournalRow::Start(start) if start.key().item() == holder.id() => Some(start.at()),
+        JournalRow::Start(_) | JournalRow::End(_) => None,
+    })?;
+    (last_start >= holder.since()).then(|| holder.areas().clone())
 }
+
+/// Item 028 choice 5: `plan_queue`, with an overall limit of 0 while `unread` is true.
+/// `orq status` and `orq queue` (item 030) both call it.
 pub fn plan_queue_failing_closed(
     entries: &[QueueEntry],
     projects: &[QueueProject],
@@ -108,10 +124,16 @@ pub fn plan_queue_failing_closed(
     started_here: &[StartedHere],
     unread: bool,
 ) -> QueuePlan {
-    let _ = (facts, unread);
-    plan_queue(entries, projects, &[], limits, started_here)
+    if unread {
+        let closed = QueueLimits::new(0, limits.sessions(), limits.runners());
+        plan_queue(entries, projects, facts, &closed, started_here)
+    } else {
+        plan_queue(entries, projects, facts, limits, started_here)
+    }
 }
-#[allow(dead_code)]
+
+/// The ports `gather_project` reads (item 028). `new` never gains an argument; a later port
+/// comes as an optional `with_<port>(self, &'a dyn <Port>) -> Self` builder.
 pub struct StatusPorts<'a> {
     git: &'a dyn ProjectGit,
     journal: &'a dyn JournalReader,
@@ -136,6 +158,8 @@ impl<'a> StatusPorts<'a> {
         }
     }
 }
+
+/// One item of a project as the view sees it (item 028).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ItemStatus {
     id: String,
@@ -152,6 +176,23 @@ pub struct ItemStatus {
     rows: Vec<JournalRow>,
 }
 impl ItemStatus {
+    /// Only the id; every other fact empty.
+    fn bare(id: &str) -> Self {
+        Self {
+            id: id.into(),
+            areas: Areas::whole(),
+            item_file_error: None,
+            worktree: None,
+            old_layout: false,
+            branches: Vec::new(),
+            item_lock: None,
+            item_lock_error: None,
+            run_lock: None,
+            run_lock_error: None,
+            held_areas: None,
+            rows: Vec::new(),
+        }
+    }
     pub fn id(&self) -> &str {
         &self.id
     }
@@ -188,10 +229,37 @@ impl ItemStatus {
     pub fn rows(&self) -> &[JournalRow] {
         &self.rows
     }
+    /// Whether its item lock is held or cannot be read.
+    fn item_lock_counts(&self) -> bool {
+        self.item_lock.as_ref().is_some_and(ItemLockState::held) || self.item_lock_error.is_some()
+    }
     pub fn facts(&self) -> ItemFacts {
-        ItemFacts::new(&self.id)
+        let mut facts = ItemFacts::new(&self.id)
+            .with_areas(self.areas.clone())
+            .with_rows(&self.rows);
+        if self.worktree.is_some() {
+            facts = facts.with_worktree();
+        }
+        if self.old_layout {
+            facts = facts.with_old_layout();
+        }
+        if !self.branches.is_empty() {
+            facts = facts.with_branch();
+        }
+        if self.item_lock_counts() {
+            facts = facts.with_item_lock();
+        }
+        if self.run_lock.is_some() || self.run_lock_error.is_some() {
+            facts = facts.with_run_lock();
+        }
+        if let Some(areas) = &self.held_areas {
+            facts = facts.with_recorded_areas(areas.clone());
+        }
+        facts
     }
 }
+
+/// One project as the view sees it (item 028).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProjectView {
     name: String,
@@ -199,6 +267,8 @@ pub struct ProjectView {
     wip: u32,
     problem: Option<String>,
     items: Vec<ItemStatus>,
+    /// The branch of `git worktree list`'s first record.
+    main_branch: Option<String>,
 }
 impl ProjectView {
     pub fn name(&self) -> &str {
@@ -207,32 +277,288 @@ impl ProjectView {
     pub fn path(&self) -> &Path {
         &self.path
     }
+    /// The project's work-in-progress limit, `QueueProject::wip()`.
     pub fn wip(&self) -> u32 {
         self.wip
     }
     pub fn problem(&self) -> Option<&str> {
         self.problem.as_deref()
     }
+    /// Sorted by id. With a problem: only the ids given, each with its item-lock probe.
     pub fn items(&self) -> &[ItemStatus] {
         &self.items
     }
+    /// `None` with a problem.
     pub fn facts(&self) -> Option<ProjectFacts> {
-        None
+        if self.problem.is_some() {
+            return None;
+        }
+        Some(
+            self.items
+                .iter()
+                .fold(ProjectFacts::new(&self.name), |facts, item| {
+                    facts.with_item(item.facts())
+                }),
+        )
+    }
+    fn item(&self, id: &str) -> Option<&ItemStatus> {
+        self.items.iter().find(|item| item.id == id)
     }
 }
+
+/// A tool error as one line (item 028, "`gather_project`").
+fn tool(e: &ToolError) -> String {
+    match e {
+        ToolError::Failed { what, detail } => format!("{what} failed: {detail}"),
+        ToolError::Missing { program } => format!("{program} is not installed or not on PATH"),
+        ToolError::Refused(refusal) => refusal.what().to_string(),
+    }
+}
+
+/// An item id: 1 to 40 of `a` to `z`, `0` to `9` and `_`, first a letter or a digit.
+fn is_item_id(id: &str) -> bool {
+    let bytes = id.as_bytes();
+    (1..=40).contains(&bytes.len())
+        && bytes
+            .iter()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'_')
+        && bytes[0] != b'_'
+}
+
+/// The item id of a branch `item/<id>-...`, when it is one.
+fn branch_item(branch: &str) -> Option<&str> {
+    let rest = branch.strip_prefix("item/")?;
+    let (id, _) = rest.split_once('-')?;
+    is_item_id(id).then_some(id)
+}
+
+fn item_file_error(id: &str, e: &ItemError) -> String {
+    match e {
+        ItemError::NotFound { .. } => format!("no item file docs/items/item-{id}-*.md"),
+        ItemError::Ambiguous { paths, .. } => format!("several item files: {}", paths.join(", ")),
+        ItemError::Unreadable { path, detail } => format!("{path}: {detail}"),
+    }
+}
+
+/// Item lock of one id: `(state, error)`.
+fn probe_item_lock(
+    ports: &StatusPorts<'_>,
+    project: &str,
+    id: &str,
+) -> (Option<ItemLockState>, Option<String>) {
+    match ports.item_locks.probe(project, id) {
+        Ok(state) => (state, None),
+        Err(e) => (None, Some(tool(&e))),
+    }
+}
+
+/// What steps 2 to 11 read for a project with no problem.
+struct Read {
+    items: Vec<ItemStatus>,
+    main_branch: Option<String>,
+}
+
+/// Steps 1 to 11; `Err` is the project's problem.
+fn read_project(
+    project: &QueueProject,
+    ids: &[&str],
+    ports: &StatusPorts<'_>,
+) -> Result<Read, String> {
+    let name = project.name();
+    let git = ports.git;
+    // 1.
+    if project.path().is_none() {
+        return Err(format!("the queue file gives no path for project {name}"));
+    }
+    // 2.
+    let root = git.root().map_err(|e| tool(&e))?;
+    // 3.
+    let records = git.list().map_err(|e| tool(&e))?;
+    let Some(first) = records.first() else {
+        return Err("git worktree list listed no worktree".into());
+    };
+    if first.path() != root {
+        return Err(format!(
+            "{} is a linked worktree of {}; list the main checkout in the queue file",
+            root.display(),
+            first.path().display()
+        ));
+    }
+    // 4.
+    let branches = git.item_branches().map_err(|e| tool(&e))?;
+    // 5.
+    let git_dir = git.git_dir().map_err(|e| tool(&e))?;
+    let common_dir = git.common_dir().map_err(|e| tool(&e))?;
+    // 6.
+    let rows = match ports.journal.read(&common_dir) {
+        Ok(None) => Vec::new(),
+        Ok(Some(read)) if read.skipped().is_empty() => read.rows().to_vec(),
+        Ok(Some(read)) => {
+            let lines: Vec<String> = read.skipped().iter().map(u64::to_string).collect();
+            return Err(format!(
+                "the attempt journal {} has lines orq cannot read: {}; once no orq run is going, \
+                 a person fixes or removes those lines",
+                read.path(),
+                lines.join(", ")
+            ));
+        }
+        Err(e) => {
+            let detail = match &e {
+                ToolError::Failed { detail, .. } => detail.clone(),
+                other => tool(other),
+            };
+            return Err(format!("the attempt journal cannot be read: {detail}"));
+        }
+    };
+    // 8.
+    let main_branch = first.branch().map(str::to_string);
+    let old_layout = first.branch().and_then(branch_item).map(str::to_string);
+    // 7.
+    let main_lock = match ports.run_locks.probe_run_lock(&git_dir) {
+        Err(e) => return Err(tool(&e)),
+        Ok(None) => None,
+        Ok(Some(holder)) => match holder.item().filter(|item| is_item_id(item)) {
+            Some(item) => Some((item.to_string(), holder)),
+            None => match &old_layout {
+                Some(id) => Some((id.clone(), holder)),
+                None => {
+                    return Err(format!(
+                        "a run holds {} and its holder line is not one orq can read",
+                        holder.path()
+                    ));
+                }
+            },
+        },
+    };
+    // 9.
+    let main_path = first.path();
+    let orq_dir = match (main_path.parent(), main_path.file_name()) {
+        (Some(parent), Some(file)) => {
+            let mut folder = file.to_os_string();
+            folder.push(".orq");
+            Some(parent.join(folder))
+        }
+        _ => None,
+    };
+    let mut worktrees: Vec<(String, &WorktreeEntry)> = Vec::new();
+    for record in records.iter().skip(1) {
+        let path = record.path();
+        if orq_dir.is_none() || path.parent() != orq_dir.as_deref() {
+            continue;
+        }
+        let Some(id) = path
+            .file_name()
+            .and_then(|file| file.to_str())
+            .and_then(|file| file.strip_prefix("item-"))
+            .filter(|id| is_item_id(id))
+        else {
+            continue;
+        };
+        if !worktrees.iter().any(|(known, _)| known == id) {
+            worktrees.push((id.to_string(), record));
+        }
+    }
+    // 10.
+    let mut all: Vec<String> = ids.iter().map(|id| (*id).to_string()).collect();
+    all.extend(worktrees.iter().map(|(id, _)| id.clone()));
+    all.extend(old_layout.iter().cloned());
+    all.extend(main_lock.iter().map(|(id, _)| id.clone()));
+    all.sort();
+    all.dedup();
+    // 11.
+    let items = all
+        .iter()
+        .map(|id| {
+            let mut item = ItemStatus::bare(id);
+            (item.item_lock, item.item_lock_error) = probe_item_lock(ports, name, id);
+            let record = worktrees
+                .iter()
+                .find(|(known, _)| known == id)
+                .map(|(_, record)| *record);
+            if let Some(record) = record
+                && !record.prunable()
+                && !item.item_lock_counts()
+            {
+                match git.worktree_git_dir(record.path()) {
+                    Ok(dir) => match ports.run_locks.probe_run_lock(&dir) {
+                        Ok(holder) => item.run_lock = holder,
+                        Err(e) => item.run_lock_error = Some(tool(&e)),
+                    },
+                    Err(e) => item.run_lock_error = Some(tool(&e)),
+                }
+            }
+            match ports.items.load(id) {
+                Ok(spec) => item.areas = spec.areas().clone(),
+                Err(e) => item.item_file_error = Some(item_file_error(id, &e)),
+            }
+            item.worktree = record.map(|record| record.path().to_path_buf());
+            item.old_layout = old_layout.as_deref() == Some(id.as_str());
+            let prefix = format!("item/{id}-");
+            item.branches = branches
+                .iter()
+                .filter(|branch| branch.starts_with(&prefix))
+                .cloned()
+                .collect();
+            if item.run_lock.is_none()
+                && let Some((_, holder)) = main_lock.as_ref().filter(|(known, _)| known == id)
+            {
+                item.run_lock = Some(holder.clone());
+            }
+            item.rows = rows
+                .iter()
+                .filter(|row| row.key().item() == id)
+                .cloned()
+                .collect();
+            item.held_areas = if item.item_lock_error.is_some() || item.run_lock_error.is_some() {
+                None
+            } else {
+                held_areas(item.item_lock.as_ref(), item.run_lock.is_some(), &item.rows)
+            };
+            item
+        })
+        .collect();
+    Ok(Read { items, main_branch })
+}
+
+/// Reads one project's facts without writing (item 028).
 pub fn gather_project(
     project: &QueueProject,
-    _ids: &[&str],
-    _ports: &StatusPorts<'_>,
+    ids: &[&str],
+    ports: &StatusPorts<'_>,
 ) -> ProjectView {
-    ProjectView {
+    let mut view = ProjectView {
         name: project.name().into(),
         path: project.path().unwrap_or(Path::new("")).into(),
         wip: project.wip(),
-        problem: Some("stub".into()),
-        items: vec![],
+        problem: None,
+        items: Vec::new(),
+        main_branch: None,
+    };
+    match read_project(project, ids, ports) {
+        Ok(read) => {
+            view.items = read.items;
+            view.main_branch = read.main_branch;
+        }
+        Err(problem) => {
+            let mut sorted: Vec<&str> = ids.to_vec();
+            sorted.sort_unstable();
+            sorted.dedup();
+            view.items = sorted
+                .into_iter()
+                .map(|id| {
+                    let mut item = ItemStatus::bare(id);
+                    (item.item_lock, item.item_lock_error) =
+                        probe_item_lock(ports, project.name(), id);
+                    item
+                })
+                .collect();
+            view.problem = Some(problem);
+        }
     }
+    view
 }
+
+/// One queue entry as the view shows it (item 028).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StatusEntry {
     entry: QueueEntry,
@@ -245,8 +571,46 @@ pub struct StatusEntry {
     text: String,
 }
 impl StatusEntry {
+    fn new(entry: &QueueEntry, word: &'static str, text: String) -> Self {
+        Self {
+            entry: entry.clone(),
+            word,
+            start: None,
+            reason: None,
+            phase: None,
+            holder: None,
+            area: None,
+            text,
+        }
+    }
+    fn waits(entry: &QueueEntry, reason: &'static str, text: String) -> Self {
+        Self {
+            reason: Some(reason),
+            ..Self::new(entry, "waits", text)
+        }
+    }
+    fn person(
+        entry: &QueueEntry,
+        reason: &'static str,
+        phase: Option<Phase>,
+        text: String,
+    ) -> Self {
+        Self {
+            reason: Some(reason),
+            phase,
+            ..Self::new(entry, "waits_for_person", text)
+        }
+    }
     pub fn entry(&self) -> &QueueEntry {
         &self.entry
+    }
+    /// "now", "next" or "later".
+    pub fn list(&self) -> &'static str {
+        match self.entry.list() {
+            QueueList::Now => "now",
+            QueueList::Next => "next",
+            QueueList::Later => "later",
+        }
     }
     pub fn word(&self) -> &'static str {
         self.word
@@ -269,19 +633,17 @@ impl StatusEntry {
     pub fn text(&self) -> &str {
         &self.text
     }
-    pub fn list(&self) -> &'static str {
-        match self.entry.list() {
-            QueueList::Now => "now",
-            QueueList::Next => "next",
-            QueueList::Later => "later",
-        }
-    }
 }
+
+/// `orq status`'s view (item 028).
 #[derive(Debug, Clone, PartialEq)]
 pub struct StatusView {
     file: PathBuf,
     limits: QueueLimits,
     projects: Vec<ProjectView>,
+    /// The file's work-in-progress limit of each project of `projects`, in order.
+    allowed: Vec<u32>,
+    unread: bool,
     entries: Vec<StatusEntry>,
     in_progress: Vec<(String, String)>,
     sessions: Vec<SlotState>,
@@ -290,6 +652,11 @@ pub struct StatusView {
 impl StatusView {
     pub fn file(&self) -> &Path {
         &self.file
+    }
+    pub fn folder(&self) -> PathBuf {
+        let mut folder = self.file.as_os_str().to_owned();
+        folder.push(".orq");
+        folder.into()
     }
     pub fn limits(&self) -> QueueLimits {
         self.limits
@@ -303,16 +670,23 @@ impl StatusView {
     pub fn in_progress(&self) -> &[(String, String)] {
         &self.in_progress
     }
-    pub fn folder(&self) -> PathBuf {
-        let mut p = self.file.as_os_str().to_owned();
-        p.push(".orq");
-        p.into()
-    }
     pub fn wip_used(&self) -> Option<u32> {
-        None
+        if self.unread {
+            return None;
+        }
+        Some(count(self.in_progress.len()))
     }
-    pub fn project_wip_used(&self, _name: &str) -> Option<u32> {
-        None
+    pub fn project_wip_used(&self, name: &str) -> Option<u32> {
+        let project = self.projects.iter().find(|project| project.name == name)?;
+        if project.problem.is_some() {
+            return None;
+        }
+        Some(count(
+            self.in_progress
+                .iter()
+                .filter(|(project, _)| project == name)
+                .count(),
+        ))
     }
     pub fn slots(&self, kind: SlotKind) -> &[SlotState] {
         match kind {
@@ -320,27 +694,349 @@ impl StatusView {
             SlotKind::Runner => &self.runners,
         }
     }
-    pub fn slots_used(&self, _kind: SlotKind) -> u32 {
-        0
+    pub fn slots_used(&self, kind: SlotKind) -> u32 {
+        count(
+            self.slots(kind)
+                .iter()
+                .filter(|slot| slot.name() != "free")
+                .count(),
+        )
+    }
+    fn project(&self, name: &str) -> Option<&ProjectView> {
+        self.projects.iter().find(|project| project.name == name)
     }
 }
+
+fn count(n: usize) -> u32 {
+    u32::try_from(n).unwrap_or(u32::MAX)
+}
+
+/// `*` when whole, else the names joined by `,`.
+fn areas_text(areas: &Areas) -> String {
+    if areas.is_whole() {
+        "*".into()
+    } else {
+        areas.names().join(",")
+    }
+}
+
+/// Every control character but tab dropped.
+fn shown(text: &str) -> String {
+    crate::resume::clean(text)
+}
+
 impl fmt::Display for StatusView {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("stub")
+        let mut lines: Vec<String> = Vec::new();
+        lines.push(format!(
+            "orq status of {}",
+            shown(&self.file.display().to_string())
+        ));
+        let used = self
+            .wip_used()
+            .map_or_else(|| "?".to_string(), |n| n.to_string());
+        lines.push(format!(
+            "limits: work in progress {used} of {}, sessions {} of {}, runners {} of {}",
+            self.limits.wip(),
+            self.slots_used(SlotKind::Session),
+            self.limits.sessions(),
+            self.slots_used(SlotKind::Runner),
+            self.limits.runners()
+        ));
+        for (project, allowed) in self.projects.iter().zip(&self.allowed) {
+            let head = format!(
+                "project {} {}",
+                shown(&project.name),
+                shown(&project.path.display().to_string())
+            );
+            if let Some(problem) = &project.problem {
+                lines.push(format!("{head}: cannot be read: {}", shown(problem)));
+                continue;
+            }
+            let held: Vec<String> = self
+                .in_progress
+                .iter()
+                .filter(|(name, _)| *name == project.name)
+                .map(|(_, id)| {
+                    let areas = match project.item(id) {
+                        Some(item) if !item.old_layout => {
+                            item.held_areas.as_ref().map_or("*".into(), areas_text)
+                        }
+                        _ => "*".into(),
+                    };
+                    format!("{} ({})", shown(id), shown(&areas))
+                })
+                .collect();
+            let mut line = format!("{head}: work in progress {} of {allowed}", held.len());
+            if !held.is_empty() {
+                line.push_str(": ");
+                line.push_str(&held.join(", "));
+            }
+            lines.push(line);
+        }
+        for kind in [SlotKind::Session, SlotKind::Runner] {
+            for (k, slot) in self.slots(kind).iter().enumerate() {
+                if slot.name() == "free" {
+                    continue;
+                }
+                let state = match (slot.name(), slot.pid(), slot.alive()) {
+                    ("held", Some(pid), _) => format!("held by pid {pid}"),
+                    ("held", None, _) => "held".into(),
+                    ("orphan", Some(pid), Some("session")) => {
+                        format!("kept by pid {pid}, whose session still runs")
+                    }
+                    ("orphan", Some(pid), _) => {
+                        format!("kept by pid {pid}, whose process group still runs")
+                    }
+                    _ => format!("cannot be judged: {}", shown(slot.detail().unwrap_or(""))),
+                };
+                let mut line = format!("slot {}-{}: {state}", kind.name(), k + 1);
+                if let Some(dir) = slot.session_dir() {
+                    line.push_str(&format!("; session dir {}", shown(dir)));
+                }
+                if let Some(path) = slot.path() {
+                    line.push_str(&format!("; file {}", shown(&path.display().to_string())));
+                }
+                lines.push(line);
+            }
+        }
+        for entry in &self.entries {
+            let queued = entry.entry();
+            let mut line = format!(
+                "{} {} {}: {}",
+                entry.list(),
+                shown(queued.project()),
+                shown(queued.item()),
+                shown(&entry.text)
+            );
+            let project = self.project(queued.project());
+            if let Some(project) = project
+                && let Some(item) = project.item(queued.item())
+            {
+                if project.problem.is_none() {
+                    line.push_str(&format!("; areas {}", shown(&areas_text(&item.areas))));
+                }
+                if let Some(row) = item.rows.last() {
+                    let outcome = match row {
+                        JournalRow::Start(_) => "started",
+                        JournalRow::End(end) => end.result().name(),
+                    };
+                    line.push_str(&format!(
+                        "; last {} {} {outcome}",
+                        row.key().phase().name(),
+                        row.key().attempt()
+                    ));
+                }
+                if let Some(error) = &item.item_file_error {
+                    line.push_str(&format!("; item file: {}", shown(error)));
+                }
+                if let Some(error) = &item.item_lock_error {
+                    line.push_str(&format!("; item lock: {}", shown(error)));
+                }
+                if let Some(error) = &item.run_lock_error {
+                    line.push_str(&format!("; run lock: {}", shown(error)));
+                }
+            }
+            lines.push(line);
+        }
+        lines.push("stale base: not checked; orq status never fetches".into());
+        f.write_str(&lines.join("\n"))
     }
 }
+
+/// `running`, with the pid of its holder when known.
+fn running_text(item: Option<&ItemStatus>) -> String {
+    let pid = item.and_then(|item| {
+        let locked = item
+            .item_lock
+            .as_ref()
+            .filter(|state| state.held())
+            .and_then(ItemLockState::holder)
+            .map(ItemHolder::pid);
+        locked.or_else(|| item.run_lock.as_ref().and_then(RunHolder::pid))
+    });
+    match pid {
+        Some(pid) => format!("running (pid {pid})"),
+        None => "running".into(),
+    }
+}
+
+fn status_entry(
+    planned: &PlannedEntry,
+    project: Option<&ProjectView>,
+    first_unread: Option<&str>,
+) -> StatusEntry {
+    let entry = planned.entry();
+    let item = project.and_then(|project| project.item(entry.item()));
+    let unread_project = project
+        .and_then(|project| project.problem.as_ref())
+        .is_some();
+    match planned.state() {
+        EntryState::Running => StatusEntry::new(entry, "running", running_text(item)),
+        EntryState::CanStart(kind) => {
+            let start = match kind {
+                StartKind::Fresh => "fresh",
+                StartKind::Resume => "resume",
+            };
+            StatusEntry {
+                start: Some(start),
+                ..StatusEntry::new(entry, "can_start", format!("can start ({start})"))
+            }
+        }
+        EntryState::Waits(reason) => match reason {
+            WaitReason::NoFacts
+                if unread_project && item.is_some_and(ItemStatus::item_lock_counts) =>
+            {
+                StatusEntry::new(entry, "running", running_text(item))
+            }
+            WaitReason::NoFacts if unread_project => StatusEntry::waits(
+                entry,
+                "project_unread",
+                format!("waits: project {} cannot be read", entry.project()),
+            ),
+            WaitReason::NoFacts => StatusEntry::waits(entry, "no_facts", "waits: no facts".into()),
+            WaitReason::OverallLimit { used, allowed } => match first_unread {
+                Some(name) => StatusEntry::waits(
+                    entry,
+                    "overall_unknown",
+                    format!(
+                        "waits: overall work in progress unknown, project {name} cannot be read"
+                    ),
+                ),
+                None => StatusEntry::waits(
+                    entry,
+                    "overall_limit",
+                    format!("waits: overall limit, {used} of {allowed} in progress"),
+                ),
+            },
+            WaitReason::UnknownProject => {
+                StatusEntry::waits(entry, "unknown_project", "waits: unknown project".into())
+            }
+            WaitReason::NotInNow => {
+                StatusEntry::waits(entry, "not_in_now", "waits: not in Now".into())
+            }
+            WaitReason::StartedAlready => {
+                StatusEntry::waits(entry, "started_already", "waits: started already".into())
+            }
+            WaitReason::StaleBase => {
+                StatusEntry::waits(entry, "stale_base", "waits: stale base".into())
+            }
+            WaitReason::AreaHeld { holder, area } => {
+                let text = if area == "*" {
+                    format!("waits: shares the whole project with item {holder}")
+                } else {
+                    format!("waits: shares area {area} with item {holder}")
+                };
+                StatusEntry {
+                    holder: Some(holder.clone()),
+                    area: Some(area.clone()),
+                    ..StatusEntry::waits(entry, "area_held", text)
+                }
+            }
+            WaitReason::ProjectLimit { used, allowed } => StatusEntry::waits(
+                entry,
+                "project_limit",
+                format!("waits: project limit, {used} of {allowed} in progress"),
+            ),
+        },
+        EntryState::WaitsForPerson(reason) => {
+            let ended = |reason: &'static str, phase: Phase, how: &str| {
+                StatusEntry::person(
+                    entry,
+                    reason,
+                    Some(phase),
+                    format!("waits for a person: {} {how}", phase.name()),
+                )
+            };
+            match reason {
+                PersonReason::Refused(p) => ended("refused", *p, "ended refused"),
+                PersonReason::Failed(p) => ended("failed", *p, "ended failed"),
+                PersonReason::WrongTest(p) => ended("wrong_test", *p, "ended wrong_test"),
+                PersonReason::OkEnd(p) => ended("ok_end", *p, "ended ok"),
+                PersonReason::TwoInterrupts(p) => {
+                    ended("two_interrupts", *p, "was interrupted twice in a row")
+                }
+                PersonReason::NoRows => StatusEntry::person(
+                    entry,
+                    "no_rows",
+                    None,
+                    "waits for a person: its worktree has no journal row".into(),
+                ),
+                PersonReason::BranchExists => {
+                    let branches = item
+                        .map(|item| item.branches.join(", "))
+                        .unwrap_or_default();
+                    StatusEntry::person(
+                        entry,
+                        "branch_exists",
+                        None,
+                        format!("waits for a person: branch {branches} exists and has no worktree"),
+                    )
+                }
+                PersonReason::OldLayout => {
+                    let branch = project
+                        .and_then(|project| project.main_branch.clone())
+                        .unwrap_or_default();
+                    StatusEntry::person(
+                        entry,
+                        "old_layout",
+                        None,
+                        format!(
+                            "waits for a person: branch {branch} is checked out in the project \
+                             checkout"
+                        ),
+                    )
+                }
+            }
+        }
+        EntryState::Done => StatusEntry::new(entry, "done", "done".into()),
+    }
+}
+
+/// Plans the queue from the gathered projects and builds the view; pure (item 028).
 pub fn status_view(
     spec: &QueueSpec,
     projects: &[ProjectView],
     sessions: &[SlotState],
     runners: &[SlotState],
 ) -> StatusView {
+    let first_unread = projects
+        .iter()
+        .find(|project| project.problem.is_some())
+        .map(|project| project.name.as_str());
+    let unread = first_unread.is_some();
+    let facts: Vec<ProjectFacts> = projects.iter().filter_map(ProjectView::facts).collect();
+    let plan = plan_queue_failing_closed(
+        spec.entries(),
+        spec.projects(),
+        &facts,
+        &spec.limits(),
+        &[],
+        unread,
+    );
+    let find = |name: &str| projects.iter().find(|project| project.name == name);
+    let entries = plan
+        .entries()
+        .iter()
+        .map(|planned| status_entry(planned, find(planned.entry().project()), first_unread))
+        .collect();
+    let allowed = projects
+        .iter()
+        .map(|project| {
+            spec.projects()
+                .iter()
+                .find(|queued| queued.name() == project.name)
+                .map_or(project.wip, QueueProject::wip)
+        })
+        .collect();
     StatusView {
         file: spec.file().into(),
         limits: spec.limits(),
         projects: projects.into(),
-        entries: vec![],
-        in_progress: vec![],
+        allowed,
+        unread,
+        entries,
+        in_progress: plan.in_progress().to_vec(),
         sessions: sessions.into(),
         runners: runners.into(),
     }

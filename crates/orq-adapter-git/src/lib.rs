@@ -601,11 +601,18 @@ impl orq_core::Worktrees for GitCli {
     }
 }
 
+/// Item 028: the local branches under `refs/heads/item/`, read with one `git for-each-ref`.
 impl orq_core::ItemBranches for GitCli {
     fn item_branches(&self) -> Result<Vec<String>, ToolError> {
-        Err(ToolError::Failed {
-            what: "git for-each-ref".into(),
-            detail: "stub".into(),
-        })
+        let out = self.stdout(
+            "git for-each-ref",
+            &["for-each-ref", "--format=%(refname)", "refs/heads/item/"],
+        )?;
+        Ok(out
+            .split(|byte| *byte == b'\n')
+            .map(String::from_utf8_lossy)
+            .filter(|line| line.starts_with("refs/heads/item/"))
+            .map(|line| line["refs/heads/".len()..].to_string())
+            .collect())
     }
 }

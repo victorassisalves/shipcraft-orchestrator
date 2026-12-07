@@ -1,7 +1,7 @@
 //! Item 025: the session and runner slots of one queue file, as OS file locks on
 //! `<folder>/{session,runner}-<k>.lock`, whose text names the holder's pid and session dir.
 
-use orq_core::{SessionProbe, SlotGuard, SlotKind, Slots, ToolError};
+use orq_core::{SessionProbe, SlotGuard, SlotKind, SlotState, Slots, ToolError};
 use serde_json::{Map, Value, json};
 use std::fs::{self, DirBuilder, File, OpenOptions, TryLockError};
 use std::io::{ErrorKind, Read};
@@ -75,8 +75,18 @@ impl SlotFiles {
         if text.is_empty() {
             return Ok(Some(file));
         }
+        match self.left(&shown, &text)? {
+            Left::Free => Ok(Some(file)),
+            Left::Group(..) | Left::Session(..) => Ok(None),
+        }
+    }
+
+    /// The helper `judge` and `probe_slot` share (item 028 choice 9): what a non-empty holder
+    /// text on a lock no one holds says. Its holder line, the own-pid rule, the `/bin/kill`
+    /// status rule and the session probe; `Err(detail)` when it cannot be judged.
+    fn left(&self, shown: &impl std::fmt::Display, text: &[u8]) -> Result<Left, String> {
         let (pid, session_dir) =
-            holder_line(&text).map_err(|why| format!("cannot read {shown}: {why}"))?;
+            holder_line(text).map_err(|why| format!("cannot read {shown}: {why}"))?;
         if pid != std::process::id() {
             let status = Command::new("/bin/kill")
                 .args(["-s", "0", "--", &format!("-{pid}")])
@@ -87,19 +97,29 @@ impl SlotFiles {
                 .map_err(|e| format!("cannot run /bin/kill: {e}"))?;
             match status.code() {
                 None => return Err(format!("cannot run /bin/kill: {status}")),
-                Some(0) => return Ok(None),
+                Some(0) => return Ok(Left::Group(pid, session_dir)),
                 Some(_) => {}
             }
         }
         match self.probe.running(Path::new(&session_dir)) {
-            Ok(Some(_)) => Ok(None),
-            Ok(None) => Ok(Some(file)),
+            Ok(Some(_)) => Ok(Left::Session(pid, session_dir)),
+            Ok(None) => Ok(Left::Free),
             Err(ToolError::Failed { what, detail }) => Err(format!(
                 "cannot probe the session of {shown}: {what}: {detail}"
             )),
             Err(e) => Err(format!("cannot probe the session of {shown}: {e:?}")),
         }
     }
+}
+
+/// What a holder text left on a free lock says.
+enum Left {
+    /// No process of it runs: the slot is free.
+    Free,
+    /// Its process group still runs: pid and session dir.
+    Group(u32, String),
+    /// Its session still runs: pid and session dir.
+    Session(u32, String),
 }
 
 /// The pid and session dir of a holder line orq wrote, or why the text is not one.
@@ -109,7 +129,7 @@ fn holder_line(text: &[u8]) -> Result<(u32, String), String> {
         return Err(not());
     }
     let Some((b'\n', body)) = text.split_last() else {
-        return Err(not());
+        return Err(newer(text).unwrap_or_else(not));
     };
     if body.first() != Some(&b'{')
         || body.last() != Some(&b'}')
@@ -128,6 +148,18 @@ fn holder_line(text: &[u8]) -> Result<(u32, String), String> {
         _ => return Err(not()),
     }
     fields(&object).ok_or_else(not)
+}
+
+/// "written by a newer orq (v <n>)" for a JSON object whose `v` is above [`VERSION`].
+fn newer(text: &[u8]) -> Option<String> {
+    let Ok(Value::Object(object)) = serde_json::from_slice::<Value>(text) else {
+        return None;
+    };
+    object
+        .get("v")
+        .and_then(Value::as_u64)
+        .filter(|v| *v > VERSION)
+        .map(|v| format!("written by a newer orq (v {v})"))
 }
 
 fn fields(object: &Map<String, Value>) -> Option<(u32, String)> {
@@ -227,8 +259,63 @@ impl Slots for SlotFiles {
     }
 }
 
+/// Item 028: a slot read without taking it. It opens the file read-only, creates nothing,
+/// sends no signal, and tries a shared lock once, only on a non-empty text, dropping it at once.
 impl orq_core::SlotProbe for SlotFiles {
-    fn probe_slot(&self, _kind: SlotKind, _index: u32) -> orq_core::SlotState {
-        orq_core::SlotState::unjudged("stub")
+    fn probe_slot(&self, kind: SlotKind, index: u32) -> SlotState {
+        let path = self.folder.join(format!("{}-{index}.lock", kind.name()));
+        self.probe_path(&path).with_path(&path)
+    }
+}
+
+impl SlotFiles {
+    fn probe_path(&self, path: &Path) -> SlotState {
+        let shown = path.display();
+        let cannot_read =
+            |e: std::io::Error| SlotState::unjudged(&format!("cannot read {shown}: {e}"));
+        let not_regular =
+            || SlotState::unjudged(&format!("cannot read {shown}: not a regular file"));
+        match fs::symlink_metadata(path) {
+            Ok(meta) if !meta.file_type().is_file() => return not_regular(),
+            Ok(_) => {}
+            Err(e) if e.kind() == ErrorKind::NotFound => return SlotState::free(),
+            Err(e) => return cannot_read(e),
+        }
+        let file = match File::open(path) {
+            Ok(file) => file,
+            Err(e) if e.kind() == ErrorKind::NotFound => return SlotState::free(),
+            Err(e) => return cannot_read(e),
+        };
+        match file.metadata() {
+            Ok(meta) if !meta.file_type().is_file() => return not_regular(),
+            Ok(_) => {}
+            Err(e) => return cannot_read(e),
+        }
+        let mut text = Vec::new();
+        if let Err(e) = (&file).take(MAX_TEXT + 1).read_to_end(&mut text) {
+            return cannot_read(e);
+        }
+        if text.is_empty() {
+            return SlotState::free();
+        }
+        match file.try_lock_shared() {
+            Ok(()) => {
+                let _ = file.unlock();
+            }
+            Err(TryLockError::WouldBlock) => {
+                return match holder_line(&text) {
+                    Ok((pid, dir)) => SlotState::held(Some(pid)).with_session_dir(&dir),
+                    Err(_) => SlotState::held(None),
+                };
+            }
+            Err(TryLockError::Error(e)) => return cannot_read(e),
+        }
+        drop(file);
+        match self.left(&shown, &text) {
+            Ok(Left::Free) => SlotState::free(),
+            Ok(Left::Group(pid, dir)) => SlotState::orphan_group(pid).with_session_dir(&dir),
+            Ok(Left::Session(pid, dir)) => SlotState::orphan_session(pid).with_session_dir(&dir),
+            Err(detail) => SlotState::unjudged(&detail),
+        }
     }
 }

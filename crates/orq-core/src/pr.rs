@@ -179,6 +179,27 @@ fn safe(text: &str) -> String {
         .collect()
 }
 
+/// Item 013 choice 9 (and item 034's rule (d2) path): a PR merged at `head` with a merge
+/// commit ends the item. `None` for any other PR. Prints nothing; `PrDone::announce` does.
+fn merged_at(pr: &PullRequest, head: Sha) -> Option<PrDone> {
+    match (pr.state(), pr.merge_commit()) {
+        (PrState::Merged, Some(merge_commit)) if pr.head() == head => Some(PrDone {
+            number: pr.number(),
+            url: safe(pr.url()),
+            head,
+            merge_commit,
+        }),
+        _ => None,
+    }
+}
+impl PrDone {
+    /// The merged path's lines: `orq: merged <m>`, then `orq: done: item <id>`.
+    fn announce(&self, id: &str, progress: &mut dyn FnMut(&str)) {
+        progress(&format!("orq: merged {}", self.merge_commit.as_str()));
+        progress(&format!("orq: done: item {id}"));
+    }
+}
+
 /// Choice 11's Next line: `shipcraft pr` may have pushed the branch and opened its PR.
 fn pr_next(branch: &str) -> String {
     format!(
@@ -737,17 +758,11 @@ impl PrStage<'_> {
         if pr.state() == PrState::Open && fixed == Some(pr.head()) {
             return self.pr_steps(title, body, head, tracked, rows, progress);
         }
+        if let Some(done) = merged_at(&pr, head) {
+            done.announce(self.id, progress);
+            return Ok(done);
+        }
         let open = match (pr.state(), pr.merge_commit()) {
-            (PrState::Merged, Some(merge_commit)) if pr.head() == head => {
-                progress(&format!("orq: merged {}", merge_commit.as_str()));
-                progress(&format!("orq: done: item {}", self.id));
-                return Ok(PrDone {
-                    number: pr.number(),
-                    url: safe(pr.url()),
-                    head,
-                    merge_commit,
-                });
-            }
             // Merged with no merge commit yet: the wait reads it again (step 7).
             (PrState::Merged, None) if pr.head() == head => pr,
             _ => match judge.found(pr, tracked, rows, progress) {

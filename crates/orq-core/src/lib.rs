@@ -1939,3 +1939,6 @@ pub use fix::*;
 
 mod worktree;
 pub use worktree::*;
+
+mod pack;
+pub use pack::*;

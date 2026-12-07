@@ -226,3 +226,18 @@ impl ItemFiles {
         file.to_str().map(str::to_owned)
     }
 }
+
+impl orq_core::PackFiles for ItemFiles {
+    fn text(&self, _path: &str) -> Result<Option<String>, orq_core::ToolError> {
+        Err(orq_core::ToolError::Failed {
+            what: "stub".into(),
+            detail: "stub".into(),
+        })
+    }
+    fn env_names(&self) -> Result<Vec<String>, orq_core::ToolError> {
+        Err(orq_core::ToolError::Failed {
+            what: "stub".into(),
+            detail: "stub".into(),
+        })
+    }
+}

@@ -487,3 +487,17 @@ impl RunLock for JournalFiles {
         }
     }
 }
+
+impl orq_core::PackStore for JournalFiles {
+    fn keep(
+        &self,
+        _common_dir: &Path,
+        _item: &str,
+        _pack: &orq_core::Pack,
+    ) -> Result<PathBuf, ToolError> {
+        Err(ToolError::Failed {
+            what: "stub".into(),
+            detail: "stub".into(),
+        })
+    }
+}

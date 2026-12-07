@@ -210,6 +210,12 @@ pub struct AttemptStart {
     fix: Option<(FixReason, Sha)>,
 }
 impl AttemptStart {
+    pub fn with_guides(self, _guides: &[(&str, &str)]) -> Self {
+        self
+    }
+    pub fn guides(&self) -> Option<&[(String, String)]> {
+        None
+    }
     /// A fix attempt's reason and the head CI or review judged (item 015 choice 12).
     pub fn with_fix(mut self, reason: FixReason, head: Sha) -> AttemptStart {
         self.fix = Some((reason, head));

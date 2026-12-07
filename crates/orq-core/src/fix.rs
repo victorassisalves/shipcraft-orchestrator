@@ -339,12 +339,22 @@ impl fmt::Display for FixPrompt {
 /// The ports `run_with_fixes` uses: `run_resumable`'s and the three above. Never gains a
 /// required argument.
 pub struct FixPorts<'a> {
+    #[allow(dead_code)]
+    pub(crate) packs: Option<(&'a dyn crate::PackFiles, &'a dyn crate::PackStore)>,
     pub(crate) resume: &'a ResumePorts<'a>,
     pub(crate) shipcraft: &'a dyn ShipcraftFix,
     pub(crate) notes: &'a dyn ReviewNotes,
     pub(crate) range: &'a dyn VcsRange,
 }
 impl<'a> FixPorts<'a> {
+    pub fn with_packs(
+        mut self,
+        files: &'a dyn crate::PackFiles,
+        store: &'a dyn crate::PackStore,
+    ) -> Self {
+        self.packs = Some((files, store));
+        self
+    }
     pub fn new(
         resume: &'a ResumePorts<'a>,
         shipcraft: &'a dyn ShipcraftFix,
@@ -352,6 +362,7 @@ impl<'a> FixPorts<'a> {
         range: &'a dyn VcsRange,
     ) -> FixPorts<'a> {
         Self {
+            packs: None,
             resume,
             shipcraft,
             notes,

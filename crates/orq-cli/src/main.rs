@@ -8,10 +8,12 @@ use orq_adapter_item_files::ItemFiles;
 use orq_adapter_journal::JournalFiles;
 use orq_adapter_shipcraft::ShipcraftCli;
 use orq_core::{
-    CheckoutRun, Clock, FixPorts, GreenPorts, ItemCheckout, ItemRun, JournalPorts, PrPorts,
-    Refusal, ResumePorts, RunPorts, Sha, Timestamp, WallClock, WorktreePorts,
+    AttemptEnd, AttemptNumbers, AttemptResult, AttemptStart, CheckoutRun, Clock, FixPorts,
+    GreenPorts, ItemCheckout, ItemNumbers, ItemRun, JournalPorts, NOT_MEASURED, Numbers, PrPorts,
+    Refusal, ResumePorts, RunPorts, Sha, Sums, Timestamp, Tokens, WallClock, WorktreePorts,
     interrupted_fix_refusal, interrupted_pr_refusal, interrupted_refusal,
 };
+use serde_json::{Map, Value, json};
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 use signal_hook::iterator::Signals;
 use std::io::Write;
@@ -23,6 +25,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const USAGE: &str = "orq: usage: orq run <project> <item> [--dry-run] | orq --version";
+/// `orq report`'s own usage line (item 019); `USAGE` stays as it is.
+const REPORT_USAGE: &str = "orq: usage: orq report <project> [<item>] [--json]";
 /// The branch every item starts from in 0.1 (a later item adds `--base`).
 const BASE: &str = "main";
 /// How long each agent session (the RED, the GREEN, or a mechanical item's one session) may run in 0.1.
@@ -464,6 +468,200 @@ fn run(args: &[String]) -> ExitCode {
     }
 }
 
+/// `orq report <project> [<item>] [--json]` (item 019): reads the journal only, starts no
+/// session and installs no signal handler.
+fn report(args: &[String]) -> ExitCode {
+    let mut json = false;
+    let mut positional = Vec::new();
+    for arg in args {
+        if arg == "--json" {
+            json = true;
+        } else if arg.starts_with('-') {
+            return report_usage();
+        } else {
+            positional.push(arg.as_str());
+        }
+    }
+    let (project, item) = match positional[..] {
+        [project] => (project, None),
+        [project, item] => (project, Some(item)),
+        _ => return report_usage(),
+    };
+    let git = GitCli::new(Path::new(project));
+    let numbers = match orq_core::journal_numbers(project, item, &git, &JournalFiles::new()) {
+        Ok(numbers) => numbers,
+        Err(refusal) => {
+            eprintln!("{refusal}");
+            return ExitCode::from(1);
+        }
+    };
+    {
+        let mut stderr = std::io::stderr().lock();
+        for notice in numbers.notices() {
+            let _ = writeln!(stderr, "{notice}");
+        }
+    }
+    let text = if json {
+        serde_json::to_string_pretty(&report_json(&numbers)).unwrap_or_default()
+    } else {
+        numbers.to_string()
+    };
+    let mut stdout = std::io::stdout().lock();
+    // A closed pipe (`orq report | head`) is not an error of the report.
+    let _ = writeln!(stdout, "{text}");
+    let _ = stdout.flush();
+    ExitCode::SUCCESS
+}
+
+fn report_usage() -> ExitCode {
+    eprintln!("{REPORT_USAGE}");
+    ExitCode::from(2)
+}
+
+fn sha_json(sha: Option<Sha>) -> Value {
+    sha.map_or(Value::Null, |sha| json!(sha.as_str()))
+}
+
+fn tokens_json(tokens: &Tokens) -> Map<String, Value> {
+    let mut object = Map::new();
+    object.insert("input".into(), json!(tokens.input()));
+    object.insert("cache_read".into(), json!(tokens.cache_read()));
+    object.insert("cache_write".into(), json!(tokens.cache_write()));
+    object.insert("output".into(), json!(tokens.output()));
+    object.insert("reasoning".into(), json!(tokens.reasoning()));
+    object
+}
+
+fn sums_json(sums: &Sums) -> Map<String, Value> {
+    let results: Map<String, Value> = [
+        AttemptResult::Ok,
+        AttemptResult::WrongTest,
+        AttemptResult::Refused,
+        AttemptResult::Failed,
+        AttemptResult::Interrupted,
+    ]
+    .into_iter()
+    .map(|r| (r.name().to_owned(), json!(sums.count(r))))
+    .collect();
+    let tokens: Vec<Value> = sums
+        .tokens()
+        .iter()
+        .map(|(agent, tokens)| {
+            let mut object = tokens_json(tokens);
+            object.insert("agent".into(), json!(agent));
+            Value::Object(object)
+        })
+        .collect();
+    let json = json!({
+        "attempts": sums.attempts(),
+        "open": sums.open(),
+        "closed": sums.closed(),
+        "results": results,
+        "timed": sums.timed(),
+        "wall_ms": sums.wall_ms(),
+        "cost_known": sums.cost_known(),
+        "cost_usd": sums.cost_usd(),
+        "tokens": tokens,
+    });
+    match json {
+        Value::Object(object) => object,
+        _ => Map::new(),
+    }
+}
+
+fn attempt_json(attempt: &AttemptNumbers) -> Value {
+    let key = attempt.key();
+    let start = attempt.start();
+    let end = attempt.end();
+    let role = start.map(AttemptStart::role);
+    let mut locks: Vec<&str> = vec![];
+    for lock in [
+        start.and_then(AttemptStart::lock),
+        end.and_then(AttemptEnd::lock),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if !locks.contains(&lock) {
+            locks.push(lock);
+        }
+    }
+    let guides = start.and_then(AttemptStart::guides).map(|guides| {
+        guides
+            .iter()
+            .map(|(path, version)| (path.clone(), json!(version)))
+            .collect::<Map<String, Value>>()
+    });
+    let fix = start.and_then(AttemptStart::fix);
+    json!({
+        "phase": key.phase().name(),
+        "attempt": key.attempt(),
+        "agent": role.map(|r| r.agent.as_str()),
+        "model": role.and_then(|r| r.model.as_deref()),
+        "effort": role.and_then(|r| r.effort.as_deref()),
+        "pack": start.map(AttemptStart::pack),
+        "guides": guides,
+        "reason": fix.map(|(reason, _)| reason.name()),
+        "head": sha_json(fix.map(|(_, head)| head)),
+        "locks": locks,
+        "started": start.map(|s| s.at().to_string()),
+        "ended": end.map(|e| e.at().to_string()),
+        "result": end.map(|e| e.result().name()),
+        "wall_ms": attempt.wall_ms(),
+        "tokens": attempt.tokens().map(|t| Value::Object(tokens_json(&t))),
+        "cost_usd": end.and_then(AttemptEnd::cost_usd),
+        "fix_commit": sha_json(end.and_then(AttemptEnd::fix_commit)),
+    })
+}
+
+fn item_json(item: &ItemNumbers) -> Value {
+    let phases: Vec<Value> = item
+        .phases()
+        .iter()
+        .map(|(phase, sums)| {
+            let mut object = sums_json(sums);
+            object.insert("phase".into(), json!(phase.name()));
+            Value::Object(object)
+        })
+        .collect();
+    let rounds: Vec<Value> = item
+        .rounds()
+        .iter()
+        .map(|round| {
+            json!({
+                "reason": round.reason().name(),
+                "head": round.head().as_str(),
+                "attempts": round.attempts(),
+                "last": round.last().map(AttemptResult::name),
+                "fix_commit": sha_json(round.fix_commit()),
+            })
+        })
+        .collect();
+    json!({
+        "item": item.item(),
+        "human_minutes": Value::Null,
+        "attempts": item.attempts().iter().map(attempt_json).collect::<Vec<_>>(),
+        "phases": phases,
+        "rounds": rounds,
+        "ci_fix_rounds": item.ci_fix_rounds(),
+        "review_fix_rounds": item.review_fix_rounds(),
+        "locks": item.locks(),
+        "total": Value::Object(sums_json(item.total())),
+    })
+}
+
+/// `orq report --json`'s document, version 1 (item 019, "The JSON document").
+fn report_json(numbers: &Numbers) -> Value {
+    json!({
+        "schema": "orq-report",
+        "version": 1,
+        "journal": numbers.path(),
+        "skipped_lines": numbers.skipped(),
+        "items": numbers.items().iter().map(item_json).collect::<Vec<_>>(),
+        "not_measured": NOT_MEASURED,
+    })
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
@@ -472,6 +670,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Some("run") => run(&args[1..]),
+        Some("report") => report(&args[1..]),
         _ => usage(),
     }
 }

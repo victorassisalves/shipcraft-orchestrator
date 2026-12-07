@@ -346,6 +346,49 @@ fn parse_row(object: &Map<String, Value>) -> Option<JournalRow> {
     }
 }
 
+/// The rows kept, the skipped line numbers and the identities seen.
+type Parsed = (Vec<JournalRow>, Vec<u64>, HashSet<Identity>);
+
+/// The rows of a journal's bytes, as `open` and `read` take them (item 012 choice 7, item 019):
+/// lines split at `\n`, an empty line ignored, the first row of each kind and key kept, any
+/// other line skipped by its number from 1, and a newer orq's line a failure.
+fn parse_bytes(bytes: &[u8], shown: &str) -> Result<Parsed, ToolError> {
+    let mut rows = Vec::new();
+    let mut skipped = Vec::new();
+    let mut seen = HashSet::new();
+    for (index, line) in bytes.split(|byte| *byte == b'\n').enumerate() {
+        if line.is_empty() {
+            continue;
+        }
+        let n = index as u64 + 1;
+        let row = match serde_json::from_slice::<Value>(line) {
+            Ok(Value::Object(object)) => {
+                if let Some(v) = object.get("v").and_then(Value::as_u64)
+                    && v > VERSION
+                {
+                    return Err(journal_error(format!(
+                        "line {n} of {shown} was written by a newer orq (v {v})"
+                    )));
+                }
+                parse_row(&object)
+            }
+            _ => None,
+        };
+        match row {
+            Some(row) => {
+                // `parse_row` gives only kinds `identity` knows.
+                if let Some(identity) = identity(&row)
+                    && seen.insert(identity)
+                {
+                    rows.push(row);
+                }
+            }
+            None => skipped.push(n),
+        }
+    }
+    Ok((rows, skipped, seen))
+}
+
 impl Journal for JournalFiles {
     fn open(&self, common_dir: &Path) -> Result<JournalRead, ToolError> {
         let dir = common_dir.join("orq");
@@ -362,39 +405,7 @@ impl Journal for JournalFiles {
         let mut bytes = Vec::new();
         file.read_to_end(&mut bytes).map_err(cannot_open)?;
 
-        let mut rows = Vec::new();
-        let mut skipped = Vec::new();
-        let mut seen = HashSet::new();
-        for (index, line) in bytes.split(|byte| *byte == b'\n').enumerate() {
-            if line.is_empty() {
-                continue;
-            }
-            let n = index as u64 + 1;
-            let row = match serde_json::from_slice::<Value>(line) {
-                Ok(Value::Object(object)) => {
-                    if let Some(v) = object.get("v").and_then(Value::as_u64)
-                        && v > VERSION
-                    {
-                        return Err(journal_error(format!(
-                            "line {n} of {shown} was written by a newer orq (v {v})"
-                        )));
-                    }
-                    parse_row(&object)
-                }
-                _ => None,
-            };
-            match row {
-                Some(row) => {
-                    // `parse_row` gives only kinds `identity` knows.
-                    if let Some(identity) = identity(&row)
-                        && seen.insert(identity)
-                    {
-                        rows.push(row);
-                    }
-                }
-                None => skipped.push(n),
-            }
-        }
+        let (rows, skipped, seen) = parse_bytes(&bytes, &shown)?;
 
         let mut state = self.state();
         state.journal = Some(Opened {
@@ -559,5 +570,24 @@ impl orq_core::PackStore for JournalFiles {
             return Err(failed(e));
         }
         Ok(path)
+    }
+}
+
+/// Item 019: the journal read without writing. It opens the file for reading only, takes no
+/// lock and changes none of the instance's state.
+impl orq_core::JournalReader for JournalFiles {
+    fn read(&self, common_dir: &Path) -> Result<Option<JournalRead>, ToolError> {
+        let path = common_dir.join("orq").join("journal.jsonl");
+        let shown = path.display().to_string();
+        let cannot_read = |e: std::io::Error| journal_error(format!("cannot read {shown}: {e}"));
+        let mut file = match File::open(&path) {
+            Ok(file) => file,
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(cannot_read(e)),
+        };
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes).map_err(cannot_read)?;
+        let (rows, skipped, _) = parse_bytes(&bytes, &shown)?;
+        Ok(Some(JournalRead::new(&shown, rows, skipped)))
     }
 }

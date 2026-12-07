@@ -183,19 +183,22 @@ fn resume(
     }
 
     // Item 015 choice 13: a good fix's commit at HEAD resumes at pr without `resume_at`, whose
-    // rule (d2) would refuse it. HEAD is read only when such a row exists.
+    // rule (d2) would refuse it. HEAD is read only when such a row exists; a failed read is
+    // kept for after `resume_at` (item 034 review round 1).
     let mut after_fix = None;
     let mut head_read = None;
+    let mut head_failed = None;
     if rows.fix.is_some()
         && dirty.is_empty()
         && status.open_locks().is_empty()
         && let Some(good) = last_good_fix(seen, &id)
     {
-        let text = green.history.head().map_err(|e| after.tool(e))?;
-        if Sha::parse(&text) == Some(good.commit) {
-            after_fix = Some((good.commit, good));
-        } else {
-            head_read = Some(text);
+        match green.history.head() {
+            Ok(text) if Sha::parse(&text) == Some(good.commit) => {
+                after_fix = Some((good.commit, good));
+            }
+            Ok(text) => head_read = Some(text),
+            Err(error) => head_failed = Some(error),
         }
     }
 
@@ -208,6 +211,17 @@ fn resume(
             },
         }),
         None => match resume_at(&id, base, &branch, &facts) {
+            // Item 034 review round 1: item 015's failed HEAD read goes to Behavior step 4 on
+            // rule (d2)'s facts (HEAD is not read again), and is item 015's refusal otherwise.
+            decided if let Some(error) = head_failed => {
+                return match (decided, after_close_lock(&facts)) {
+                    (Err(refusal), Some(_)) => {
+                        merge_check_failed(&branch, &tool_why(&error), progress);
+                        Err(refusal)
+                    }
+                    _ => Err(after.tool(error)),
+                };
+            }
             Ok(at) => Decision::At(at),
             // Item 034: rule (d2) on a PR merged at HEAD ends the item.
             Err(refusal) => match after_close_lock(&facts) {
@@ -308,10 +322,7 @@ fn merged_after_close(
     progress: &mut dyn FnMut(&str),
 ) -> Option<PrDone> {
     let failed = |why: &str, progress: &mut dyn FnMut(&str)| {
-        progress(&format!(
-            "orq: could not check whether the PR of {branch} is merged: {}",
-            safe(why)
-        ));
+        merge_check_failed(branch, why, progress);
     };
     let text = match head_read {
         Some(text) => text,
@@ -337,6 +348,14 @@ fn merged_after_close(
             None
         }
     }
+}
+
+/// Item 034 Behavior step 4's one line: a read the merge check needs failed.
+fn merge_check_failed(branch: &str, why: &str, progress: &mut dyn FnMut(&str)) {
+    progress(&format!(
+        "orq: could not check whether the PR of {branch} is merged: {}",
+        safe(why)
+    ));
 }
 
 /// A failed read's `<why>` (item 034 Behavior step 4).

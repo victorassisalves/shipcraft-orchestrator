@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.5.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.4.0...shipcraft-orchestrator-v0.5.0) (2026-12-07)
+
+
+### Features
+
+* item 025, Session and runner slots are OS file locks next to the queue file (0.2 Flow) ([#34](https://github.com/victorassisalves/shipcraft-orchestrator/issues/34)) ([68bed15](https://github.com/victorassisalves/shipcraft-orchestrator/commit/68bed15d7b0143131105a1098317be3253981799))
+* item 026, `orq run --queue` takes a session slot for each agent session and a session and a runner slot for each `shipcraft pr` (0.2 Flow) ([#38](https://github.com/victorassisalves/shipcraft-orchestrator/issues/38)) ([e12a293](https://github.com/victorassisalves/shipcraft-orchestrator/commit/e12a2934f7feb40b0bba0f4432374109c55c9a24))
+* item 029, Every agent session orq starts carries `ORQ_SESSION=<item id>` (0.2 Flow) ([#36](https://github.com/victorassisalves/shipcraft-orchestrator/issues/36)) ([a3b4202](https://github.com/victorassisalves/shipcraft-orchestrator/commit/a3b4202dc80fee665eb51775b6fc606ba5e568b4))
+
+
+### Bug Fixes
+
+* item 034, a FIFO queue file is refused without blocking, and a rerun sees a PR merged by hand (0.2 Flow) ([#37](https://github.com/victorassisalves/shipcraft-orchestrator/issues/37)) ([738d1e6](https://github.com/victorassisalves/shipcraft-orchestrator/commit/738d1e66feffa16a45d02e6ae06e63c91f51b5c7))
+
 ## [0.4.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.3.0...shipcraft-orchestrator-v0.4.0) (2026-12-07)
 
 

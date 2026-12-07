@@ -65,18 +65,25 @@ fn io_error(f: &str, error: &std::io::Error) -> Refusal {
 /// Step 1 up to the bytes: the canonical file, its link count and at most 1 MiB, all
 /// from one open handle.
 fn read_bytes(file: &Path, f: &str) -> Result<(PathBuf, u64, Vec<u8>), Refusal> {
-    let canonical = fs::canonicalize(file).map_err(|e| {
+    let missing_or = |e: std::io::Error| {
         if e.kind() == ErrorKind::NotFound {
             unreadable(f, &format!("{f} does not exist"))
         } else {
             io_error(f, &e)
         }
-    })?;
+    };
+    let canonical = fs::canonicalize(file).map_err(missing_or)?;
+    let not_regular = || unreadable(f, &format!("{f} is not a regular file"));
+    // Item 034: the path's kind before any open, so a FIFO (whose open waits for a writer),
+    // or any other path that is not a regular file, is never opened.
+    if !fs::metadata(&canonical).map_err(missing_or)?.is_file() {
+        return Err(not_regular());
+    }
     let handle = File::open(&canonical).map_err(|e| io_error(f, &e))?;
     let meta = handle.metadata().map_err(|e| io_error(f, &e))?;
     let too_large = || unreadable(f, &format!("{f} is larger than 1 MiB"));
     if !meta.is_file() {
-        return Err(unreadable(f, &format!("{f} is not a regular file")));
+        return Err(not_regular());
     }
     if meta.len() > MAX_BYTES {
         return Err(too_large());

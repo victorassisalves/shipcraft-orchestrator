@@ -183,38 +183,83 @@ fn resume(
     }
 
     // Item 015 choice 13: a good fix's commit at HEAD resumes at pr without `resume_at`, whose
-    // rule (d2) would refuse it. HEAD is read only when such a row exists.
+    // rule (d2) would refuse it. HEAD is read only when such a row exists; a failed read is
+    // kept for after `resume_at` (item 034 review round 1).
     let mut after_fix = None;
+    let mut head_read = None;
+    let mut head_failed = None;
     if rows.fix.is_some()
         && dirty.is_empty()
         && status.open_locks().is_empty()
         && let Some(good) = last_good_fix(seen, &id)
     {
-        let text = green.history.head().map_err(|e| after.tool(e))?;
-        if Sha::parse(&text) == Some(good.commit) {
-            after_fix = Some((good.commit, good));
+        match green.history.head() {
+            Ok(text) if Sha::parse(&text) == Some(good.commit) => {
+                after_fix = Some((good.commit, good));
+            }
+            Ok(text) => head_read = Some(text),
+            Err(error) => head_failed = Some(error),
         }
     }
 
     // 2. The decision; a refusal starts nothing.
-    let at = match &after_fix {
-        Some((_, good)) => ResumeAt::Pr {
+    let decision = match &after_fix {
+        Some((_, good)) => Decision::At(ResumeAt::Pr {
             lock: match lane {
                 Lane::Behavior => good.lock.clone(),
                 Lane::Mechanical => None,
             },
+        }),
+        None => match resume_at(&id, base, &branch, &facts) {
+            // Item 034 review round 1: item 015's failed HEAD read goes to Behavior step 4 on
+            // rule (d2)'s facts (HEAD is not read again), and is item 015's refusal otherwise.
+            decided if let Some(error) = head_failed => {
+                return match (decided, after_close_lock(&facts)) {
+                    (Err(refusal), Some(_)) => {
+                        merge_check_failed(&branch, &tool_why(&error), progress);
+                        Err(refusal)
+                    }
+                    _ => Err(after.tool(error)),
+                };
+            }
+            Ok(at) => Decision::At(at),
+            // Item 034: rule (d2) on a PR merged at HEAD ends the item.
+            Err(refusal) => match after_close_lock(&facts) {
+                None => return Err(refusal),
+                Some(lock) => {
+                    let ports = settings.ports;
+                    match merged_after_close(ports, &branch, head_read, progress) {
+                        Some(done) => Decision::Merged { lock, done },
+                        None => return Err(refusal),
+                    }
+                }
+            },
         },
-        None => resume_at(&id, base, &branch, &facts)?,
     };
 
     // 3. The item's lines.
-    let phase = match &at {
-        ResumeAt::Red => "red",
-        ResumeAt::Green { .. } | ResumeAt::Session => "green",
-        ResumeAt::Pr { .. } => "pr",
+    let phase = match &decision {
+        Decision::At(ResumeAt::Red) => "red",
+        Decision::At(ResumeAt::Green { .. } | ResumeAt::Session) => "green",
+        Decision::At(ResumeAt::Pr { .. }) | Decision::Merged { .. } => "pr",
     };
     progress(&format!("orq: item {id}: {}", spec.title()));
     progress(&format!("orq: resuming item {id} at {phase} on {branch}"));
+    let at = match decision {
+        Decision::At(at) => at,
+        Decision::Merged { lock, done } => {
+            done.announce(&id, progress);
+            return Ok(ItemRun::new(
+                spec.clone(),
+                &branch,
+                Some(&lock),
+                done.number,
+                &done.url,
+                done.head,
+                done.merge_commit,
+            ));
+        }
+    };
 
     // 4. The tracked item, rebuilt from the decision.
     let mut tracked = Item::tracked(lane, rows.caps());
@@ -258,6 +303,72 @@ fn resume(
             item_lane(begin, base, timeout, poll, ports, rows, progress)
         }
     }
+}
+
+/// Where the resume path goes: `resume_at`'s answer, or (item 034) the item ends on a PR
+/// merged at HEAD after rule (d2) refused, with the lock that refusal names.
+enum Decision {
+    At(ResumeAt),
+    Merged { lock: String, done: PrDone },
+}
+
+/// Item 034 choice 3: after rule (d2) refused, HEAD (`head_read` when item 015's check read
+/// it) and the branch's PR, each read once. `Some` only for a PR merged at HEAD with a merge
+/// commit; a failed read prints one line and gives `None`, as does any other answer.
+fn merged_after_close(
+    ports: &PrPorts<'_>,
+    branch: &str,
+    head_read: Option<String>,
+    progress: &mut dyn FnMut(&str),
+) -> Option<PrDone> {
+    let failed = |why: &str, progress: &mut dyn FnMut(&str)| {
+        merge_check_failed(branch, why, progress);
+    };
+    let text = match head_read {
+        Some(text) => text,
+        None => match ports.green.history.head() {
+            Ok(text) => text,
+            Err(error) => {
+                failed(&tool_why(&error), progress);
+                return None;
+            }
+        },
+    };
+    let Some(head) = Sha::parse(&text) else {
+        failed(
+            &format!("HEAD is not a commit id: {}", first_line(&text)),
+            progress,
+        );
+        return None;
+    };
+    match ports.hosting.pull_request(branch) {
+        Ok(found) => found.and_then(|pr| merged_at(&pr, head)),
+        Err(error) => {
+            failed(&tool_why(&error), progress);
+            None
+        }
+    }
+}
+
+/// Item 034 Behavior step 4's one line: a read the merge check needs failed.
+fn merge_check_failed(branch: &str, why: &str, progress: &mut dyn FnMut(&str)) {
+    progress(&format!(
+        "orq: could not check whether the PR of {branch} is merged: {}",
+        safe(why)
+    ));
+}
+
+/// A failed read's `<why>` (item 034 Behavior step 4).
+fn tool_why(error: &ToolError) -> String {
+    match error {
+        ToolError::Failed { what, detail } => format!("{what} failed: {}", first_line(detail)),
+        ToolError::Missing { program } => format!("{program} is not installed or not on PATH"),
+        ToolError::Refused(refusal) => first_line(refusal.text()).to_owned(),
+    }
+}
+
+fn first_line(text: &str) -> &str {
+    text.lines().next().unwrap_or("")
 }
 
 /// The newest fix attempt of an item that ended `ok` with a fix commit (item 015 choice 13).

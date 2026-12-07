@@ -151,25 +151,23 @@ pub fn resume_at(
             if let Some(first) = dirty.first() {
                 return Err(refuse.dirty(dirty.len(), first));
             }
-            // The branch's locks: lock paths among its changes that are in HEAD's tree.
-            let branch_locks: Vec<&String> = committed
-                .iter()
-                .filter(|p| is_lock_path(p) && has(&facts.in_head, p))
-                .collect();
+            let branch_locks = branch_locks(facts);
             match &open[..] {
                 [] => match branch_locks.first() {
                     // (c) No lock at all.
                     None if committed.is_empty() => Ok(ResumeAt::Red),
                     None => Err(refuse.no_lock()),
                     // (d) The lock closed at HEAD, or (d2) commits after it closed.
-                    Some(first) => {
-                        match facts.head_changed.iter().find(|p| branch_locks.contains(p)) {
-                            Some(lock) => Ok(ResumeAt::Pr {
-                                lock: Some(lock.clone()),
-                            }),
-                            None => Err(refuse.after_close(first)),
-                        }
-                    }
+                    Some(_) => match after_close_lock(facts) {
+                        Some(first) => Err(refuse.after_close(&first)),
+                        None => Ok(ResumeAt::Pr {
+                            lock: facts
+                                .head_changed
+                                .iter()
+                                .find(|p| branch_locks.contains(p))
+                                .cloned(),
+                        }),
+                    },
                 },
                 // (e) The RED commit at HEAD, or (f) commits after it.
                 [lock] if has(committed, lock) => {
@@ -205,6 +203,31 @@ pub fn resume_at(
             }
         }
     }
+}
+
+/// The branch's locks: lock paths among its changes that are in HEAD's tree.
+fn branch_locks(facts: &BranchFacts) -> Vec<&String> {
+    facts
+        .committed
+        .iter()
+        .filter(|p| is_lock_path(p) && facts.in_head.iter().any(|q| q == *p))
+        .collect()
+}
+
+/// Rule (d2), written once (item 034 choice 4): the lock its refusal names exactly when
+/// `resume_at` refuses `facts` with commits after the lock closed; `None` otherwise.
+pub(crate) fn after_close_lock(facts: &BranchFacts) -> Option<String> {
+    // Not behavior, rule (a) or (b), or an open lock: another rule decides.
+    if facts.lane != Lane::Behavior || !facts.dirty.is_empty() || !facts.open_locks.is_empty() {
+        return None;
+    }
+    let locks = branch_locks(facts);
+    let first = locks.first()?;
+    // Rule (d): HEAD's commit changed one of them.
+    if facts.head_changed.iter().any(|p| locks.contains(&p)) {
+        return None;
+    }
+    Some((*first).clone())
 }
 
 /// Text from git or Shipcraft, safe to write in a line: every control character but tab dropped.

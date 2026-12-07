@@ -117,6 +117,87 @@ pub fn take_item_lock(
     areas: &Areas,
     since: Timestamp,
 ) -> Result<ItemLockGuard, Refusal> {
-    let _ = (locks, clock, project, id, areas, since);
-    Err(Refusal::new("orq", "stub", "stub", "stub"))
+    let p = project.escape_debug().to_string();
+    let i = id.escape_debug().to_string();
+    let shown = |path: &Path| path.display().to_string().escape_debug().to_string();
+    let mut last: Option<ItemHolder> = None;
+    for n in 1..=ITEM_LOCK_TRIES {
+        let final_try = n == ITEM_LOCK_TRIES;
+        let previous = last.take();
+        match locks.take(project, id, areas, since) {
+            Ok(ItemLockTake::Taken(guard)) => return Ok(guard),
+            Ok(ItemLockTake::Held {
+                path,
+                holder: Some(h),
+            }) => {
+                if final_try || previous.as_ref() == Some(&h) {
+                    let pid = h.pid();
+                    return Err(Refusal::new(
+                        "orq",
+                        &format!(
+                            "another orq run holds item {i} of project {p} (pid {pid}, since {})",
+                            h.since()
+                        ),
+                        &format!(
+                            "one orq run --queue per item; it holds the item lock {}",
+                            shown(&path)
+                        ),
+                        &format!(
+                            "wait for that run to end, or, if pid {pid} is still that orq run \
+                             (ps -p {pid}), stop it with kill -INT {pid} (it stops its session \
+                             and records the attempt as interrupted), then run orq run again"
+                        ),
+                    ));
+                }
+                last = Some(h);
+            }
+            Ok(ItemLockTake::Held { path, holder: None }) => {
+                if final_try {
+                    return Err(Refusal::new(
+                        "orq",
+                        &format!("another orq run holds item {i} of project {p}"),
+                        &format!(
+                            "one orq run --queue per item; it holds the item lock {}, whose \
+                             holder is not written yet or is not a line orq wrote",
+                            shown(&path)
+                        ),
+                        "wait for that run to end, then run orq run again",
+                    ));
+                }
+            }
+            Ok(ItemLockTake::Read { path }) => {
+                if final_try {
+                    let path = shown(&path);
+                    return Err(Refusal::new(
+                        "orq",
+                        &format!("the item lock of item {i} of project {p} is busy"),
+                        &format!(
+                            "other processes read {path} at each of orq's {ITEM_LOCK_TRIES} tries"
+                        ),
+                        &format!(
+                            "find the process that holds a read lock on {path} (lsof lists the \
+                             processes that have it open; a stopped orq status is one), let it \
+                             end, then run orq run again"
+                        ),
+                    ));
+                }
+            }
+            Err(e) => {
+                let why = match &e {
+                    ToolError::Failed { detail, .. } => detail.clone(),
+                    ToolError::Refused(r) => r.what().to_string(),
+                    other => format!("{other:?}"),
+                };
+                return Err(Refusal::new(
+                    "orq",
+                    &format!("the item lock of item {i} of project {p} cannot be taken"),
+                    &why,
+                    "fix what the Why line says (orq keeps its item locks in the items folder \
+                     next to the queue file), then run orq run again",
+                ));
+            }
+        }
+        clock.sleep(ITEM_LOCK_POLL);
+    }
+    unreachable!("the last try always returns")
 }

@@ -5,15 +5,16 @@ use orq_adapter_agent::AgentCli;
 use orq_adapter_git::GitCli;
 use orq_adapter_github::GhCli;
 use orq_adapter_item_files::{ItemFiles, QueueFile};
-use orq_adapter_journal::{JournalFiles, SlotFiles};
+use orq_adapter_journal::{ItemLockFiles, JournalFiles, SlotFiles};
 use orq_adapter_notify::CommandNotifier;
 use orq_adapter_shipcraft::ShipcraftCli;
 use orq_core::{
-    AgentRunner, AttemptEnd, AttemptNumbers, AttemptResult, AttemptStart, Caps, CheckoutRun, Clock,
-    FixPorts, GreenPorts, ItemCheckout, ItemNumbers, ItemRun, ItemSource, JournalPorts,
-    NOT_MEASURED, Numbers, PrPorts, QueueSource, QueueSpec, Refusal, ResumePorts, RunPorts, Sha,
-    ShipcraftPr, SlotPorts, SlottedAgents, SlottedPr, Sums, Timestamp, Tokens, WallClock,
-    WorktreePorts, interrupted_fix_refusal, interrupted_pr_refusal, interrupted_refusal,
+    AgentRunner, Areas, AttemptEnd, AttemptNumbers, AttemptResult, AttemptStart, Caps, CheckoutRun,
+    Clock, FixPorts, GreenPorts, ItemCheckout, ItemLockGuard, ItemNumbers, ItemRun, ItemSource,
+    JournalPorts, NOT_MEASURED, Numbers, PrPorts, QueueSource, QueueSpec, Refusal, ResumePorts,
+    RunPorts, Sha, ShipcraftPr, SlotPorts, SlottedAgents, SlottedPr, Sums, Timestamp, Tokens,
+    WallClock, WorktreePorts, interrupted_fix_refusal, interrupted_pr_refusal, interrupted_refusal,
+    take_item_lock,
 };
 use serde_json::{Map, Value, json};
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
@@ -548,8 +549,12 @@ fn is_item_id(item: &str) -> bool {
 }
 
 /// `--queue=<file>`'s checks before the run (item 026): the queue file, the project, its path
-/// and the slot folder. Returns the queue file's spec.
-fn queue_refusal(project: &str, file: &str) -> Result<QueueSpec, Refusal> {
+/// and the slot folder. Returns the queue file's spec, the matched project's name (item 027)
+/// and the project's canonical path.
+fn queue_refusal(
+    project: &str,
+    file: &str,
+) -> Result<(QueueSpec, String, std::path::PathBuf), Refusal> {
     let show = |path: &Path| path.display().to_string().escape_debug().to_string();
     let spec = QueueFile::new()
         .read(Path::new(file))
@@ -559,11 +564,12 @@ fn queue_refusal(project: &str, file: &str) -> Result<QueueSpec, Refusal> {
     let canonical =
         std::fs::canonicalize(project).unwrap_or_else(|_| std::path::PathBuf::from(project));
     let c = show(&canonical);
-    if !spec
+    let listed = spec
         .projects()
         .iter()
-        .any(|listed| listed.path() == Some(canonical.as_path()))
-    {
+        .find(|listed| listed.path() == Some(canonical.as_path()))
+        .map(|listed| listed.name().to_owned());
+    let Some(name) = listed else {
         return Err(Refusal::new(
             "orq",
             &format!("project {shown} is not listed in queue file {f}"),
@@ -572,7 +578,7 @@ fn queue_refusal(project: &str, file: &str) -> Result<QueueSpec, Refusal> {
             ),
             &format!("add the project to [projects] in {f}, or run orq run without --queue"),
         ));
-    }
+    };
     if canonical.to_string_lossy().chars().any(char::is_control) {
         return Err(Refusal::new(
             "orq",
@@ -604,7 +610,41 @@ fn queue_refusal(project: &str, file: &str) -> Result<QueueSpec, Refusal> {
             &format!("make {d} a folder orq can write, or run orq run without --queue"),
         ));
     }
-    Ok(spec)
+    Ok((spec, name, canonical))
+}
+
+/// Item 027: takes the item lock of a `--queue` run. The areas come from the item file the
+/// run's sessions will read: with `--worktree`, the item's worktree `<P>.orq/item-<item>` when
+/// that folder exists, else the project. An item file that cannot be loaded records `*`.
+fn item_lock(
+    spec: &QueueSpec,
+    name: &str,
+    canonical: &Path,
+    project: &str,
+    item: &str,
+    worktree: bool,
+) -> Result<ItemLockGuard, Refusal> {
+    let mut folder = canonical.as_os_str().to_owned();
+    folder.push(".orq");
+    let kept = std::path::PathBuf::from(folder).join(format!("item-{item}"));
+    let dir = if worktree && kept.is_dir() {
+        kept
+    } else {
+        std::path::PathBuf::from(project)
+    };
+    let areas = ItemFiles::new(&dir)
+        .load(item)
+        .map(|spec| spec.areas().clone())
+        .unwrap_or_else(|_| Areas::whole());
+    let since = SystemClock.now();
+    take_item_lock(
+        &ItemLockFiles::new(&spec.folder()),
+        &SystemClock,
+        name,
+        item,
+        &areas,
+        since,
+    )
 }
 
 fn run(args: &[String]) -> ExitCode {
@@ -657,8 +697,8 @@ fn run(args: &[String]) -> ExitCode {
     if !dry_run {
         // Item 026: the `--queue` checks come first, then item 020's notify program, before
         // anything else of the run.
-        let spec = match queue.map(|file| queue_refusal(project, file)).transpose() {
-            Ok(spec) => spec,
+        let checked = match queue.map(|file| queue_refusal(project, file)).transpose() {
+            Ok(checked) => checked,
             Err(refusal) => {
                 eprintln!("{refusal}");
                 return ExitCode::from(1);
@@ -671,6 +711,19 @@ fn run(args: &[String]) -> ExitCode {
                 return ExitCode::from(1);
             }
         };
+        // Item 027: right after those checks, a `--queue` run takes its item lock. The guard
+        // is never dropped: its open file keeps the lock until the process exits, however it
+        // exits, and the text stays.
+        if let Some((spec, name, canonical)) = &checked {
+            match item_lock(spec, name, canonical, project, item, worktree) {
+                Ok(guard) => std::mem::forget(guard),
+                Err(refusal) => {
+                    eprintln!("{refusal}");
+                    return ExitCode::from(1);
+                }
+            }
+        }
+        let spec = checked.map(|(spec, _, _)| spec);
         // Item 029: every session gets `ORQ_SESSION=<item id>`.
         let session_item = items
             .load(item)

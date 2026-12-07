@@ -594,3 +594,6 @@ impl orq_core::JournalReader for JournalFiles {
 
 mod slots;
 pub use slots::SlotFiles;
+
+mod item_locks;
+pub use item_locks::ItemLockFiles;

@@ -14,6 +14,10 @@ use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+/// The variable every agent session's environment holds (item 029).
+/// `orq queue` refuses to run when it is set (item 030).
+pub const SESSION_MARKER: &str = "ORQ_SESSION";
+
 /// How long `run` waits for the end of the output after the group's kill.
 const OUTPUT_GRACE: Duration = Duration::from_secs(2);
 /// How often `run` checks whether the session's process has ended.
@@ -27,6 +31,7 @@ pub struct AgentCli {
     claude: PathBuf,
     /// `None`: orq's own environment, read when a session starts.
     environment: Option<Vec<(OsString, OsString)>>,
+    item: Option<String>,
     /// The session this runner runs, and whether `stop_session` was called (item 008).
     state: Mutex<State>,
 }
@@ -100,12 +105,14 @@ impl AgentCli {
     }
 
     /// `codex` and `claude` from the PATH of the child's environment (`Missing { program: "codex" }`
-    /// or `"claude"`); the child gets orq's environment minus every `SHIPCRAFT_*` variable.
+    /// or `"claude"`); the child gets orq's environment minus every `SHIPCRAFT_*` variable,
+    /// with `ORQ_SESSION` set as `with_item` says.
     pub fn new() -> AgentCli {
         Self {
             codex: PathBuf::from("codex"),
             claude: PathBuf::from("claude"),
             environment: None,
+            item: None,
             state: Mutex::default(),
         }
     }
@@ -115,6 +122,7 @@ impl AgentCli {
             codex: codex.to_owned(),
             claude: claude.to_owned(),
             environment: None,
+            item: None,
             state: Mutex::default(),
         }
     }
@@ -128,13 +136,27 @@ impl AgentCli {
         self
     }
 
+    /// Every session gets `ORQ_SESSION=<item>`, replacing the base environment's value.
+    /// An empty item, or no call, gives `ORQ_SESSION=1`. Later calls replace earlier ones.
+    /// Its order with `with_environment` does not matter.
+    pub fn with_item(mut self, item: &str) -> AgentCli {
+        self.item = Some(item.to_owned());
+        self
+    }
+
     fn child_environment(&self) -> Vec<(OsString, OsString)> {
         let base = match &self.environment {
             Some(vars) => vars.clone(),
             None => std::env::vars_os().collect(),
         };
+        let marker = match self.item.as_deref() {
+            Some(item) if !item.is_empty() => item,
+            _ => "1",
+        };
         base.into_iter()
             .filter(|(name, _)| !name.as_encoded_bytes().starts_with(b"SHIPCRAFT_"))
+            .filter(|(name, _)| name != SESSION_MARKER)
+            .chain([(OsString::from(SESSION_MARKER), OsString::from(marker))])
             .collect()
     }
 }

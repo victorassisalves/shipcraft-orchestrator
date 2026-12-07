@@ -355,6 +355,9 @@ impl fmt::Display for FixPrompt {
 /// The ports `run_with_fixes` uses: `run_resumable`'s and the three above. Never gains a
 /// required argument.
 pub struct FixPorts<'a> {
+    pub(crate) caps: crate::Caps,
+    pub(crate) merge_wait: Option<u32>,
+    pub(crate) notifier: Option<&'a dyn crate::Notifier>,
     pub(crate) packs: Option<(&'a dyn crate::PackFiles, &'a dyn crate::PackStore)>,
     pub(crate) resume: &'a ResumePorts<'a>,
     pub(crate) shipcraft: &'a dyn ShipcraftFix,
@@ -362,6 +365,19 @@ pub struct FixPorts<'a> {
     pub(crate) range: &'a dyn VcsRange,
 }
 impl<'a> FixPorts<'a> {
+    pub fn with_caps(mut self, caps: crate::Caps) -> Self {
+        self.caps = caps;
+        self
+    }
+    pub fn with_merge_wait(mut self, minutes: u32) -> Self {
+        self.merge_wait = Some(minutes);
+        self
+    }
+    pub fn with_notifier(mut self, notifier: &'a dyn crate::Notifier) -> Self {
+        self.notifier = Some(notifier);
+        self
+    }
+
     /// Every session of `run_with_fixes` gets a pack read through `files` and kept by
     /// `store` (item 018). Without it, nothing changes.
     pub fn with_packs(
@@ -379,6 +395,9 @@ impl<'a> FixPorts<'a> {
         range: &'a dyn VcsRange,
     ) -> FixPorts<'a> {
         Self {
+            caps: crate::DEFAULT_CAPS,
+            merge_wait: None,
+            notifier: None,
             packs: None,
             resume,
             shipcraft,

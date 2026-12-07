@@ -81,6 +81,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "orq-adapter-notify"
+version = "0.0.0"
+dependencies = [
+ "orq-core",
+]
+
+[[package]]
 name = "orq-adapter-shipcraft"
 version = "0.0.0"
 dependencies = [

@@ -417,8 +417,9 @@ impl ItemNumbers {
     }
 }
 
-impl fmt::Display for Sums {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Sums {
+    /// `<sums>` under Behavior.
+    fn write(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut counts: Vec<String> = RESULTS
             .iter()
             .filter(|r| self.count(**r) > 0)
@@ -499,8 +500,9 @@ impl AttemptNumbers {
     }
 }
 
-impl fmt::Display for ItemNumbers {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl ItemNumbers {
+    /// The item's block under Behavior.
+    fn write(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let in_phase = |phase: Phase| {
             self.attempts
                 .iter()
@@ -521,7 +523,8 @@ impl fmt::Display for ItemNumbers {
             write!(f, "\n  {}", attempt.line())?;
         }
         for (phase, sums) in &self.phases {
-            write!(f, "\n  phase {}: {sums}", phase.name())?;
+            write!(f, "\n  phase {}: ", phase.name())?;
+            sums.write(f)?;
         }
         for round in &self.rounds {
             write!(
@@ -546,7 +549,8 @@ impl fmt::Display for ItemNumbers {
                 .join(", ")
         };
         write!(f, "\n  locks orq recorded: {locks}")?;
-        write!(f, "\n  total: {}", self.total)?;
+        write!(f, "\n  total: ")?;
+        self.total.write(f)?;
         write!(f, "\n  human minutes: not measured")
     }
 }
@@ -571,7 +575,8 @@ impl fmt::Display for Numbers {
             self.items.len()
         )?;
         for item in &self.items {
-            write!(f, "\n{item}")?;
+            f.write_str("\n")?;
+            item.write(f)?;
         }
         for line in NOT_MEASURED {
             write!(f, "\nnot measured: {line}")?;

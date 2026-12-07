@@ -1,0 +1,711 @@
+//! Item 022: the queue's values and its pure planner.
+use crate::{AttemptResult, JournalRow, Phase};
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum QueueList {
+    Now,
+    Next,
+    Later,
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QueueEntry {
+    project: String,
+    item: String,
+    list: QueueList,
+}
+impl QueueEntry {
+    pub fn new(project: &str, item: &str, list: QueueList) -> Self {
+        Self {
+            project: project.into(),
+            item: item.into(),
+            list,
+        }
+    }
+    pub fn project(&self) -> &str {
+        &self.project
+    }
+    pub fn item(&self) -> &str {
+        &self.item
+    }
+    pub fn list(&self) -> QueueList {
+        self.list
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QueueProject {
+    name: String,
+    wip: u32,
+}
+impl QueueProject {
+    pub fn new(name: &str, wip: u32) -> Self {
+        Self {
+            name: name.into(),
+            wip,
+        }
+    }
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+    pub fn wip(&self) -> u32 {
+        self.wip
+    }
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct QueueLimits {
+    wip: u32,
+    sessions: u32,
+    runners: u32,
+}
+impl QueueLimits {
+    pub fn new(wip: u32, sessions: u32, runners: u32) -> Self {
+        Self {
+            wip,
+            sessions,
+            runners,
+        }
+    }
+    pub fn wip(&self) -> u32 {
+        self.wip
+    }
+    pub fn sessions(&self) -> u32 {
+        self.sessions
+    }
+    pub fn runners(&self) -> u32 {
+        self.runners
+    }
+}
+impl Default for QueueLimits {
+    fn default() -> Self {
+        Self::new(2, 2, 1)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Areas {
+    names: Vec<String>,
+}
+impl Areas {
+    pub fn whole() -> Self {
+        Self { names: Vec::new() }
+    }
+    pub fn named(names: &[&str]) -> Self {
+        let mut names: Vec<String> = names
+            .iter()
+            .filter(|name| !name.is_empty())
+            .map(|name| (*name).into())
+            .collect();
+        if names.iter().any(|name| name == "*") {
+            return Self::whole();
+        }
+        names.sort();
+        names.dedup();
+        Self { names }
+    }
+    pub fn is_whole(&self) -> bool {
+        self.names.is_empty()
+    }
+    pub fn names(&self) -> &[String] {
+        &self.names
+    }
+    pub fn shared_with(&self, other: &Areas) -> Option<String> {
+        if self.is_whole() || other.is_whole() {
+            return Some("*".into());
+        }
+        self.names
+            .iter()
+            .find(|name| other.names.contains(name))
+            .cloned()
+    }
+    /// The whole project when either is; else the union of the names.
+    fn join(&self, other: &Areas) -> Areas {
+        if self.is_whole() || other.is_whole() {
+            return Areas::whole();
+        }
+        let mut names = self.names.clone();
+        names.extend(other.names.iter().cloned());
+        names.sort();
+        names.dedup();
+        Areas { names }
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct ItemFacts {
+    id: String,
+    worktree: bool,
+    old_layout: bool,
+    branch: bool,
+    item_lock: bool,
+    run_lock: bool,
+    recorded_areas: Option<Areas>,
+    areas: Areas,
+    rows: Vec<JournalRow>,
+}
+impl ItemFacts {
+    pub fn new(id: &str) -> Self {
+        Self {
+            id: id.into(),
+            worktree: false,
+            old_layout: false,
+            branch: false,
+            item_lock: false,
+            run_lock: false,
+            recorded_areas: None,
+            areas: Areas::whole(),
+            rows: Vec::new(),
+        }
+    }
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+    pub fn with_worktree(mut self) -> Self {
+        self.worktree = true;
+        self
+    }
+    pub fn with_old_layout(mut self) -> Self {
+        self.old_layout = true;
+        self
+    }
+    pub fn with_branch(mut self) -> Self {
+        self.branch = true;
+        self
+    }
+    pub fn with_item_lock(mut self) -> Self {
+        self.item_lock = true;
+        self
+    }
+    pub fn with_run_lock(mut self) -> Self {
+        self.run_lock = true;
+        self
+    }
+    pub fn with_recorded_areas(mut self, areas: Areas) -> Self {
+        self.recorded_areas = Some(areas);
+        self
+    }
+    pub fn with_areas(mut self, areas: Areas) -> Self {
+        self.areas = areas;
+        self
+    }
+    pub fn with_rows(mut self, rows: &[JournalRow]) -> Self {
+        self.rows = rows
+            .iter()
+            .filter(|row| row.key().item() == self.id)
+            .cloned()
+            .collect();
+        self
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProjectFacts {
+    project: String,
+    stale_base: bool,
+    items: Vec<ItemFacts>,
+}
+impl ProjectFacts {
+    pub fn new(project: &str) -> Self {
+        Self {
+            project: project.into(),
+            stale_base: false,
+            items: Vec::new(),
+        }
+    }
+    pub fn project(&self) -> &str {
+        &self.project
+    }
+    pub fn with_stale_base(mut self) -> Self {
+        self.stale_base = true;
+        self
+    }
+    pub fn with_item(mut self, item: ItemFacts) -> Self {
+        self.items.push(item);
+        self
+    }
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum StartKind {
+    Fresh,
+    Resume,
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QueueStart {
+    project: String,
+    item: String,
+    kind: StartKind,
+    areas: Areas,
+}
+impl QueueStart {
+    pub fn new(project: &str, item: &str, kind: StartKind, areas: Areas) -> Self {
+        Self {
+            project: project.into(),
+            item: item.into(),
+            kind,
+            areas,
+        }
+    }
+    pub fn project(&self) -> &str {
+        &self.project
+    }
+    pub fn item(&self) -> &str {
+        &self.item
+    }
+    pub fn kind(&self) -> StartKind {
+        self.kind
+    }
+    pub fn areas(&self) -> &Areas {
+        &self.areas
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StartedHere {
+    start: QueueStart,
+    alive: bool,
+}
+impl StartedHere {
+    pub fn new(start: QueueStart, alive: bool) -> Self {
+        Self { start, alive }
+    }
+    pub fn start(&self) -> &QueueStart {
+        &self.start
+    }
+    pub fn alive(&self) -> bool {
+        self.alive
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum WaitReason {
+    UnknownProject,
+    NoFacts,
+    NotInNow,
+    StartedAlready,
+    StaleBase,
+    AreaHeld { holder: String, area: String },
+    ProjectLimit { used: u32, allowed: u32 },
+    OverallLimit { used: u32, allowed: u32 },
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum PersonReason {
+    Refused(Phase),
+    Failed(Phase),
+    WrongTest(Phase),
+    OkEnd(Phase),
+    TwoInterrupts(Phase),
+    NoRows,
+    BranchExists,
+    OldLayout,
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum EntryState {
+    Running,
+    CanStart(StartKind),
+    Waits(WaitReason),
+    WaitsForPerson(PersonReason),
+    Done,
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlannedEntry {
+    entry: QueueEntry,
+    state: EntryState,
+}
+impl PlannedEntry {
+    pub fn new(entry: QueueEntry, state: EntryState) -> Self {
+        Self { entry, state }
+    }
+    pub fn entry(&self) -> &QueueEntry {
+        &self.entry
+    }
+    pub fn state(&self) -> &EntryState {
+        &self.state
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct QueuePlan {
+    starts: Vec<QueueStart>,
+    entries: Vec<PlannedEntry>,
+    in_progress: Vec<(String, String)>,
+}
+impl QueuePlan {
+    pub fn starts(&self) -> &[QueueStart] {
+        &self.starts
+    }
+    pub fn entries(&self) -> &[PlannedEntry] {
+        &self.entries
+    }
+    pub fn in_progress(&self) -> &[(String, String)] {
+        &self.in_progress
+    }
+}
+
+/// Merges a repeated item's facts so that every fact counts (choice 12).
+fn merge_item(into: &mut ItemFacts, other: &ItemFacts) {
+    into.worktree |= other.worktree;
+    into.old_layout |= other.old_layout;
+    into.branch |= other.branch;
+    into.item_lock |= other.item_lock;
+    into.run_lock |= other.run_lock;
+    into.recorded_areas = match (into.recorded_areas.take(), &other.recorded_areas) {
+        (Some(a), Some(b)) => Some(a.join(b)),
+        (Some(a), None) => Some(a),
+        (None, b) => b.clone(),
+    };
+    into.areas = into.areas.join(&other.areas);
+    if into.rows.is_empty() {
+        into.rows = other.rows.clone();
+    }
+}
+
+struct MergedProject {
+    stale_base: bool,
+    items: BTreeMap<String, ItemFacts>,
+}
+
+fn merge_facts(facts: &[ProjectFacts]) -> BTreeMap<String, MergedProject> {
+    let mut merged: BTreeMap<String, MergedProject> = BTreeMap::new();
+    for project in facts {
+        let entry = merged
+            .entry(project.project.clone())
+            .or_insert_with(|| MergedProject {
+                stale_base: false,
+                items: BTreeMap::new(),
+            });
+        entry.stale_base |= project.stale_base;
+        for item in &project.items {
+            match entry.items.get_mut(&item.id) {
+                Some(existing) => merge_item(existing, item),
+                None => {
+                    entry.items.insert(item.id.clone(), item.clone());
+                }
+            }
+        }
+    }
+    merged
+}
+
+/// What an item in progress holds, and whether it runs.
+struct Holding {
+    areas: Areas,
+    runs: bool,
+    old_layout: bool,
+}
+
+fn is_ok_end_after_red(row: &JournalRow) -> Option<Phase> {
+    match row {
+        JournalRow::Start(_) => None,
+        JournalRow::End(end) => match (end.result(), end.key().phase()) {
+            (AttemptResult::Ok, Phase::Green) => Some(Phase::Green),
+            (AttemptResult::Ok, Phase::Fix) => Some(Phase::Fix),
+            (AttemptResult::Ok, Phase::Red)
+            | (AttemptResult::WrongTest, _)
+            | (AttemptResult::Refused, _)
+            | (AttemptResult::Failed, _)
+            | (AttemptResult::Interrupted, _) => None,
+        },
+    }
+}
+
+/// Step 4: an ended row that needs a person.
+fn ended_reason(row: &JournalRow) -> Option<PersonReason> {
+    match row {
+        JournalRow::Start(_) => None,
+        JournalRow::End(end) => {
+            let phase = end.key().phase();
+            match end.result() {
+                AttemptResult::Refused => Some(PersonReason::Refused(phase)),
+                AttemptResult::Failed => Some(PersonReason::Failed(phase)),
+                AttemptResult::WrongTest => Some(PersonReason::WrongTest(phase)),
+                AttemptResult::Ok | AttemptResult::Interrupted => None,
+            }
+        }
+    }
+}
+
+/// The two most recent end rows of `phase` are both `interrupted`.
+fn two_interrupts(rows: &[JournalRow], phase: Phase) -> bool {
+    let mut ends = rows.iter().rev().filter_map(|row| match row {
+        JournalRow::End(end) if end.key().phase() == phase => Some(end.result()),
+        JournalRow::Start(_) | JournalRow::End(_) => None,
+    });
+    matches!(
+        (ends.next(), ends.next()),
+        (
+            Some(AttemptResult::Interrupted),
+            Some(AttemptResult::Interrupted)
+        )
+    )
+}
+
+/// Step 8, the resume rule as an allow-list: `None` resumes.
+fn resume_refusal(rows: &[JournalRow]) -> Option<PersonReason> {
+    let Some(last) = rows.last() else {
+        return Some(PersonReason::NoRows);
+    };
+    let phase = last.key().phase();
+    let counted = || {
+        if two_interrupts(rows, phase) {
+            Some(PersonReason::TwoInterrupts(phase))
+        } else {
+            None
+        }
+    };
+    match last {
+        JournalRow::Start(_) => counted(),
+        JournalRow::End(end) => match (end.result(), phase) {
+            (AttemptResult::Ok, Phase::Red) => None,
+            (AttemptResult::Interrupted, Phase::Red | Phase::Green | Phase::Fix) => counted(),
+            (AttemptResult::Ok, Phase::Green | Phase::Fix) => Some(PersonReason::OkEnd(phase)),
+            (AttemptResult::Refused, Phase::Red | Phase::Green | Phase::Fix) => {
+                Some(PersonReason::Refused(phase))
+            }
+            (AttemptResult::Failed, Phase::Red | Phase::Green | Phase::Fix) => {
+                Some(PersonReason::Failed(phase))
+            }
+            (AttemptResult::WrongTest, Phase::Red | Phase::Green | Phase::Fix) => {
+                Some(PersonReason::WrongTest(phase))
+            }
+        },
+    }
+}
+
+fn count(n: usize) -> u32 {
+    u32::try_from(n).unwrap_or(u32::MAX)
+}
+
+/// Pure: reads nothing and writes nothing (item 022's Behavior).
+pub fn plan_queue(
+    entries: &[QueueEntry],
+    projects: &[QueueProject],
+    facts: &[ProjectFacts],
+    limits: &QueueLimits,
+    started_here: &[StartedHere],
+) -> QueuePlan {
+    let merged = merge_facts(facts);
+    let mut allowed_by_project: BTreeMap<&str, u32> = BTreeMap::new();
+    for project in projects {
+        let allowed = allowed_by_project
+            .entry(&project.name)
+            .or_insert(project.wip);
+        *allowed = (*allowed).min(project.wip);
+    }
+
+    // What is held before any entry (steps 1 and 2).
+    let mut held: BTreeMap<(String, String), Holding> = BTreeMap::new();
+    for (project, facts) in &merged {
+        for (id, item) in &facts.items {
+            let runs = item.item_lock || item.run_lock;
+            if !(item.worktree || item.old_layout || runs) {
+                continue;
+            }
+            let areas = if item.old_layout {
+                Areas::whole()
+            } else {
+                item.recorded_areas.clone().unwrap_or_else(Areas::whole)
+            };
+            held.insert(
+                (project.clone(), id.clone()),
+                Holding {
+                    areas,
+                    runs,
+                    old_layout: item.old_layout,
+                },
+            );
+        }
+    }
+    let mut live: BTreeSet<(String, String)> = BTreeSet::new();
+    for here in started_here.iter().filter(|here| here.alive) {
+        let key = (here.start.project.clone(), here.start.item.clone());
+        match held.get_mut(&key) {
+            Some(holding) => {
+                holding.areas = holding.areas.join(&here.start.areas);
+                holding.runs = true;
+            }
+            None => {
+                held.insert(
+                    key.clone(),
+                    Holding {
+                        areas: here.start.areas.clone(),
+                        runs: true,
+                        old_layout: false,
+                    },
+                );
+            }
+        }
+        live.insert(key);
+    }
+    let in_progress: Vec<(String, String)> = held.keys().cloned().collect();
+
+    let order = entries
+        .iter()
+        .enumerate()
+        .filter(|(_, entry)| entry.list == QueueList::Now)
+        .chain(
+            entries
+                .iter()
+                .enumerate()
+                .filter(|(_, entry)| entry.list != QueueList::Now),
+        );
+    let mut states: Vec<Option<EntryState>> = vec![None; entries.len()];
+    let mut starts = Vec::new();
+    for (index, entry) in order {
+        let state = decide(
+            entry,
+            &allowed_by_project,
+            &merged,
+            limits,
+            started_here,
+            &mut held,
+            &mut live,
+            &mut starts,
+        );
+        if let Some(slot) = states.get_mut(index) {
+            *slot = Some(state);
+        }
+    }
+    QueuePlan {
+        starts,
+        entries: entries
+            .iter()
+            .zip(states)
+            .map(|(entry, state)| {
+                PlannedEntry::new(
+                    entry.clone(),
+                    state.unwrap_or(EntryState::Waits(WaitReason::NoFacts)),
+                )
+            })
+            .collect(),
+        in_progress,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn decide(
+    entry: &QueueEntry,
+    allowed_by_project: &BTreeMap<&str, u32>,
+    merged: &BTreeMap<String, MergedProject>,
+    limits: &QueueLimits,
+    started_here: &[StartedHere],
+    held: &mut BTreeMap<(String, String), Holding>,
+    live: &mut BTreeSet<(String, String)>,
+    starts: &mut Vec<QueueStart>,
+) -> EntryState {
+    let key = (entry.project.clone(), entry.item.clone());
+    // 1. Unknown project.
+    let Some(&allowed) = allowed_by_project.get(entry.project.as_str()) else {
+        return EntryState::Waits(WaitReason::UnknownProject);
+    };
+    let project = merged.get(&entry.project);
+    let fallback = ItemFacts::new(&entry.item);
+    let item = project
+        .and_then(|project| project.items.get(&entry.item))
+        .unwrap_or(&fallback);
+    // 2. Running.
+    if item.item_lock || item.run_lock || live.contains(&key) {
+        return EntryState::Running;
+    }
+    // 3. No facts.
+    let Some(project) = project else {
+        return EntryState::Waits(WaitReason::NoFacts);
+    };
+    let last = item.rows.last();
+    // 4. An ended row that needs a person.
+    if let Some(reason) = last.and_then(ended_reason) {
+        return EntryState::WaitsForPerson(reason);
+    }
+    // 5. A branch with no checkout.
+    if item.branch && !item.worktree && !item.old_layout {
+        return if last.and_then(is_ok_end_after_red).is_some() {
+            EntryState::Done
+        } else {
+            EntryState::WaitsForPerson(PersonReason::BranchExists)
+        };
+    }
+    // 6. The old layout.
+    if item.old_layout {
+        return EntryState::WaitsForPerson(PersonReason::OldLayout);
+    }
+    // 7. An `ok` end after red.
+    if let Some(phase) = last.and_then(is_ok_end_after_red) {
+        return EntryState::WaitsForPerson(PersonReason::OkEnd(phase));
+    }
+    // 8. The resume rule.
+    let resume = item.worktree;
+    if resume && let Some(reason) = resume_refusal(&item.rows) {
+        return EntryState::WaitsForPerson(reason);
+    }
+    // 9. Not in Now.
+    if entry.list != QueueList::Now {
+        return EntryState::Waits(WaitReason::NotInNow);
+    }
+    // 10. Started already.
+    if started_here
+        .iter()
+        .any(|here| here.start.project == entry.project && here.start.item == entry.item)
+    {
+        return EntryState::Waits(WaitReason::StartedAlready);
+    }
+    // 11. The stale base.
+    if !resume && project.stale_base {
+        return EntryState::Waits(WaitReason::StaleBase);
+    }
+    // 12. The area lock.
+    let areas = item.areas.clone();
+    let holder = held
+        .iter()
+        .filter(|((p, i), _)| *p == entry.project && *i != entry.item)
+        .filter(|(_, holding)| !resume || holding.runs || holding.old_layout)
+        .find_map(|((_, i), holding)| {
+            areas
+                .shared_with(&holding.areas)
+                .map(|area| (i.clone(), area))
+        });
+    if let Some((holder, area)) = holder {
+        return EntryState::Waits(WaitReason::AreaHeld { holder, area });
+    }
+    if !resume {
+        // 13. The project limit.
+        let used = count(held.keys().filter(|(p, _)| *p == entry.project).count());
+        if used >= allowed {
+            return EntryState::Waits(WaitReason::ProjectLimit { used, allowed });
+        }
+        // 14. The overall limit.
+        let used = count(held.len());
+        if used >= limits.wip {
+            return EntryState::Waits(WaitReason::OverallLimit {
+                used,
+                allowed: limits.wip,
+            });
+        }
+    }
+    // 15. Start.
+    let kind = if resume {
+        StartKind::Resume
+    } else {
+        StartKind::Fresh
+    };
+    starts.push(QueueStart::new(
+        &entry.project,
+        &entry.item,
+        kind,
+        areas.clone(),
+    ));
+    match held.get_mut(&key) {
+        Some(holding) => {
+            holding.areas = holding.areas.join(&areas);
+            holding.runs = true;
+        }
+        None => {
+            held.insert(
+                key.clone(),
+                Holding {
+                    areas,
+                    runs: true,
+                    old_layout: false,
+                },
+            );
+        }
+    }
+    live.insert(key);
+    EntryState::CanStart(kind)
+}

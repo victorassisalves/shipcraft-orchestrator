@@ -1,0 +1,116 @@
+# Spec: queue, limits and area lock (0.2)
+
+Tags: spec, v0.2
+
+## Behavior
+
+### The queue file
+
+- The queue is one TOML file that a person writes and keeps outside every project and outside every `<project>.orq` folder. It names the projects (name and path, with an optional per-project work-in-progress limit), the limits, the run flags the queue passes on, and three ordered lists: Now, Next and Later. Each entry is `<project> <item id>`. orq reads the file and never writes it. orq gives no session its path.
+- The limits and their bounds are checked whenever the file is read. A value outside its bound is refused in three lines, so "one or two teams" (BDR-001 BR-1) holds whatever the file says.
+  - Work in progress per project: default 2, from 1 to 2.
+  - Work in progress overall: default 2, from 1 to 4.
+  - Local agent sessions at once: default 2, from 1 to 2.
+  - Runner slots, that is `shipcraft pr` calls at once: default 1, from 1 to 2.
+- The only run flags the file can pass are `--pack`, `--ci-cap`, `--review-cap` and `--notify`. Each child checks their values with its own usage rules (item 020).
+- orq keeps its locks and logs for the file in a folder next to it, `<file>.orq/`.
+
+### Areas
+
+- An item names its areas with an `Area:` line in its item file, for example `Area: journal, cli`. orq reads that line the way it reads `Lane:`: it trims and lowercases the names and drops duplicates.
+- An item with no `Area:` line, or an empty one, holds the whole project.
+- An item's areas are frozen when its run starts: the run records them in its item lock, and each resume records them again from the item file. After that, an edit of the `Area:` line does not change what a running item holds. An item in progress with no recorded areas holds the whole project. That covers a run started by hand without `--queue` and the old layout, where the item's branch is checked out in the project checkout itself.
+- The queue does not start an item that shares an area with an item in progress in the same project.
+
+### In progress, done, and waiting for a person
+
+- An item is in progress while any of these facts holds:
+  - its worktree `<main checkout>.orq/item-<id>` is listed by `git worktree list`;
+  - its item lock is held;
+  - its branch is checked out in the project checkout (the old layout);
+  - a child that this queue started for it still runs.
+- Work in progress counts every item in progress, including an item in the merge wait and an item that stopped for a person while keeping its worktree.
+- The queue never starts an item whose branch exists but which has no worktree. That covers a merged item and a branch left by a failed add. The status view names the reason.
+- An item waits for a person when its last journal row is a `refused`, `failed` or `wrong test` end. That includes a fresh item whose refused run left no branch.
+- An item that keeps its worktree, whose run lock and item lock are both free, and which is in Now, is resumed by starting a child only when:
+  - its last journal row is a start with no end, or an `interrupted` end, and that phase's two most recent ends are not both `interrupted`; or
+  - its last row is an `ok` end of `red`.
+  Any other last row waits for a person, because a rerun after the PR stage can start a paid fix or review (item 020). Item 013 then picks the phase from facts: a resumed attempt whose commit had already landed goes on to the PR stage, at most once per interrupt.
+
+### Limits across processes
+
+- Session and runner slots are shared by every `orq run` given `--queue=<file>`, whether the queue started it or a person did.
+- Each agent session holds one session slot.
+- Each `shipcraft pr` call holds one session slot and one runner slot, because it runs local CI and a local review session (item 009, facts 7 and 12, choice 4). A run always takes the session slot first, then the runner slot. It never waits while it holds a slot: if the runner slot is busy, it releases the session slot and tries again later.
+- A run that finds no free slot prints one wait line and waits.
+- A run that ends a session or a `shipcraft pr` call normally empties the slot's text and frees it. When a run dies, the kernel frees its slot but the text stays. A freed slot with text still counts as taken while the agent session or the `shipcraft pr` process group recorded in it is alive.
+- An `orq run` without `--queue` takes no slot and behaves as in 0.1. The only change is that every agent session's environment gains `ORQ_SESSION`.
+
+### `orq queue` and `orq status`
+
+- `orq queue <file> [--once]` is one foreground process. It pulls from Now only, top to bottom. Next and Later are never pulled, and the size of the queue is separate from the limits.
+  - It starts each item as a child, `orq run <project path> <id> --worktree --queue=<file>` plus the file's run flags. Each child runs in its own process group, with stdin `/dev/null` and its output appended to `<file>.orq/logs/<project>-<id>.log`.
+  - It prints one line when it starts a child and one line when the child ends.
+- When the first Now item cannot start, because of an area, a limit or a fact, the queue starts the next item that can. It does not start the blocked one, and it says why that one waits.
+- A child given `--queue` takes the item's lock, `<file>.orq/items/<project>-<id>.lock`, before anything else of its run, and holds it until it exits. While that lock is held, a second run of the same item with `--queue` is refused in three lines that name the holder's pid.
+- The queue does not start the same item twice in one process.
+- Stale base. Before the queue starts a fresh item (one with no branch yet), it runs `git fetch` of `origin`'s `main`, once per project per tick. The fetch changes only remote-tracking refs. If the local `main` is behind `origin/main`, the queue starts no fresh item in that project (resumes still run, because their branch already exists), and the wait reason names `git -C <project> pull --ff-only`. If the fetch fails, the queue compares with the last fetched `origin/main` and prints one notice for that tick. Without an `origin` remote, the check is skipped. orq never moves `main`.
+- When the queue file stops parsing or fails validation while the queue runs, the queue starts nothing new and keeps its children. It prints one notice for each distinct file content, not one per tick. When the file is valid again, the queue goes on.
+- The queue plans again when it starts, when a child ends, and every 30 s.
+- It exits 0 when it has no live child, no item lock under `<file>.orq/items/` is held, and nothing can start, for example when its only remaining reason is a stale base.
+- `--once` plans once, starts what it can, waits for the children it started, and exits without planning again.
+- A second `orq queue` on the same file is refused in three lines that name the first one's pid.
+- On SIGINT, SIGTERM or SIGHUP, the queue stops starting items and does not signal its children. It prints one line for each child that keeps running, with its pid and log, then exits with 128 + n. A queue started later counts those children through their item locks and worktrees.
+- `orq status <file> [--json]` is the read-only view (spec-04). For each Now, Next and Later entry it prints one of: running, can start, waits (with the reason and the holder), waits for a person (with the reason), or done. It also prints each limit as used and allowed.
+  - It takes no lock, writes no file and does not fetch: the stale-base check uses the last fetched `origin/main`, and the view says so.
+  - Its JSON carries a schema version.
+- orq never merges (ADR-009). No session receives a write command of orq: `orq queue` refuses to run when `ORQ_SESSION` is set, and every agent session gets that variable. Refusals are three lines: what, why, and next.
+
+## Acceptance criteria
+
+All criteria use fake `shipcraft`, `gh`, `git` remotes, `codex` and `claude`, as the 0.1 items do.
+
+1. Three Now items of one project with distinct areas, project limit 2: exactly 2 children start. When one worktree is removed, the third starts.
+2. Items only in Next and Later, with every limit free: 0 children start, and `orq queue` exits 0.
+3. Two projects with 2 Now items each, overall limit 2 and project limits 2: exactly 2 children start.
+4. Two items that share an area at the top of Now, and a third with another area, limits 2: the first and the third start, and `orq status` names the first as the holder of the second's area.
+5. An item with no `Area:` line and another item of the same project, limits 2: exactly 1 starts.
+6. An item whose branch is checked out in the project checkout: it counts toward work in progress and holds the whole project, so 0 other items of that project start.
+7. An item started with `Area: a`, whose `Area:` line a person then edits to `b`: an item with area `a` still does not start while the first is in progress.
+8. An item whose branch exists and has no worktree: 0 starts, and `orq status` names the reason.
+9. An item whose last row is `refused`, `failed` or `wrong test`: 0 starts over 10 ticks and over 2 new queue processes, and `orq status` lists it as waiting for a person.
+10. A worktree whose last row is `interrupted` and whose locks are free: exactly 1 child resumes it. After two `interrupted` ends of that phase in a row: 0 children start.
+11. A worktree whose last row is an `ok` end of `green` or `fix` and whose locks are free: 0 starts, and it waits for a person.
+12. A child spawned that has not made its worktree yet: it counts toward the limits and its areas. With limit 2 and 3 Now items, still exactly 2 children.
+13. SIGKILL the queue right after a spawn, before the worktree exists, then restart it: 0 duplicate children and no extra work in progress.
+14. SIGKILL the queue and its children between the RED commit and the GREEN, then restart: the item ends with exactly 1 RED commit and 1 GREEN commit.
+15. Session limit 1, two `orq run --queue` with fake agents: the two sessions never overlap (by their recorded start and end times), and the waiting run prints its wait line exactly once.
+16. Session limit 1: a fake agent session and a fake `shipcraft pr` are never alive at once.
+17. Runner limit 1, two runs that reach `shipcraft pr`: the two fake `shipcraft pr` calls never overlap, and neither run holds a session slot while it waits for the runner slot.
+18. An `orq run --queue` killed with SIGKILL during a fake session whose process group lives on: no other run takes that slot while the group lives, and exactly 1 run takes it within one poll after the group ends.
+19. A limit outside its bound (for example `sessions = 3`) is refused in three lines, and 0 children start.
+20. The queue file is made invalid while 2 children run: over 10 ticks there are 0 new starts, 2 children still alive, and exactly 1 notice. A different invalid content gives 1 more notice.
+21. Local `main` behind `origin/main`: 0 fresh starts in that project, while a resumable worktree of that project is still resumed, and the wait reason names `git -C <project> pull --ff-only`. A failing fetch: the last fetched `origin/main` decides, with 1 notice per tick at most.
+22. A Now item moved to Later while its child runs: the child is not stopped, and no Later item starts.
+23. SIGINT to the queue with 2 live children: 0 signals reach the children, the queue exits 130 and prints 2 keep-running lines, and a new queue starts no duplicate.
+24. A second `orq queue` on the same file, and a second `orq run --queue` of an item whose lock is held: each is refused in three lines that name the holder's pid.
+25. `orq status` twice on the same facts: identical output, 0 files written, 0 fetches. Its `--json` validates against its schema.
+26. A queue file inside a project or a `<project>.orq` folder is refused in three lines.
+27. `orq queue` with `ORQ_SESSION` set is refused in three lines, and every fake agent session sees `ORQ_SESSION` in its environment.
+28. Across every binary case of this spec, 0 recorded fake `gh` or `shipcraft` calls merge anything (ADR-009).
+29. Every locked 0.1 case keeps passing, and an `orq run` without `--queue` touches nothing under any `.orq` folder of a queue file.
+
+## Out of scope
+
+- Editing the queue from orq (add, move, remove): a person edits the file.
+- Limits and areas for a hand run without `--queue`: it counts toward work in progress only through its worktree or checked-out branch, and it takes no slot.
+- The discovery card gate, the inbox with `orq pending` and `orq answer`, the board, and fairness between projects. These are later 0.2 specs.
+- Areas derived from the paths an item changes.
+- Moving or pulling `main`, an automatic merge, release, a daemon, and more than one machine.
+
+## Open questions
+
+- Ctrl-C on the queue. Should it stop only new starts, as specified, or forward the signal to the children, which leaves `interrupted` rows that the next queue resumes as new paid sessions?
+- Do children in their own process groups survive a closed terminal on macOS? This is measured in the loop item. If they do not, the spec tells people to run `orq queue` under `nohup` or `tmux`.
+- Should the overall default stay at 2, or be 1 while the pilot runs?
+- After a reboot during the merge wait, the last row is `ok`, so the item waits for a person. Should the inbox spec record why an item stopped, so that the queue can resume the merge wait by itself?

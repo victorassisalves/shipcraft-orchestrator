@@ -1,5 +1,6 @@
 //! Adapter: items as Markdown files under `docs/items` (ADR-010), behind the
-//! core's `ItemSource` port.
+//! core's `ItemSource` port, and the TOML queue file behind its `QueueSource` port
+//! (item 024).
 
 use orq_core::{Areas, ItemError, ItemSource, ItemSpec, Lane};
 use std::io::ErrorKind;
@@ -430,3 +431,6 @@ impl orq_core::PackFiles for ItemFiles {
         Ok(env_names_of(&bytes))
     }
 }
+
+mod queue_file;
+pub use queue_file::QueueFile;

@@ -1,6 +1,7 @@
 //! Item 022: the queue's values and its pure planner.
 use crate::{AttemptResult, JournalRow, Phase};
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -37,13 +38,23 @@ impl QueueEntry {
 pub struct QueueProject {
     name: String,
     wip: u32,
+    path: Option<PathBuf>,
 }
 impl QueueProject {
     pub fn new(name: &str, wip: u32) -> Self {
         Self {
             name: name.into(),
             wip,
+            path: None,
         }
+    }
+    /// Sets the project's canonical folder; a second call replaces it.
+    pub fn with_path(mut self, path: &Path) -> QueueProject {
+        self.path = Some(path.to_owned());
+        self
+    }
+    pub fn path(&self) -> Option<&Path> {
+        self.path.as_deref()
     }
     pub fn name(&self) -> &str {
         &self.name

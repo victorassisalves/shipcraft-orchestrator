@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 orq-core = { path = "../orq-core" }
+toml = "0.8"
 
 [lints]
 workspace = true

@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.3.0...shipcraft-orchestrator-v0.4.0) (2026-12-07)
+
+
+### Features
+
+* item 023, An item file declares its areas with an `Area:` line (0.2 Flow) ([#31](https://github.com/victorassisalves/shipcraft-orchestrator/issues/31)) ([c3809bf](https://github.com/victorassisalves/shipcraft-orchestrator/commit/c3809bff93b3df4072114faecddc264a572dc0c0))
+* item 024, orq reads and checks the queue file, and refuses a bad one in three lines (0.2 Flow) ([#33](https://github.com/victorassisalves/shipcraft-orchestrator/issues/33)) ([00e53f9](https://github.com/victorassisalves/shipcraft-orchestrator/commit/00e53f9f984f1f829a40220f069e34801b6af516))
+
 ## [0.3.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.2.0...shipcraft-orchestrator-v0.3.0) (2026-12-07)
 
 

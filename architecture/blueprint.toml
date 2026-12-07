@@ -14,7 +14,7 @@ external = []
 
 [layers.adapters]
 # One crate per outside system, named `orq-adapter-<port or tool>` (ADR-004).
-crates = ["orq-adapter-journal", "orq-adapter-github", "orq-adapter-agent", "orq-adapter-git", "orq-adapter-item-files", "orq-adapter-shipcraft"]
+crates = ["orq-adapter-journal", "orq-adapter-github", "orq-adapter-agent", "orq-adapter-git", "orq-adapter-item-files", "orq-adapter-shipcraft", "orq-adapter-notify"]
 may_depend_on = ["core"]
 
 [layers.entry]

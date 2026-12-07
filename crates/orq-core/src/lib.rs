@@ -215,9 +215,9 @@ impl Item {
     }
 }
 
-/// The round caps of every tracked item and of every line that names one (item 015
-/// choice 11): a later configurable cap changes this one place.
-const CAPS: Caps = Caps { ci: 2, review: 2 };
+/// The round caps of every entry point but `run_with_fixes`, which takes its run's caps
+/// (item 020).
+const CAPS: Caps = DEFAULT_CAPS;
 
 /// Where a failure sends the item: to a person once the count reached the cap.
 fn after_failure(count: u8, cap: u8) -> State {
@@ -1017,6 +1017,19 @@ trait Rows {
     fn fixes(&mut self) -> Option<&mut dyn Fixes> {
         None
     }
+    /// The run's round caps (item 020); `CAPS` for every entry point but `run_with_fixes`.
+    fn caps(&self) -> Caps {
+        CAPS
+    }
+    /// The merge wait's limit in minutes and the clock it is read by (item 020); `None`: no
+    /// limit.
+    fn merge_wait(&self) -> Option<(u32, &dyn WallClock)> {
+        None
+    }
+    /// Who hears of a cap and of the merge wait (item 020); `None`: nobody.
+    fn notifier(&self) -> Option<&dyn Notifier> {
+        None
+    }
     /// Item 018: the session's context pack, built and kept right after its `started` line
     /// and before its start row; its text is the session's prompt. `Ok(None)` without packs:
     /// the caller builds today's prompt. `red`: the lock and RED commit a GREEN starts from.
@@ -1376,7 +1389,7 @@ fn red_steps(
                 .vcs_write
                 .create_branch(&branch)
                 .map_err(|e| before.tool(e))?;
-            let mut tracked = Item::tracked(Lane::Behavior, CAPS);
+            let mut tracked = Item::tracked(Lane::Behavior, rows.caps());
             progress(&format!("orq: item {id}: {}", spec.title()));
             progress(&format!("orq: branch {branch} created from {base}"));
             tracked.apply(Fact::Started);
@@ -1965,3 +1978,65 @@ pub use pack::*;
 
 mod numbers;
 pub use numbers::*;
+
+/// The default round caps for a run.
+pub const DEFAULT_CAPS: Caps = Caps { ci: 2, review: 2 };
+
+/// Why a run asks for a person.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum NoticeKind {
+    CiCap,
+    ReviewCap,
+    MergeWait,
+    MergeTimeout,
+}
+impl NoticeKind {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::CiCap => "ci-cap",
+            Self::ReviewCap => "review-cap",
+            Self::MergeWait => "merge-wait",
+            Self::MergeTimeout => "merge-timeout",
+        }
+    }
+}
+/// Closed facts about a request for a person.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Notice {
+    kind: NoticeKind,
+    item: String,
+    number: u64,
+    url: String,
+    head: Sha,
+}
+impl Notice {
+    pub fn new(kind: NoticeKind, item: &str, number: u64, url: &str, head: Sha) -> Self {
+        Self {
+            kind,
+            item: item.into(),
+            number,
+            url: url.into(),
+            head,
+        }
+    }
+    pub fn kind(&self) -> NoticeKind {
+        self.kind
+    }
+    pub fn item(&self) -> &str {
+        &self.item
+    }
+    pub fn number(&self) -> u64 {
+        self.number
+    }
+    pub fn url(&self) -> &str {
+        &self.url
+    }
+    pub fn head(&self) -> Sha {
+        self.head
+    }
+}
+/// Port: tells a person; errors do not change the run's result.
+pub trait Notifier {
+    fn notify(&self, notice: &Notice) -> Result<(), ToolError>;
+}

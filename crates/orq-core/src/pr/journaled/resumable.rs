@@ -217,7 +217,7 @@ fn resume(
     progress(&format!("orq: resuming item {id} at {phase} on {branch}"));
 
     // 4. The tracked item, rebuilt from the decision.
-    let mut tracked = Item::tracked(lane, CAPS);
+    let mut tracked = Item::tracked(lane, rows.caps());
     tracked.apply(Fact::Started);
     if lane == Lane::Behavior {
         tracked.apply(Fact::SpecReady);

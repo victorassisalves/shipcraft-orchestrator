@@ -6,9 +6,10 @@ use orq_adapter_git::GitCli;
 use orq_adapter_github::GhCli;
 use orq_adapter_item_files::ItemFiles;
 use orq_adapter_journal::JournalFiles;
+use orq_adapter_notify::CommandNotifier;
 use orq_adapter_shipcraft::ShipcraftCli;
 use orq_core::{
-    AttemptEnd, AttemptNumbers, AttemptResult, AttemptStart, CheckoutRun, Clock, FixPorts,
+    AttemptEnd, AttemptNumbers, AttemptResult, AttemptStart, Caps, CheckoutRun, Clock, FixPorts,
     GreenPorts, ItemCheckout, ItemNumbers, ItemRun, JournalPorts, NOT_MEASURED, Numbers, PrPorts,
     Refusal, ResumePorts, RunPorts, Sha, Sums, Timestamp, Tokens, WallClock, WorktreePorts,
     interrupted_fix_refusal, interrupted_pr_refusal, interrupted_refusal,
@@ -152,7 +153,12 @@ fn signal_name(signal: i32) -> &'static str {
 /// the flag, so every signal that sets the flag also reaches the iterator. A signal that
 /// reaches the iterator before the flag is registered is read here, on the main thread,
 /// before this returns: the flag is set before the main thread can reach [`finish`].
-fn watch_signals(agents: Arc<AgentCli>, journal: Arc<JournalFiles>) -> std::io::Result<()> {
+/// With `--notify`, the watcher also stops a running notify program (item 020).
+fn watch_signals(
+    agents: Arc<AgentCli>,
+    journal: Arc<JournalFiles>,
+    notifier: Option<CommandNotifier>,
+) -> std::io::Result<()> {
     let mut signals = Signals::new(WATCHED)?;
     for signal in WATCHED {
         signal_hook::flag::register(signal, &INTERRUPTED)?;
@@ -170,6 +176,9 @@ fn watch_signals(agents: Arc<AgentCli>, journal: Arc<JournalFiles>) -> std::io::
         let code = 128 + signal;
         let text = catch_unwind(AssertUnwindSafe(|| {
             let session = agents.stop_session();
+            if let Some(notifier) = &notifier {
+                notifier.stop();
+            }
             end_open_attempt_bounded(journal);
             let branch = lock(&BRANCH).clone();
             let stage = lock(&PR_STAGE).clone();
@@ -321,16 +330,25 @@ fn finish(result: Result<(), String>) -> ! {
     }
 }
 
+/// What `orq run`'s flags give `run_with_fixes` (items 018 and 020).
+struct Settings<'a> {
+    pack: bool,
+    caps: Caps,
+    merge_wait: Option<u32>,
+    notifier: Option<&'a CommandNotifier>,
+}
+
 /// `run_with_fixes` in the checkout `dir`, with today's ports on that path and the shared
 /// agent runner and journal; with `pack`, every session gets a context pack read from that
-/// checkout and kept by the journal (item 018).
+/// checkout and kept by the journal (item 018); the caps, the merge-wait limit and the
+/// notifier the flags gave (item 020).
 fn run_item(
     dir: &str,
     item: &str,
     base: &str,
     agents: &AgentCli,
     journal: &JournalFiles,
-    pack: bool,
+    settings: &Settings<'_>,
     progress: &mut dyn FnMut(&str),
 ) -> Result<ItemRun, Refusal> {
     let path = Path::new(dir);
@@ -345,9 +363,15 @@ fn run_item(
     let pr = PrPorts::new(&green, &shipcraft, &gh, &SystemClock);
     let journaled = JournalPorts::new(&pr, &git, journal, journal, &SystemClock);
     let resume = ResumePorts::new(&journaled, agents);
-    let mut ports = FixPorts::new(&resume, &shipcraft, &gh, &git);
-    if pack {
+    let mut ports = FixPorts::new(&resume, &shipcraft, &gh, &git).with_caps(settings.caps);
+    if settings.pack {
         ports = ports.with_packs(&items, journal);
+    }
+    if let Some(minutes) = settings.merge_wait {
+        ports = ports.with_merge_wait(minutes);
+    }
+    if let Some(notifier) = settings.notifier {
+        ports = ports.with_notifier(notifier);
     }
     orq_core::run_with_fixes(dir, item, base, SESSION_TIMEOUT, POLL, &ports, progress)
 }
@@ -358,7 +382,7 @@ fn run_item(
 struct Checkout<'a> {
     agents: &'a AgentCli,
     journal: &'a JournalFiles,
-    pack: bool,
+    settings: &'a Settings<'a>,
 }
 impl ItemCheckout for Checkout<'_> {
     fn run(&self, run: &CheckoutRun, progress: &mut dyn FnMut(&str)) -> Result<ItemRun, Refusal> {
@@ -368,7 +392,7 @@ impl ItemCheckout for Checkout<'_> {
             run.base(),
             self.agents,
             self.journal,
-            self.pack,
+            self.settings,
             progress,
         );
         if INTERRUPTED.load(Ordering::SeqCst) {
@@ -383,22 +407,119 @@ fn usage() -> ExitCode {
     ExitCode::from(2)
 }
 
+/// `--ci-cap` and `--review-cap`: exactly one ASCII digit from 1 to 5 (item 020).
+fn cap_value(text: &str) -> Option<u8> {
+    match text.as_bytes() {
+        [digit @ b'1'..=b'5'] => Some(digit - b'0'),
+        _ => None,
+    }
+}
+
+/// `--merge-wait`: one to five ASCII digits, 0 to 10080 (item 020).
+fn wait_value(text: &str) -> Option<u32> {
+    if text.is_empty() || text.len() > 5 || !text.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    text.parse().ok().filter(|minutes| *minutes <= 10080)
+}
+
+/// Stores a flag's value once; a second one, or a bad one, is a usage error.
+fn once<T>(slot: &mut Option<T>, value: Option<T>) -> Result<(), ()> {
+    match (slot.is_some(), value) {
+        (false, Some(value)) => {
+            *slot = Some(value);
+            Ok(())
+        }
+        _ => Err(()),
+    }
+}
+
+/// `--notify`'s notifier, or its refusals (item 020).
+fn notify_refusal(project: &str, path: &str) -> Result<CommandNotifier, Refusal> {
+    const NEXT: &str = "give --notify the absolute path of an executable file outside the project and its .orq folder, or leave --notify out";
+    let notifier = CommandNotifier::new(Path::new(path)).map_err(|error| {
+        let detail = match error {
+            orq_core::ToolError::Failed { detail, .. } => detail,
+            orq_core::ToolError::Missing { program } => {
+                format!("orq run starts {program} and could not find it")
+            }
+            orq_core::ToolError::Refused(refusal) => {
+                refusal.text().lines().next().unwrap_or_default().to_owned()
+            }
+            _ => format!("{path} cannot be run"),
+        };
+        Refusal::new(
+            "orq",
+            "--notify names no program orq can run",
+            &clean(&detail),
+            NEXT,
+        )
+    })?;
+    if let Ok(canonical) = std::fs::canonicalize(project) {
+        // `<project>.orq` as written and as resolved: a link there must not hide its target.
+        let mut folders = vec![canonical.clone()];
+        for base in [Path::new(project), canonical.as_path()] {
+            let mut orq = base.as_os_str().to_owned();
+            orq.push(".orq");
+            let orq = std::path::PathBuf::from(orq);
+            if let Ok(resolved) = std::fs::canonicalize(&orq) {
+                folders.push(resolved);
+            }
+            folders.push(orq);
+        }
+        let q = notifier.program();
+        for folder in folders {
+            if q.starts_with(&folder) {
+                let f = clean(&folder.display().to_string());
+                return Err(Refusal::new(
+                    "orq",
+                    &format!("--notify names a program inside {f}"),
+                    &format!(
+                        "{} is inside {f}, which the agent sessions of orq run can write; orq would run what a session wrote, with orq's rights",
+                        clean(&q.display().to_string())
+                    ),
+                    NEXT,
+                ));
+            }
+        }
+    }
+    Ok(notifier)
+}
+
 fn run(args: &[String]) -> ExitCode {
     let mut dry_run = false;
     let mut worktree = false;
     let mut pack = false;
+    let (mut ci_cap, mut review_cap) = (None, None);
+    let (mut merge_wait, mut notify) = (None, None);
     let mut positional = Vec::new();
     for arg in args {
-        if arg == "--dry-run" {
+        let flag = if arg == "--dry-run" {
             dry_run = true;
+            Ok(())
         } else if arg == "--worktree" {
             worktree = true;
+            Ok(())
         } else if arg == "--pack" {
             pack = true;
+            Ok(())
+        } else if let Some(value) = arg.strip_prefix("--ci-cap=") {
+            once(&mut ci_cap, cap_value(value))
+        } else if let Some(value) = arg.strip_prefix("--review-cap=") {
+            once(&mut review_cap, cap_value(value))
+        } else if let Some(value) = arg.strip_prefix("--merge-wait=") {
+            once(&mut merge_wait, wait_value(value))
+        } else if let Some(value) = arg.strip_prefix("--notify=") {
+            let path = Some(value).filter(|path| path.starts_with('/'));
+            once(&mut notify, path)
         } else if arg.starts_with('-') {
-            return usage();
+            Err(())
         } else {
             positional.push(arg.as_str());
+            Ok(())
+        };
+        if flag.is_err() {
+            return usage();
         }
     }
     let [project, item] = positional[..] else {
@@ -408,9 +529,27 @@ fn run(args: &[String]) -> ExitCode {
     let shipcraft = ShipcraftCli::new(path);
     let items = ItemFiles::new(path);
     if !dry_run {
+        // Item 020: the notify program is checked before anything else of the run.
+        let notifier = match notify.map(|path| notify_refusal(project, path)).transpose() {
+            Ok(notifier) => notifier,
+            Err(refusal) => {
+                eprintln!("{refusal}");
+                return ExitCode::from(1);
+            }
+        };
+        let settings = Settings {
+            pack,
+            caps: Caps {
+                ci: ci_cap.unwrap_or(orq_core::DEFAULT_CAPS.ci),
+                review: review_cap.unwrap_or(orq_core::DEFAULT_CAPS.review),
+            },
+            merge_wait,
+            notifier: notifier.as_ref(),
+        };
         let agents = Arc::new(AgentCli::new());
         let journal = Arc::new(JournalFiles::new());
-        if let Err(error) = watch_signals(Arc::clone(&agents), Arc::clone(&journal)) {
+        let watched = watch_signals(Arc::clone(&agents), Arc::clone(&journal), notifier.clone());
+        if let Err(error) = watched {
             eprintln!(
                 "{}",
                 orq_core::Refusal::new(
@@ -440,7 +579,7 @@ fn run(args: &[String]) -> ExitCode {
             let checkout = Checkout {
                 agents: &agents,
                 journal: &journal,
-                pack,
+                settings: &settings,
             };
             let ports = WorktreePorts::new(&items, &git, &git, &lock, &SystemClock, &checkout);
             orq_core::run_in_worktree(project, item, BASE, &ports, &mut progress)
@@ -452,7 +591,15 @@ fn run(args: &[String]) -> ExitCode {
                 drop(stdout);
                 follow(line);
             };
-            run_item(project, item, BASE, &agents, &journal, pack, &mut progress)
+            run_item(
+                project,
+                item,
+                BASE,
+                &agents,
+                &journal,
+                &settings,
+                &mut progress,
+            )
         };
         finish(result.map(|_| ()).map_err(|refusal| refusal.to_string()));
     }

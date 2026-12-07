@@ -255,6 +255,62 @@ enum Stop {
     Hosting(Refusal),
     /// A CI failure or a Blocking review that the fix hook acts on (item 015).
     Round(Box<Round>),
+    /// The replay alone reached a cap of this run (item 020): no status was read.
+    Replayed(Box<Replayed>),
+}
+
+/// The replay cap (item 020): the reason whose journal count reached this run's cap.
+struct Replayed {
+    reason: FixReason,
+    /// The journal's count for that reason.
+    count: u8,
+    cap: u8,
+    number: u64,
+    /// The PR's url, safe to show.
+    url: String,
+    /// The live head.
+    head: Sha,
+}
+
+/// `<n> <one>` or `<n> <many>`: the singular at 1 (item 020 choice 2).
+fn counted(n: u8, one: &str, many: &str) -> String {
+    if n == 1 {
+        format!("1 {one}")
+    } else {
+        format!("{n} {many}")
+    }
+}
+
+/// Item 020: the notice to the run's notifier, if any, and its one progress line. Its result
+/// changes nothing else.
+fn notify(
+    rows: &dyn Rows,
+    kind: NoticeKind,
+    item: &str,
+    number: u64,
+    url: &str,
+    head: Sha,
+    progress: &mut dyn FnMut(&str),
+) {
+    let Some(notifier) = rows.notifier() else {
+        return;
+    };
+    let notice = Notice::new(kind, item, number, &safe(url), head);
+    match notifier.notify(&notice) {
+        Ok(()) => progress(&format!("orq: notified: {}", kind.name())),
+        Err(error) => {
+            let why = match error {
+                ToolError::Failed { detail, .. } => detail,
+                ToolError::Missing { program } => {
+                    format!("orq run starts {program} and could not find it")
+                }
+                ToolError::Refused(refusal) => {
+                    refusal.text().lines().next().unwrap_or_default().to_owned()
+                }
+            };
+            progress(&format!("orq: notify failed: {}", safe(&why)));
+        }
+    }
 }
 
 /// What steps 4 to 6 read and judge, after `shipcraft pr` ended.
@@ -366,6 +422,24 @@ impl Judge<'_> {
         }
         tracked.report(Report::Head(head));
         progress(&format!("orq: pr #{n} {url} at {h}"));
+
+        // Item 020: the replay alone reached this run's cap; no status is read.
+        if rows.fixes().is_some() && tracked.state() == State::Waiting {
+            let (caps, rounds) = (rows.caps(), tracked.rounds());
+            let (reason, count, cap) = if rounds.ci_failures >= caps.ci {
+                (FixReason::Ci, rounds.ci_failures, caps.ci)
+            } else {
+                (FixReason::Review, rounds.review, caps.review)
+            };
+            return Err(Stop::Replayed(Box::new(Replayed {
+                reason,
+                count,
+                cap,
+                number: n,
+                url,
+                head,
+            })));
+        }
 
         // 6. The statuses at the head: each one's own state is the fact (choice 5).
         let statuses = self.hosting.statuses(&head).map_err(|e| self.port(e))?;
@@ -683,10 +757,13 @@ impl PrStage<'_> {
                     let head = self.head()?;
                     return self.pr_steps(title, body, head, tracked, rows, progress);
                 }
+                Err(Stop::Replayed(replayed)) => {
+                    return Err(self.replayed(&replayed, rows, progress));
+                }
                 Err(stop) => return Err(stopped(stop)),
             },
         };
-        self.wait(open, head, tracked, progress)
+        self.wait(open, head, tracked, rows, progress)
     }
 
     /// Steps 3 to 7 at `head`: `shipcraft pr`, the facts and the wait. After a good fix
@@ -725,7 +802,7 @@ impl PrStage<'_> {
                 refused: refused.as_ref(),
             };
             let stop = match judge.judge(tracked, rows, progress) {
-                Ok(pr) => return self.wait(pr, head, tracked, progress),
+                Ok(pr) => return self.wait(pr, head, tracked, rows, progress),
                 Err(stop) => stop,
             };
             let quote = |progress: &mut dyn FnMut(&str)| {
@@ -739,6 +816,11 @@ impl PrStage<'_> {
             match stop {
                 Stop::Shipcraft(refusal) | Stop::Hosting(refusal) => return Err(refusal),
                 Stop::Orq(refusal) => {
+                    quote(progress);
+                    return Err(refusal);
+                }
+                Stop::Replayed(replayed) => {
+                    let refusal = self.replayed(&replayed, rows, progress);
                     quote(progress);
                     return Err(refusal);
                 }
@@ -760,19 +842,28 @@ impl PrStage<'_> {
         rows: &mut dyn Rows,
         progress: &mut dyn FnMut(&str),
     ) -> Result<Sha, Refusal> {
-        let rounds = tracked.rounds();
-        let (r, cap, line) = match round.reason {
-            FixReason::Review => (rounds.review, CAPS.review, "review requested changes"),
-            _ => (rounds.ci_failures, CAPS.ci, "ci failed"),
+        let (rounds, caps) = (tracked.rounds(), rows.caps());
+        let (r, cap, line, kind) = match round.reason {
+            FixReason::Review => (
+                rounds.review,
+                caps.review,
+                "review requested changes",
+                NoticeKind::ReviewCap,
+            ),
+            _ => (rounds.ci_failures, caps.ci, "ci failed", NoticeKind::CiCap),
         };
         let description = safe(round.status.description());
         progress(&format!(
             "orq: {line} at {}: {description} (round {r} of {cap})",
             round.head.as_str()
         ));
-        let fixes = match rows.fixes() {
-            Some(fixes) if tracked.state() != State::Waiting => fixes,
-            _ => return Err(self.cap(round, &description)),
+        if tracked.state() == State::Waiting {
+            let (n, url) = (round.number, &round.url);
+            notify(&*rows, kind, self.id, n, url, round.head, progress);
+            return Err(self.cap(round, &description, cap));
+        }
+        let Some(fixes) = rows.fixes() else {
+            return Err(self.cap(round, &description, cap));
         };
         let at = RoundAt {
             base: self.base,
@@ -784,15 +875,15 @@ impl PrStage<'_> {
     }
 
     /// The cap refusal (item 015): the item waits for a person.
-    fn cap(&self, round: &Round, description: &str) -> Refusal {
+    fn cap(&self, round: &Round, description: &str, cap: u8) -> Refusal {
         let (id, branch, n, url) = (self.id, self.branch, round.number, &round.url);
         let h = round.head.as_str();
         match round.reason {
             FixReason::Review => Refusal::new(
                 "orq",
                 &format!(
-                    "item {id} reached its review round cap on PR #{n} ({} reviews with Blocking findings)",
-                    CAPS.review
+                    "item {id} reached its review round cap on PR #{n} ({})",
+                    counted(cap, "review", "reviews") + " with Blocking findings"
                 ),
                 &format!(
                     "shipcraft/review is failure at {h}: {description}; orq starts no fix session past the cap, and the item waits for a person"
@@ -810,8 +901,8 @@ impl PrStage<'_> {
                 Refusal::new(
                     "orq",
                     &format!(
-                        "item {id} reached its CI round cap on PR #{n} ({} failures in a row)",
-                        CAPS.ci
+                        "item {id} reached its CI round cap on PR #{n} ({} in a row)",
+                        counted(cap, "failure", "failures")
                     ),
                     &format!(
                         "shipcraft/ci is {state} at {h}: {description}; orq starts no fix session past the cap, and the item waits for a person"
@@ -824,12 +915,64 @@ impl PrStage<'_> {
         }
     }
 
+    /// Item 020: the replay cap's notice and refusal; the item waits for a person.
+    fn replayed(
+        &self,
+        replayed: &Replayed,
+        rows: &dyn Rows,
+        progress: &mut dyn FnMut(&str),
+    ) -> Refusal {
+        let Replayed {
+            reason,
+            count: k,
+            cap,
+            number: n,
+            ref url,
+            head,
+        } = *replayed;
+        let (id, branch, h) = (self.id, self.branch, head.as_str());
+        let kind = match reason {
+            FixReason::Review => NoticeKind::ReviewCap,
+            _ => NoticeKind::CiCap,
+        };
+        notify(rows, kind, id, n, url, head, progress);
+        match reason {
+            FixReason::Review => Refusal::new(
+                "orq",
+                &format!(
+                    "item {id} reached its review round cap on PR #{n} ({} with Blocking findings)",
+                    counted(k, "review", "reviews")
+                ),
+                &format!(
+                    "the journal's fix rows already count {k} for review and this run's review cap is {cap}, so orq read no status at {h} and starts no fix session; the item waits for a person"
+                ),
+                &format!(
+                    "run orq run again with --review-cap above {k} (orq then reads the statuses at {h} and starts a fix round only if one fails), or check shipcraft/ci and shipcraft/review at {h} yourself, start a review round on {branch} as AGENTS.md says (a new RED, then a GREEN), then run shipcraft pr on {branch} and merge it yourself with shipcraft merge {n}"
+                ),
+            ),
+            _ => Refusal::new(
+                "orq",
+                &format!(
+                    "item {id} reached its CI round cap on PR #{n} ({} in a row)",
+                    counted(k, "failure", "failures")
+                ),
+                &format!(
+                    "the journal's fix rows already count {k} for CI and this run's CI cap is {cap}, so orq read no status at {h} and starts no fix session; the item waits for a person"
+                ),
+                &format!(
+                    "run orq run again with --ci-cap above {k} (orq then reads the statuses at {h} and starts a fix round only if one fails), or check shipcraft/ci and shipcraft/review at {h} yourself, fix any failure on {branch} as AGENTS.md says, then run shipcraft pr on {branch} and merge it yourself with shipcraft merge {n}"
+                ),
+            ),
+        }
+    }
+
     /// Step 7: the wait for the owner's merge (choice 10), then the last two lines.
     fn wait(
         &self,
         pr: PullRequest,
         head: Sha,
         tracked: &mut Item,
+        rows: &dyn Rows,
         progress: &mut dyn FnMut(&str),
     ) -> Result<PrDone, Refusal> {
         let wait = Wait {
@@ -837,11 +980,12 @@ impl PrStage<'_> {
             clock: self.ports.clock,
             poll: self.poll,
             branch: self.branch,
+            id: self.id,
             head,
             number: pr.number(),
             url: safe(pr.url()),
         };
-        let merge_commit = wait.wait(tracked, progress)?;
+        let merge_commit = wait.wait(tracked, rows, progress)?;
         progress(&format!("orq: merged {}", merge_commit.as_str()));
         progress(&format!("orq: done: item {}", self.id));
         Ok(PrDone {
@@ -857,7 +1001,13 @@ impl PrStage<'_> {
 fn stopped(stop: Stop) -> Refusal {
     match stop {
         Stop::Shipcraft(refusal) | Stop::Orq(refusal) | Stop::Hosting(refusal) => refusal,
-        // The callers act on a round before this; no round reaches here.
+        // The callers act on a round or a replayed cap before this; none reaches here.
+        Stop::Replayed(replayed) => Refusal::new(
+            "orq",
+            &format!("PR #{} reached a cap orq did not report", replayed.number),
+            "orq reports a replayed cap only through its PR stage",
+            &pr_next(""),
+        ),
         Stop::Round(round) => Refusal::new(
             "orq",
             &format!("PR #{} has a round orq did not run", round.number),
@@ -876,12 +1026,19 @@ struct Wait<'w> {
     clock: &'w dyn Clock,
     poll: Duration,
     branch: &'w str,
+    /// The item's id, for a notice (item 020).
+    id: &'w str,
     head: Sha,
     number: u64,
     url: String,
 }
 impl Wait<'_> {
-    fn wait(&self, tracked: &mut Item, progress: &mut dyn FnMut(&str)) -> Result<Sha, Refusal> {
+    fn wait(
+        &self,
+        tracked: &mut Item,
+        rows: &dyn Rows,
+        progress: &mut dyn FnMut(&str),
+    ) -> Result<Sha, Refusal> {
         let (n, url, h) = (self.number, &self.url, self.head.as_str());
         let next = format!(
             "PR #{n} stays open at {url}; merge it yourself with shipcraft merge {n} once you checked it; orq run does not resume"
@@ -889,6 +1046,19 @@ impl Wait<'_> {
         progress(&format!(
             "orq: waiting for your merge of PR #{n} (shipcraft merge {n}, or the button on {url}); orq never merges"
         ));
+        // Item 020: the wait's notice, then its limit's start by the wall clock.
+        notify(
+            rows,
+            NoticeKind::MergeWait,
+            self.id,
+            n,
+            url,
+            self.head,
+            progress,
+        );
+        let limit = rows
+            .merge_wait()
+            .map(|(minutes, wall)| (minutes, wall, wall.now()));
         let mut failed = 0;
         loop {
             match self.hosting.pull_request_number(n) {
@@ -937,7 +1107,37 @@ impl Wait<'_> {
                                 ),
                             ));
                         }
-                        // Open at the recorded head, or merged with no merge commit yet.
+                        // Item 020: open at the recorded head, past the limit.
+                        (PrState::Open, _) => {
+                            if let Some((minutes, wall, started)) = limit {
+                                let elapsed = wall
+                                    .now()
+                                    .unix_millis()
+                                    .saturating_sub(started.unix_millis());
+                                if elapsed >= u64::from(minutes) * 60_000 {
+                                    notify(
+                                        rows,
+                                        NoticeKind::MergeTimeout,
+                                        self.id,
+                                        n,
+                                        url,
+                                        self.head,
+                                        progress,
+                                    );
+                                    return Err(Refusal::new(
+                                        "orq",
+                                        &format!("PR #{n} was not merged within {minutes} min"),
+                                        &format!(
+                                            "orq read PR #{n} open at {h} for {minutes} min or more, with no merge, no close and no new head (the limit --merge-wait gave); orq never merges"
+                                        ),
+                                        &format!(
+                                            "PR #{n} stays open at {url}; merge it yourself with shipcraft merge {n} once you checked it, then run orq run again: it reads the merge and ends the item; to wait longer before the merge, run the same command with a larger --merge-wait or without it, keeping its --ci-cap and --review-cap"
+                                        ),
+                                    ));
+                                }
+                            }
+                        }
+                        // Merged with no merge commit yet.
                         _ => {}
                     }
                 }

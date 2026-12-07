@@ -9,6 +9,12 @@ Working name of the command: `orq`. The name is an open question.
 - `orq run <project> <item>`: takes one item through the pipeline.
 - `orq run <project> <item> --worktree` runs the item in its own git worktree, `<main checkout>.orq/item-<id>`, and removes it after the merge (item 017).
 - `orq run <project> <item> --pack` gives each session a context pack and records its version (item 018).
+- `orq run <project> <item> --ci-cap=<n> --review-cap=<n>` sets the round caps (1 to 5, default 2); past a cap, the same `orq run` with a higher `--ci-cap` or `--review-cap` starts the next fix round. `--merge-wait=<minutes>` stops the merge wait after that many minutes with the PR open (default: no limit). `--notify=<program>` runs `<program> <event> <item> <pr number> <pr url> <head>` at a cap (`ci-cap`, `review-cap`), when the merge wait starts (`merge-wait`) and at the merge-wait limit (`merge-timeout`); the program must live outside the project and `<project>.orq`, must treat its arguments as data (quote them, never `eval` them), runs in `/` (use absolute paths), and must ignore arguments after the fifth, which later versions may add (item 020).
+
+  ```sh
+  #!/bin/sh
+  exec /usr/bin/osascript -e 'on run argv' -e 'display notification (item 1 of argv & " " & item 2 of argv) with title "orq"' -e 'end run' "$1" "$2"
+  ```
 - `orq status [--json]`: items, state, phase attempt, what each is waiting for.
 - `orq pending [--json]`: what needs a person, with the evidence.
 - `orq answer <pending> <choice>`: resolves a pending decision.

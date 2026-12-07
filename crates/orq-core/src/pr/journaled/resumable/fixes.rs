@@ -254,8 +254,8 @@ impl Fixes for JournalRows<'_> {
         // 5. The session.
         let reason = round.reason;
         let (r, cap) = match reason {
-            FixReason::Review => (at.round, CAPS.review),
-            _ => (at.round, CAPS.ci),
+            FixReason::Review => (at.round, ports.caps.review),
+            _ => (at.round, ports.caps.ci),
         };
         let role = plan.green().clone();
         let next = fix_next(head, branch, n);

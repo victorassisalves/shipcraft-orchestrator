@@ -113,6 +113,7 @@ dependencies = [
  "orq-adapter-github",
  "orq-adapter-item-files",
  "orq-adapter-journal",
+ "orq-adapter-notify",
  "orq-adapter-shipcraft",
  "orq-core",
  "serde_json",

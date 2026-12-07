@@ -461,6 +461,19 @@ impl Rows for JournalRows<'_> {
         if self.fix.is_some() { Some(self) } else { None }
     }
 
+    fn caps(&self) -> Caps {
+        self.fix.as_ref().map_or(CAPS, |fix| fix.ports.caps)
+    }
+
+    fn merge_wait(&self) -> Option<(u32, &dyn WallClock)> {
+        let minutes = self.fix.as_ref()?.ports.merge_wait?;
+        Some((minutes, self.wall))
+    }
+
+    fn notifier(&self) -> Option<&dyn Notifier> {
+        self.fix.as_ref()?.ports.notifier
+    }
+
     fn pack(
         &mut self,
         kind: PackKind,

@@ -183,7 +183,7 @@ pub(super) fn item_lane(
             run.vcs_write
                 .create_branch(&branch)
                 .map_err(|e| Stage::BeforeBranch.tool(e))?;
-            let mut tracked = Item::tracked(Lane::Mechanical, CAPS);
+            let mut tracked = Item::tracked(Lane::Mechanical, rows.caps());
             progress(&format!("orq: item {id}: {}", spec.title()));
             progress(&format!("orq: branch {branch} created from {base}"));
             tracked.apply(Fact::Started);

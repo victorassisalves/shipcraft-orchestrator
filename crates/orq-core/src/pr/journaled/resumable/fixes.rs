@@ -263,6 +263,16 @@ impl Fixes for JournalRows<'_> {
             "orq: fix started: {role} ({} round {r} of {cap}) at {h}",
             reason.name()
         ));
+        // Item 018: with packs, the pack comes before the start row, which holds its version.
+        let path = spec.path().unwrap_or_default();
+        let packed = self.make_pack(
+            PackKind::Fix,
+            spec,
+            path,
+            None,
+            Some((&evidence, r, cap)),
+            progress,
+        )?;
         self.begin(
             Phase::Fix,
             &role,
@@ -270,11 +280,17 @@ impl Fixes for JournalRows<'_> {
             Some((reason, head)),
         )
         .map_err(|e| port_refusal(e, &next))?;
-        let mut prompt = FixPrompt::new(spec, spec.path().unwrap_or_default(), &evidence, r, cap);
-        if let Some(brief) = &brief {
-            prompt = prompt.with_brief(brief);
-        }
-        let request = SessionRequest::new(&role, Phase::Fix, &root, &prompt.to_string(), timeout)
+        let prompt = match packed {
+            Some(text) => text,
+            None => {
+                let mut prompt = FixPrompt::new(spec, path, &evidence, r, cap);
+                if let Some(brief) = &brief {
+                    prompt = prompt.with_brief(brief);
+                }
+                prompt.to_string()
+            }
+        };
+        let request = SessionRequest::new(&role, Phase::Fix, &root, &prompt, timeout)
             .with_session_dir(&git_dir);
         let end = green
             .run

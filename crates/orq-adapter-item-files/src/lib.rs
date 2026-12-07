@@ -227,17 +227,147 @@ impl ItemFiles {
     }
 }
 
-impl orq_core::PackFiles for ItemFiles {
-    fn text(&self, _path: &str) -> Result<Option<String>, orq_core::ToolError> {
-        Err(orq_core::ToolError::Failed {
-            what: "stub".into(),
-            detail: "stub".into(),
-        })
+/// Item 018: a pack failure of this adapter.
+fn pack_error(detail: String) -> orq_core::ToolError {
+    orq_core::ToolError::Failed {
+        what: "pack".into(),
+        detail,
     }
+}
+
+impl ItemFiles {
+    /// The file at `path` in the checkout, once it is known to be a regular file inside it;
+    /// `Ok(None)` when there is none. Nothing is read (item 018 choice 7).
+    fn regular(&self, path: &str) -> Result<Option<PathBuf>, orq_core::ToolError> {
+        if path.is_empty() {
+            return Err(pack_error(
+                "the empty path is not a path inside the checkout".into(),
+            ));
+        }
+        if path.starts_with('/') || path.split('/').any(|part| part == "..") {
+            return Err(pack_error(format!(
+                "{path} is not a path inside the checkout"
+            )));
+        }
+        let file = self.project.join(path);
+        let meta = match std::fs::symlink_metadata(&file) {
+            Ok(meta) => meta,
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(pack_error(format!("cannot read {path}: {e}"))),
+        };
+        let refused = || pack_error(format!("{path} is not a regular file inside the checkout"));
+        if !meta.file_type().is_file() {
+            return Err(refused());
+        }
+        let inside = match (file.canonicalize(), self.project.canonicalize()) {
+            (Ok(file), Ok(project)) => file.starts_with(&project),
+            _ => false,
+        };
+        if !inside {
+            return Err(refused());
+        }
+        Ok(Some(file))
+    }
+}
+
+/// The names a `.env` file's bytes set, in file order, by the rule under item 018's
+/// Behavior: dotenv's quotes, and the reading stops at the first line that is neither a
+/// comment nor an assignment. No value leaves this function.
+fn env_names_of(bytes: &[u8]) -> Vec<String> {
+    let mut names = vec![];
+    // The quote of a value still open on an earlier line.
+    let mut open: Option<u8> = None;
+    for line in bytes.split(|b| *b == b'\n') {
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        if let Some(quote) = open {
+            if closes(line, quote) {
+                open = None;
+            }
+            continue;
+        }
+        let line = blanks_off(line);
+        if line.is_empty() || line[0] == b'#' {
+            continue;
+        }
+        let line = match line.strip_prefix(b"export") {
+            Some(rest) if matches!(rest.first(), Some(b' ' | b'\t')) => blanks_off(rest),
+            _ => line,
+        };
+        let Some(eq) = line.iter().position(|b| *b == b'=') else {
+            break;
+        };
+        let name = trim_blanks(&line[..eq]);
+        let valid = match name.split_first() {
+            Some((first, rest)) => {
+                (first.is_ascii_alphabetic() || *first == b'_')
+                    && rest.iter().all(|b| b.is_ascii_alphanumeric() || *b == b'_')
+            }
+            None => false,
+        };
+        if !valid {
+            break;
+        }
+        names.push(String::from_utf8_lossy(name).into_owned());
+        let value = blanks_off(&line[eq + 1..]);
+        if let Some((&quote @ (b'"' | b'\'' | b'`'), rest)) = value.split_first()
+            && !closes(rest, quote)
+        {
+            open = Some(quote);
+        }
+    }
+    names
+}
+
+/// Whether `text` holds the closing `quote`: in a `"` value a `\` escapes the byte after it.
+fn closes(text: &[u8], quote: u8) -> bool {
+    let mut i = 0;
+    while i < text.len() {
+        if quote == b'"' && text[i] == b'\\' {
+            i += 2;
+            continue;
+        }
+        if text[i] == quote {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+fn blanks_off(text: &[u8]) -> &[u8] {
+    let n = text
+        .iter()
+        .take_while(|b| matches!(b, b' ' | b'\t'))
+        .count();
+    &text[n..]
+}
+
+fn trim_blanks(text: &[u8]) -> &[u8] {
+    let text = blanks_off(text);
+    let n = text
+        .iter()
+        .rev()
+        .take_while(|b| matches!(b, b' ' | b'\t'))
+        .count();
+    &text[..text.len() - n]
+}
+
+impl orq_core::PackFiles for ItemFiles {
+    fn text(&self, path: &str) -> Result<Option<String>, orq_core::ToolError> {
+        let Some(file) = self.regular(path)? else {
+            return Ok(None);
+        };
+        std::fs::read_to_string(&file)
+            .map(Some)
+            .map_err(|e| pack_error(format!("cannot read {path}: {e}")))
+    }
+
     fn env_names(&self) -> Result<Vec<String>, orq_core::ToolError> {
-        Err(orq_core::ToolError::Failed {
-            what: "stub".into(),
-            detail: "stub".into(),
-        })
+        let Some(file) = self.regular(".env")? else {
+            return Ok(vec![]);
+        };
+        let bytes =
+            std::fs::read(&file).map_err(|e| pack_error(format!("cannot read .env: {e}")))?;
+        Ok(env_names_of(&bytes))
     }
 }

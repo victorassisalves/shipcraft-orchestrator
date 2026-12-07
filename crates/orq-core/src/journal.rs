@@ -208,13 +208,25 @@ pub struct AttemptStart {
     red_commit: Option<Sha>,
     lock: Option<String>,
     fix: Option<(FixReason, Sha)>,
+    guides: Option<Vec<(String, String)>>,
 }
 impl AttemptStart {
-    pub fn with_guides(self, _guides: &[(&str, &str)]) -> Self {
+    /// The pack's guides: (path, version), kept sorted by path, the first of each path
+    /// (item 018 choice 6).
+    pub fn with_guides(mut self, guides: &[(&str, &str)]) -> Self {
+        let mut kept: Vec<(String, String)> = vec![];
+        for (path, version) in guides {
+            if !kept.iter().any(|(p, _)| p == path) {
+                kept.push(((*path).to_owned(), (*version).to_owned()));
+            }
+        }
+        kept.sort_by(|a, b| a.0.cmp(&b.0));
+        self.guides = Some(kept);
         self
     }
+    /// `None` until `with_guides` is called.
     pub fn guides(&self) -> Option<&[(String, String)]> {
-        None
+        self.guides.as_deref()
     }
     /// A fix attempt's reason and the head CI or review judged (item 015 choice 12).
     pub fn with_fix(mut self, reason: FixReason, head: Sha) -> AttemptStart {
@@ -233,6 +245,7 @@ impl AttemptStart {
             red_commit: None,
             lock: None,
             fix: None,
+            guides: None,
         }
     }
     pub fn key(&self) -> &AttemptKey {

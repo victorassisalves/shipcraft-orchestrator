@@ -144,10 +144,10 @@ impl FixEvidence {
 const CASES_SHOWN: usize = 20;
 const CASE_BYTES: usize = 200;
 /// How many bytes of the review comment the prompt keeps.
-const COMMENT_BYTES: usize = 32_768;
+pub(crate) const COMMENT_BYTES: usize = 32_768;
 
 /// `text` cut at the last character boundary at or before `max` bytes.
-fn cut(text: &str, max: usize) -> &str {
+pub(crate) fn cut(text: &str, max: usize) -> &str {
     if text.len() <= max {
         return text;
     }
@@ -185,6 +185,76 @@ fn cases(failed: &[String]) -> String {
         text.push_str(&format!(", and {} more", failed.len() - CASES_SHOWN));
     }
     text
+}
+
+/// Item 015's six rule lines of a fix session, shared by `FixPrompt` and the fix pack.
+pub(crate) const FIX_RULES: [&str; 6] = [
+    "A fix changes product code, dependencies or config only. Never change, add or delete a file matched by the test globs of .shipcraft.toml, a file its test_command or check names, .shipcraft.toml itself or anything under .shipcraft/: orq checks your commits and stops if one does.",
+    "A fix makes the existing tests pass or changes code no test or rule requires to behave differently; a fix that changes behavior (AGENTS.md: a behavior change takes the cycle) needs a new RED: change nothing, commit nothing, and say why.",
+    "If the fix needs a new or changed test, or a test looks wrong, change nothing, commit nothing, and say why: a person then starts a new RED, as AGENTS.md says.",
+    "Stay on the checked-out branch: never switch, amend, rebase or reset it.",
+    "Commit the fix on the checked-out branch once the tests it affects pass. If you cannot commit (for example in a sandbox that denies writes under .git), leave the change in the working tree and exit; orq commits it.",
+    "Never push, never run shipcraft red, shipcraft pr or shipcraft merge, and open no PR: orq runs shipcraft pr after you.",
+];
+
+/// How a fix session names what reported: "CI" or "the review".
+pub(crate) fn shown_reason(reason: FixReason) -> &'static str {
+    match reason {
+        FixReason::Ci => "CI",
+        _ => "the review",
+    }
+}
+
+/// The evidence lines of a fix session, each ended by a newline: shared by `FixPrompt` and
+/// the fix pack (item 018 choice 3).
+pub(crate) fn write_evidence(f: &mut dyn fmt::Write, evidence: &FixEvidence) -> fmt::Result {
+    let head = evidence.head.as_str();
+    let status = &evidence.status;
+    let state = match status.state() {
+        StatusState::Error => "error",
+        StatusState::Success => "success",
+        StatusState::Pending => "pending",
+        _ => "failure",
+    };
+    let description = no_controls(status.description());
+    match &evidence.evidence {
+        Evidence::Ci(record) => {
+            writeln!(f, "shipcraft/ci is {state} at {head}: {description}")?;
+            writeln!(
+                f,
+                "Failing cases in Shipcraft's run record: {}",
+                cases(record.failed())
+            )?;
+            writeln!(
+                f,
+                "Shipcraft's CI log: {} (read it there; orq does not copy it)",
+                record.log()
+            )?;
+        }
+        Evidence::Review { url, comment } => {
+            let comment: String = comment
+                .chars()
+                .filter(|c| *c == '\n' || *c == '\t' || !c.is_control())
+                .collect();
+            let comment = comment.trim_end_matches('\n');
+            let kept = cut(comment, COMMENT_BYTES);
+            writeln!(f, "shipcraft/review is {state} at {head}: {description}")?;
+            writeln!(f, "----- the review on {url} -----")?;
+            writeln!(f, "{kept}")?;
+            if kept.len() < comment.len() {
+                writeln!(
+                    f,
+                    "(cut at {COMMENT_BYTES} bytes; the whole review is on {url})"
+                )?;
+            }
+            writeln!(f, "----- end of the review -----")?;
+            writeln!(
+                f,
+                "Fix its Blocking findings only; its notes are not part of this round (AGENTS.md)."
+            )?;
+        }
+    }
+    Ok(())
 }
 
 /// The prompt of a fix session, exactly the lines under Behavior. Pure.
@@ -225,10 +295,7 @@ impl FixPrompt {
 impl fmt::Display for FixPrompt {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let reason = self.evidence.reason();
-        let shown_reason = match reason {
-            FixReason::Ci => "CI",
-            FixReason::Review => "the review",
-        };
+        let shown_reason = shown_reason(reason);
         let head = self.evidence.head.as_str();
         writeln!(
             f,
@@ -274,60 +341,9 @@ impl fmt::Display for FixPrompt {
             (Lane::Behavior, None) => writeln!(f, "No frozen interface in the item file.")?,
         }
         writeln!(f)?;
-        let status = &self.evidence.status;
-        let state = match status.state() {
-            StatusState::Error => "error",
-            StatusState::Success => "success",
-            StatusState::Pending => "pending",
-            _ => "failure",
-        };
-        let description = no_controls(status.description());
-        match &self.evidence.evidence {
-            Evidence::Ci(record) => {
-                writeln!(f, "shipcraft/ci is {state} at {head}: {description}")?;
-                writeln!(
-                    f,
-                    "Failing cases in Shipcraft's run record: {}",
-                    cases(record.failed())
-                )?;
-                writeln!(
-                    f,
-                    "Shipcraft's CI log: {} (read it there; orq does not copy it)",
-                    record.log()
-                )?;
-            }
-            Evidence::Review { url, comment } => {
-                let comment: String = comment
-                    .chars()
-                    .filter(|c| *c == '\n' || *c == '\t' || !c.is_control())
-                    .collect();
-                let comment = comment.trim_end_matches('\n');
-                let kept = cut(comment, COMMENT_BYTES);
-                writeln!(f, "shipcraft/review is {state} at {head}: {description}")?;
-                writeln!(f, "----- the review on {url} -----")?;
-                writeln!(f, "{kept}")?;
-                if kept.len() < comment.len() {
-                    writeln!(
-                        f,
-                        "(cut at {COMMENT_BYTES} bytes; the whole review is on {url})"
-                    )?;
-                }
-                writeln!(f, "----- end of the review -----")?;
-                writeln!(
-                    f,
-                    "Fix its Blocking findings only; its notes are not part of this round (AGENTS.md)."
-                )?;
-            }
-        }
+        write_evidence(f, &self.evidence)?;
         writeln!(f)?;
-        for line in [
-            "A fix changes product code, dependencies or config only. Never change, add or delete a file matched by the test globs of .shipcraft.toml, a file its test_command or check names, .shipcraft.toml itself or anything under .shipcraft/: orq checks your commits and stops if one does.",
-            "A fix makes the existing tests pass or changes code no test or rule requires to behave differently; a fix that changes behavior (AGENTS.md: a behavior change takes the cycle) needs a new RED: change nothing, commit nothing, and say why.",
-            "If the fix needs a new or changed test, or a test looks wrong, change nothing, commit nothing, and say why: a person then starts a new RED, as AGENTS.md says.",
-            "Stay on the checked-out branch: never switch, amend, rebase or reset it.",
-            "Commit the fix on the checked-out branch once the tests it affects pass. If you cannot commit (for example in a sandbox that denies writes under .git), leave the change in the working tree and exit; orq commits it.",
-            "Never push, never run shipcraft red, shipcraft pr or shipcraft merge, and open no PR: orq runs shipcraft pr after you.",
-        ] {
+        for line in FIX_RULES {
             writeln!(f, "{line}")?;
         }
         writeln!(f)?;
@@ -339,7 +355,6 @@ impl fmt::Display for FixPrompt {
 /// The ports `run_with_fixes` uses: `run_resumable`'s and the three above. Never gains a
 /// required argument.
 pub struct FixPorts<'a> {
-    #[allow(dead_code)]
     pub(crate) packs: Option<(&'a dyn crate::PackFiles, &'a dyn crate::PackStore)>,
     pub(crate) resume: &'a ResumePorts<'a>,
     pub(crate) shipcraft: &'a dyn ShipcraftFix,
@@ -347,6 +362,8 @@ pub struct FixPorts<'a> {
     pub(crate) range: &'a dyn VcsRange,
 }
 impl<'a> FixPorts<'a> {
+    /// Every session of `run_with_fixes` gets a pack read through `files` and kept by
+    /// `store` (item 018). Without it, nothing changes.
     pub fn with_packs(
         mut self,
         files: &'a dyn crate::PackFiles,

@@ -200,6 +200,8 @@ struct JournalRows<'j> {
     history: Vec<JournalRow>,
     /// The fix hook; only `run_with_fixes` sets it.
     fix: Option<FixCtx<'j>>,
+    /// Item 018: the version and guides of the pack kept for the next start row.
+    pending: Option<(String, Vec<(String, String)>)>,
 }
 impl<'j> JournalRows<'j> {
     fn new(ports: &JournalPorts<'j>, item: &str, read: &[JournalRow]) -> Self {
@@ -220,6 +222,7 @@ impl<'j> JournalRows<'j> {
             session_dir: None,
             history: read.to_vec(),
             fix: None,
+            pending: None,
         }
     }
 
@@ -240,7 +243,18 @@ impl<'j> JournalRows<'j> {
     ) -> Result<(), ToolError> {
         let n = self.highest.get(&phase).copied().unwrap_or(0) + 1;
         let key = AttemptKey::new(&self.item, phase, n);
-        let mut row = AttemptStart::new(key.clone(), role, self.wall.now(), "none");
+        let pending = self.pending.take();
+        let version = pending
+            .as_ref()
+            .map_or("none", |(version, _)| version.as_str());
+        let mut row = AttemptStart::new(key.clone(), role, self.wall.now(), version);
+        if let Some((_, guides)) = &pending {
+            let guides: Vec<(&str, &str)> = guides
+                .iter()
+                .map(|(path, version)| (path.as_str(), version.as_str()))
+                .collect();
+            row = row.with_guides(&guides);
+        }
         if let Some((lock, commit)) = red {
             row = row.with_lock(lock);
             if let Some(commit) = commit {
@@ -286,6 +300,102 @@ impl<'j> JournalRows<'j> {
     fn with_session_dir(mut self, git_dir: &Path) -> Self {
         self.session_dir = Some(git_dir.to_owned());
         self
+    }
+
+    /// Item 018: the session's pack, read through `PackFiles` and kept by `PackStore`, when
+    /// `run_with_fixes` has packs; its version and guides wait for the next start row.
+    /// `Ok(None)` without packs. `fix`: a fix round's evidence, round and cap.
+    fn make_pack(
+        &mut self,
+        kind: PackKind,
+        spec: &ItemSpec,
+        path: &str,
+        red: Option<(&str, Option<Sha>)>,
+        fix: Option<(&FixEvidence, u8, u8)>,
+        progress: &mut dyn FnMut(&str),
+    ) -> Result<Option<String>, Refusal> {
+        let Some(ctx) = &self.fix else {
+            return Ok(None);
+        };
+        let Some((files, store)) = ctx.ports.packs else {
+            return Ok(None);
+        };
+        let common_dir = ctx.common_dir.clone();
+        let refuse = |e| port_refusal(e, PACK_NEXT);
+
+        // 2. The files, then the names.
+        let rules = files.text("AGENTS.md").map_err(refuse)?;
+        let blueprint = files.text("architecture/blueprint.toml").map_err(refuse)?;
+        let brief_path = match (kind, spec.lane()) {
+            (PackKind::Red, _) => Some(".shipcraft/briefs/red.md"),
+            (PackKind::Green, _) | (PackKind::Fix, Lane::Behavior) => {
+                Some(".shipcraft/briefs/green.md")
+            }
+            _ => None,
+        };
+        let brief = match brief_path {
+            Some(brief_path) => files.text(brief_path).map_err(refuse)?,
+            None => None,
+        };
+        let names = files.env_names().map_err(refuse)?;
+
+        // 3. The pack.
+        let mut pack = Pack::new(kind, spec, path);
+        if let Some(text) = &rules {
+            pack = pack.with_rules(text);
+        }
+        if let Some(text) = &blueprint {
+            pack = pack.with_blueprint(text);
+        }
+        if let Some(text) = &brief {
+            pack = pack.with_brief(text);
+        }
+        if let Some((lock, commit)) = red {
+            pack = pack.with_red(lock, commit);
+        }
+        if let Some((evidence, round, cap)) = fix {
+            pack = pack.with_fix(evidence, round, cap);
+        }
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let pack = pack.with_env_names(&names);
+
+        // 4. What cannot pass as an argument.
+        let text = pack.text();
+        let name = kind.name();
+        if text.len() > PACK_MAX_BYTES {
+            return Err(Refusal::new(
+                "orq",
+                &format!("the context pack for {name} is too large to pass as an argument"),
+                &format!(
+                    "it is {} bytes, over {PACK_MAX_BYTES}; the prompt is the agent's last argument",
+                    text.len()
+                ),
+                PACK_SIZE_NEXT,
+            ));
+        }
+        if text.contains('\0') {
+            return Err(Refusal::new(
+                "orq",
+                &format!("the context pack for {name} holds a NUL byte"),
+                "a NUL byte cannot pass in an argument; it came from AGENTS.md, the blueprint, the brief or the item's frozen interface",
+                PACK_SIZE_NEXT,
+            ));
+        }
+
+        // 5 and 6. Kept, then shown.
+        let kept = store.keep(&common_dir, &self.item, &pack).map_err(refuse)?;
+        let version = pack.version();
+        progress(&format!(
+            "orq: pack {version} for {name}: {}",
+            safe(&kept.display().to_string())
+        ));
+        let guides = pack
+            .guides()
+            .into_iter()
+            .map(|(path, version)| (path, version.as_str().to_owned()))
+            .collect();
+        self.pending = Some((version.as_str().to_owned(), guides));
+        Ok(Some(text))
     }
 
     /// Step 6: the open attempt's end row after a refusal, `failed` or `refused` (choice 9).
@@ -350,4 +460,20 @@ impl Rows for JournalRows<'_> {
     fn fixes(&mut self) -> Option<&mut dyn Fixes> {
         if self.fix.is_some() { Some(self) } else { None }
     }
+
+    fn pack(
+        &mut self,
+        kind: PackKind,
+        spec: &ItemSpec,
+        path: &str,
+        red: Option<(&str, Option<Sha>)>,
+        progress: &mut dyn FnMut(&str),
+    ) -> Result<Option<String>, Refusal> {
+        self.make_pack(kind, spec, path, red, None, progress)
+    }
 }
+
+/// Item 018: the Next line of a pack that could not be read or kept.
+const PACK_NEXT: &str = "run the same orq run command again without --pack: no session started, and orq goes on with the item; if the Why line names a file that git tracks, change it on the base branch for a later item, because a change on the item's branch stops orq from resuming it";
+/// Item 018: the Next line of a pack too large or holding a NUL byte.
+const PACK_SIZE_NEXT: &str = "run the same orq run command again without --pack: no session started, and orq goes on with the item; shorten AGENTS.md, the blueprint, the brief or the frozen interface on the base branch before you use --pack for a later item";

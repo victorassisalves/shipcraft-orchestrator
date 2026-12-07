@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.2.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.1.0...shipcraft-orchestrator-v0.2.0) (2026-12-07)
+
+
+### Features
+
+* **cli:** orq run keeps an attempt journal and holds a run lock per checkout ([#18](https://github.com/victorassisalves/shipcraft-orchestrator/issues/18)) ([e20a338](https://github.com/victorassisalves/shipcraft-orchestrator/commit/e20a3381cd33874bc1b43ae9337af15bb45fae13))
+* **cli:** orq run resumes an item from the facts and the journal ([#20](https://github.com/victorassisalves/shipcraft-orchestrator/issues/20)) ([9a1cb58](https://github.com/victorassisalves/shipcraft-orchestrator/commit/9a1cb586f84aceac95300df3188c508cb317b353))
+* item 015, orq run starts fix sessions for a CI failure or a Blocking review (0.1 Pilot) ([#22](https://github.com/victorassisalves/shipcraft-orchestrator/issues/22)) ([1121f4e](https://github.com/victorassisalves/shipcraft-orchestrator/commit/1121f4e72e1b20c9dcc9e0f5f7416c993dca6661))
+* item 016, A later orq run counts each judged head once, so it keeps the round cap (0.1 Pilot) ([#23](https://github.com/victorassisalves/shipcraft-orchestrator/issues/23)) ([98f3481](https://github.com/victorassisalves/shipcraft-orchestrator/commit/98f34810de28b6bc40ea3dfd89ec35603709fecc))
+* item 017, `orq run --worktree` runs each item in its own git worktree (0.1 Pilot) ([#24](https://github.com/victorassisalves/shipcraft-orchestrator/issues/24)) ([6bd71b6](https://github.com/victorassisalves/shipcraft-orchestrator/commit/6bd71b60a9d7ba2d3a4f048d92a069550c41237f))
+* item 018, `orq run --pack` gives each session a context pack and records its version (0.1 Pilot) ([#25](https://github.com/victorassisalves/shipcraft-orchestrator/issues/25)) ([4764947](https://github.com/victorassisalves/shipcraft-orchestrator/commit/47649479ec5629a912790d829c20ab26fb4f4c33))
+* item 019, `orq report` prints numbers per item from the journal (0.1 Pilot) ([#26](https://github.com/victorassisalves/shipcraft-orchestrator/issues/26)) ([751f80e](https://github.com/victorassisalves/shipcraft-orchestrator/commit/751f80e5ea3a203b688db8d010014b59ccd1d6ce))
+* item 020, `orq run` takes round caps, a merge-wait limit and a notify program as flags (0.1 Pilot) ([#27](https://github.com/victorassisalves/shipcraft-orchestrator/issues/27)) ([e4bc837](https://github.com/victorassisalves/shipcraft-orchestrator/commit/e4bc837193d5971d49149a3f22c9328e0e9ef6c7))
+
 ## 0.1.0 (2026-12-06)
 
 

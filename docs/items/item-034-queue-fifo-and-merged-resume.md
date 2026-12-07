@@ -121,7 +121,7 @@ In the resume path of `run_resumable`, and so of `run_with_fixes` (`orq run`), w
 When they are not, the refusal is returned as today, with no new call and no line.
 
 When they are, before the refusal:
-1. HEAD: the text item 015's check read in this run, if it read one; otherwise orq reads `history.head()` once. When the read fails, or `Sha::parse` refuses the text, go to step 4. No PR is read.
+1. HEAD: the text item 015's check read in this run, if it read one; otherwise orq reads `history.head()` once. When the read fails, or `Sha::parse` refuses the text, go to step 4. No PR is read. When item 015's own HEAD read failed (a good fix row exists), that failure is kept, not returned at once: on rule (d2)'s facts it goes to step 4 with that error and HEAD is not read again; on any other facts the run returns item 015's refusal for it, the same text as today (review round 1).
 2. orq reads `hosting.pull_request(<branch>)` once. An `Err`: go to step 4.
 3. When it is `Ok(Some(pr))` with `pr.state()` `Merged`, `pr.merge_commit()` `Some(m)` and `pr.head()` equal to HEAD, orq prints, in this order:
    - `orq: item <id>: <title>`
@@ -312,6 +312,12 @@ The setup `setup(c, view)`, on a new `Case`:
    - stdout is exactly `orq: worktree <W> reused for item/002-rounds-and-sha` and then item 017's kept line, `orq: worktree <W> kept for item/002-rounds-and-sha; run the Next line's commands in <W> (git switch main fails there), then go on with orq run <P> 002 --worktree; to start over, once no orq run or session uses it: git worktree remove <W> && git branch -D item/002-rounds-and-sha (this drops every commit on item/002-rounds-and-sha)`, each with a newline;
    - `W` exists, on `item/002-rounds-and-sha` at `g`; `gh.views` is `view\n` (the PR was read once); `codex.calls` and `claude.calls` do not exist.
 
+### Review round 1 (`crates/orq-core/tests/resume_merged_after_fix.rs`)
+
+7. Item 015's failed HEAD read on rule (d2)'s facts (1 case, 2 subcases). The test copies the fakes of `crates/orq-core/tests/resume_merged.rs` (the prelude of `replay_same_head.rs`) into the new file; it changes no locked file.
+   - (a) The facts of criterion 2 (rule (d2): behavior lane, clean tree, no open lock, a branch lock in HEAD's tree that HEAD's commit did not change), plus a journal with a good fix row (a `fix` start and an `ok` end, its commit not HEAD), and `heads` `[Err(ToolError::Failed { what: "git rev-parse".into(), detail: "x".into() })]` (`repeat_head`), `lookup` empty: through `run_with_fixes`, the result is the (d2) refusal, exactly as criterion 3 expects it; the progress holds exactly one line, `orq: could not check whether the PR of <branch> is merged: git rev-parse failed: x`; `head` was called exactly once and `pull_request` never.
+   - (b) The same good fix row and the same failing `heads`, on facts that are not rule (d2)'s (the tree is dirty, so `resume_at` refuses with another refusal, or item 015's check is reached and the facts lead elsewhere: the RED picks facts on which today's code returns item 015's own refusal for the failed read, `after.tool(e)`): the result is that refusal, text unchanged from the base commit `68bed15`; no `pull_request` call and no new progress line. This subcase passes before the GREEN (a control).
+
 Which case is which rule's boundary (red.md's "two cases per rule"):
 - criterion 1's link is its FIFO's boundary (the path as given is shown, not the target); its read-only file is the control that a regular file still reads with a read-only open;
 - criterion 3 is criterion 2's (every PR answer that is not "merged at HEAD with a merge commit", and the failed reads); criterion 4 is the rule's other side (refusals other than (d2) never read the PR), a control;
@@ -329,7 +335,7 @@ None changes, and none is expected to fail (fact 7 ran them all with a scratch f
 
 ## Expected size
 
-6 new test cases are planned (one per criterion), at most 9, and no changed case. Budget per criterion:
+6 new test cases are planned (one per criterion), at most 9, and no changed case; review round 1 adds criterion 7 (1 case), at most 10. Budget per criterion:
 - criterion 1: at most 2 (the FIFO with its link, the read-only control);
 - criterion 2: at most 2 (`run_resumable`, `run_with_fixes`);
 - criterion 3: at most 2;

@@ -16,11 +16,19 @@ pub const NOTIFY_TIMEOUT: Duration = Duration::from_secs(10);
 /// How often `notify` checks whether the program ended.
 const POLL: Duration = Duration::from_millis(20);
 
-/// The state clones share: stopping, and the running program's pid (its group's id).
+/// The state clones share: stopping, and the pid (its group's id) of every running program,
+/// one per call in progress.
 #[derive(Debug, Default)]
 struct StopState {
     stopping: bool,
-    running: Option<u32>,
+    running: Vec<u32>,
+}
+
+impl StopState {
+    /// Forgets one call's program; another call's stays tracked.
+    fn finished(&mut self, pid: u32) {
+        self.running.retain(|running| *running != pid);
+    }
 }
 
 /// Runs a person's program at each notice. Clones share one stop state.
@@ -98,9 +106,9 @@ impl CommandNotifier {
     pub fn stop(&self) {
         let mut state = self.lock();
         state.stopping = true;
-        if let Some(pgid) = state.running {
-            // Under the lock: the program is not reaped yet, so the group is still its own.
-            kill_group(pgid);
+        // Under the lock: no program here is reaped yet, so each group is still its own.
+        for pgid in &state.running {
+            kill_group(*pgid);
         }
     }
 
@@ -145,24 +153,24 @@ impl CommandNotifier {
             .spawn()
             .map_err(|error| failed(format!("cannot start {}: {error}", self.shown)))?;
         let pid = child.id();
-        state.running = Some(pid);
+        state.running.push(pid);
         Ok((child, pid))
     }
 
     /// Waits for the program's end, reaping it under the lock; `None` at the timeout.
-    fn wait(&self, child: &mut Child) -> Result<Option<ExitStatus>, ToolError> {
+    fn wait(&self, child: &mut Child, pid: u32) -> Result<Option<ExitStatus>, ToolError> {
         let deadline = Instant::now() + self.timeout;
         loop {
             {
                 let mut state = self.lock();
                 match child.try_wait() {
                     Ok(Some(status)) => {
-                        state.running = None;
+                        state.finished(pid);
                         return Ok(Some(status));
                     }
                     Ok(None) => {}
                     Err(error) => {
-                        state.running = None;
+                        state.finished(pid);
                         let _ = child.kill();
                         let _ = child.wait();
                         return Err(failed(format!("cannot wait for {}: {error}", self.shown)));
@@ -181,7 +189,7 @@ impl CommandNotifier {
 impl Notifier for CommandNotifier {
     fn notify(&self, notice: &Notice) -> Result<(), ToolError> {
         let (mut child, pid) = self.start(notice)?;
-        let status = match self.wait(&mut child)? {
+        let status = match self.wait(&mut child, pid)? {
             Some(status) => status,
             None => {
                 // The timeout: the group, then the program, killed before it is reaped.
@@ -191,7 +199,7 @@ impl Notifier for CommandNotifier {
                         let _ = child.kill();
                     }
                     let _ = child.wait();
-                    state.running = None;
+                    state.finished(pid);
                 }
                 if self.lock().stopping {
                     return Err(stopping());

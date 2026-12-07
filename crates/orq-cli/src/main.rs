@@ -455,11 +455,20 @@ fn notify_refusal(project: &str, path: &str) -> Result<CommandNotifier, Refusal>
             NEXT,
         )
     })?;
-    if let Ok(project) = std::fs::canonicalize(project) {
-        let mut orq = project.clone().into_os_string();
-        orq.push(".orq");
+    if let Ok(canonical) = std::fs::canonicalize(project) {
+        // `<project>.orq` as written and as resolved: a link there must not hide its target.
+        let mut folders = vec![canonical.clone()];
+        for base in [Path::new(project), canonical.as_path()] {
+            let mut orq = base.as_os_str().to_owned();
+            orq.push(".orq");
+            let orq = std::path::PathBuf::from(orq);
+            if let Ok(resolved) = std::fs::canonicalize(&orq) {
+                folders.push(resolved);
+            }
+            folders.push(orq);
+        }
         let q = notifier.program();
-        for folder in [project, std::path::PathBuf::from(orq)] {
+        for folder in folders {
             if q.starts_with(&folder) {
                 let f = clean(&folder.display().to_string());
                 return Err(Refusal::new(

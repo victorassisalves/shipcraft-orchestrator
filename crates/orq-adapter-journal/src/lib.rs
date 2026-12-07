@@ -597,3 +597,11 @@ pub use slots::SlotFiles;
 
 mod item_locks;
 pub use item_locks::ItemLockFiles;
+impl orq_core::RunLockProbe for JournalFiles {
+    fn probe_run_lock(&self, _git_dir: &Path) -> Result<Option<RunHolder>, ToolError> {
+        Err(ToolError::Failed {
+            what: "run lock".into(),
+            detail: "stub".into(),
+        })
+    }
+}

@@ -1995,6 +1995,8 @@ mod slotted;
 pub use slotted::*;
 mod item_lock;
 pub use item_lock::*;
+mod status;
+pub use status::*;
 
 /// The default round caps for a run.
 pub const DEFAULT_CAPS: Caps = Caps { ci: 2, review: 2 };

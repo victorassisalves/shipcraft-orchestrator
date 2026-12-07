@@ -600,3 +600,12 @@ impl orq_core::Worktrees for GitCli {
         })
     }
 }
+
+impl orq_core::ItemBranches for GitCli {
+    fn item_branches(&self) -> Result<Vec<String>, ToolError> {
+        Err(ToolError::Failed {
+            what: "git for-each-ref".into(),
+            detail: "stub".into(),
+        })
+    }
+}

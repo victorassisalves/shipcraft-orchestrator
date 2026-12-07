@@ -226,3 +226,9 @@ impl Slots for SlotFiles {
         }
     }
 }
+
+impl orq_core::SlotProbe for SlotFiles {
+    fn probe_slot(&self, _kind: SlotKind, _index: u32) -> orq_core::SlotState {
+        orq_core::SlotState::unjudged("stub")
+    }
+}

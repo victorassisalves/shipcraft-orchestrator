@@ -25,3 +25,8 @@
 - Never use `--no-verify`, never edit or delete `.shipcraft/locks/*` by hand (`shipcraft red`, `shipcraft red --redo` and the hook write them), never touch the hook or `core.hooksPath`.
 - When in doubt, run `shipcraft status`.
 <!-- /shipcraft -->
+
+## This repository: format and lint (required)
+- Before a RED, GREEN or fix session ends, run `cargo fmt` and `cargo clippy --workspace --all-targets --locked -- -D warnings`, and fix what they report in the files you add or change. GitHub's `lint` job runs both on every PR, and `shipcraft ci` does not.
+- A RED runs them before `shipcraft red`, so the locked tests are already formatted. A stub's unused argument takes a leading `_`.
+- The GREEN makes one commit: the hook closes the lock on it, and `orq run` refuses a branch with commits after the lock closed.

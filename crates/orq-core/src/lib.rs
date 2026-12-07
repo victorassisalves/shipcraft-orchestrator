@@ -364,6 +364,7 @@ pub struct ItemSpec {
     lane: Lane,
     interface: Option<String>,
     path: Option<String>,
+    areas: Areas,
 }
 impl ItemSpec {
     pub fn new(id: &str, title: &str, lane: Lane, interface: Option<&str>) -> ItemSpec {
@@ -373,6 +374,7 @@ impl ItemSpec {
             lane,
             interface: interface.map(|text| text.trim().to_owned()),
             path: None,
+            areas: Areas::whole(),
         }
     }
     pub fn id(&self) -> &str {
@@ -387,6 +389,15 @@ impl ItemSpec {
     /// The section's text, heading excluded, trimmed.
     pub fn interface(&self) -> Option<&str> {
         self.interface.as_deref()
+    }
+    /// The areas the item file's `Area:` line declares. Replaces the current ones.
+    pub fn with_areas(mut self, areas: Areas) -> ItemSpec {
+        self.areas = areas;
+        self
+    }
+    /// The declared areas. `Areas::whole()` unless `with_areas` set others.
+    pub fn areas(&self) -> &Areas {
+        &self.areas
     }
 }
 

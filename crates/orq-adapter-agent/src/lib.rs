@@ -14,6 +14,10 @@ use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+/// The variable every agent session's environment holds (item 029).
+/// `orq queue` refuses to run when it is set (item 030).
+pub const SESSION_MARKER: &str = "ORQ_SESSION";
+
 /// How long `run` waits for the end of the output after the group's kill.
 const OUTPUT_GRACE: Duration = Duration::from_secs(2);
 /// How often `run` checks whether the session's process has ended.
@@ -27,6 +31,7 @@ pub struct AgentCli {
     claude: PathBuf,
     /// `None`: orq's own environment, read when a session starts.
     environment: Option<Vec<(OsString, OsString)>>,
+    item: Option<String>,
     /// The session this runner runs, and whether `stop_session` was called (item 008).
     state: Mutex<State>,
 }
@@ -106,6 +111,7 @@ impl AgentCli {
             codex: PathBuf::from("codex"),
             claude: PathBuf::from("claude"),
             environment: None,
+            item: None,
             state: Mutex::default(),
         }
     }
@@ -115,6 +121,7 @@ impl AgentCli {
             codex: codex.to_owned(),
             claude: claude.to_owned(),
             environment: None,
+            item: None,
             state: Mutex::default(),
         }
     }
@@ -125,6 +132,14 @@ impl AgentCli {
                 .map(|(name, value)| (OsString::from(name), OsString::from(value)))
                 .collect(),
         );
+        self
+    }
+
+    /// Every session gets `ORQ_SESSION=<item>`, replacing the base environment's value.
+    /// An empty item, or no call, gives `ORQ_SESSION=1`. Later calls replace earlier ones.
+    /// Its order with `with_environment` does not matter.
+    pub fn with_item(mut self, item: &str) -> AgentCli {
+        self.item = Some(item.to_owned());
         self
     }
 

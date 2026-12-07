@@ -430,3 +430,6 @@ impl orq_core::PackFiles for ItemFiles {
         Ok(env_names_of(&bytes))
     }
 }
+
+mod queue_file;
+pub use queue_file::QueueFile;

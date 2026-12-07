@@ -1,7 +1,7 @@
 //! Adapter: items as Markdown files under `docs/items` (ADR-010), behind the
 //! core's `ItemSource` port.
 
-use orq_core::{ItemError, ItemSource, ItemSpec, Lane};
+use orq_core::{Areas, ItemError, ItemSource, ItemSpec, Lane};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
@@ -160,7 +160,66 @@ fn parse(id: &str, text: &str) -> Result<ItemSpec, String> {
         }
     }
     let interface = interface.map(|lines| lines.join("\n").trim().to_owned());
-    Ok(ItemSpec::new(id, title, lane, interface.as_deref()))
+    let areas = areas(text)?;
+    Ok(ItemSpec::new(id, title, lane, interface.as_deref()).with_areas(areas))
+}
+
+/// Item 023: the header's one `Area:` line, by the `Lane:` rules for position and fences
+/// (one leading byte order mark skipped). No line, or one with no names, holds the whole
+/// project; a second header line, or an invalid name, refuses the file.
+fn areas(text: &str) -> Result<Areas, String> {
+    let mut first: Option<(usize, Areas)> = None;
+    let mut fences = Fences::default();
+    for (index, line) in text.lines().enumerate() {
+        let n = index + 1;
+        let line = if index == 0 {
+            line.strip_prefix('\u{FEFF}').unwrap_or(line)
+        } else {
+            line
+        };
+        if fences.fenced(line) {
+            continue;
+        }
+        if line.starts_with("## ") {
+            break;
+        }
+        let Some(value) = line.strip_prefix("Area:") else {
+            continue;
+        };
+        if let Some((m, _)) = first {
+            return Err(format!(
+                "line {n}: a second `Area:` line (the first is line {m})"
+            ));
+        }
+        let mut names = Vec::new();
+        for part in value.split(',') {
+            let name = part.trim();
+            if name.is_empty() {
+                continue;
+            }
+            let lower = name.to_ascii_lowercase();
+            if lower != "*" && !valid_area(&lower) {
+                return Err(format!(
+                    "line {n}: area `{}` is not `*` or 1 to 40 ASCII letters, digits, `-` and `_` starting with a letter or digit",
+                    name.escape_debug()
+                ));
+            }
+            names.push(lower);
+        }
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        first = Some((n, Areas::named(&names)));
+    }
+    Ok(first.map(|(_, areas)| areas).unwrap_or_else(Areas::whole))
+}
+
+/// 1 to 40 of `a`-`z`, `0`-`9`, `-` and `_`, starting with a letter or a digit.
+fn valid_area(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    (1..=40).contains(&bytes.len())
+        && bytes[0].is_ascii_alphanumeric()
+        && bytes
+            .iter()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_'))
 }
 
 impl ItemSource for ItemFiles {

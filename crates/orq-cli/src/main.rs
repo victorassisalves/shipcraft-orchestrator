@@ -4,14 +4,15 @@
 use orq_adapter_agent::AgentCli;
 use orq_adapter_git::GitCli;
 use orq_adapter_github::GhCli;
-use orq_adapter_item_files::ItemFiles;
-use orq_adapter_journal::JournalFiles;
+use orq_adapter_item_files::{ItemFiles, QueueFile};
+use orq_adapter_journal::{JournalFiles, SlotFiles};
 use orq_adapter_notify::CommandNotifier;
 use orq_adapter_shipcraft::ShipcraftCli;
 use orq_core::{
-    AttemptEnd, AttemptNumbers, AttemptResult, AttemptStart, Caps, CheckoutRun, Clock, FixPorts,
-    GreenPorts, ItemCheckout, ItemNumbers, ItemRun, ItemSource, JournalPorts, NOT_MEASURED,
-    Numbers, PrPorts, Refusal, ResumePorts, RunPorts, Sha, Sums, Timestamp, Tokens, WallClock,
+    AgentRunner, AttemptEnd, AttemptNumbers, AttemptResult, AttemptStart, Caps, CheckoutRun, Clock,
+    FixPorts, GreenPorts, ItemCheckout, ItemNumbers, ItemRun, ItemSource, JournalPorts,
+    NOT_MEASURED, Numbers, PrPorts, QueueSource, QueueSpec, Refusal, ResumePorts, RunPorts, Sha,
+    ShipcraftPr, SlotPorts, SlottedAgents, SlottedPr, Sums, Timestamp, Tokens, WallClock,
     WorktreePorts, interrupted_fix_refusal, interrupted_pr_refusal, interrupted_refusal,
 };
 use serde_json::{Map, Value, json};
@@ -336,12 +337,31 @@ struct Settings<'a> {
     caps: Caps,
     merge_wait: Option<u32>,
     notifier: Option<&'a CommandNotifier>,
+    /// With `--queue`: the slots and the queue file they belong to (item 026).
+    queue: Option<&'a QueueRun>,
+}
+
+/// What `orq run --queue=<file>` read and built before the run (item 026).
+struct QueueRun {
+    spec: QueueSpec,
+    slots: SlotFiles,
+}
+
+/// The slot decorators' notice sink: a line on stdout under its lock, unless a signal came.
+fn slot_notice(line: &str) {
+    let mut stdout = std::io::stdout().lock();
+    if INTERRUPTED.load(Ordering::SeqCst) {
+        return;
+    }
+    let _ = writeln!(stdout, "{line}");
+    let _ = stdout.flush();
 }
 
 /// `run_with_fixes` in the checkout `dir`, with today's ports on that path and the shared
 /// agent runner and journal; with `pack`, every session gets a context pack read from that
 /// checkout and kept by the journal (item 018); the caps, the merge-wait limit and the
-/// notifier the flags gave (item 020).
+/// notifier the flags gave (item 020). With `--queue`, each agent session and each
+/// `shipcraft pr` call takes its slots first (item 026).
 fn run_item(
     dir: &str,
     item: &str,
@@ -356,11 +376,41 @@ fn run_item(
     let items = ItemFiles::new(path);
     let git = GitCli::new(path);
     let gh = GhCli::new(path);
+    let slot_ports = settings.queue.map(|queue| {
+        SlotPorts::new(
+            &queue.slots,
+            queue.spec.limits(),
+            queue.spec.file(),
+            &git,
+            &SystemClock,
+            &slot_notice,
+        )
+    });
+    let slotted_agents = slot_ports
+        .as_ref()
+        .map(|slot_ports| SlottedAgents::new(agents, slot_ports));
+    let slotted_pr = slot_ports
+        .as_ref()
+        .map(|slot_ports| SlottedPr::new(&shipcraft, slot_ports));
+    let session_runner: &dyn AgentRunner = match &slotted_agents {
+        Some(slotted) => slotted,
+        None => agents,
+    };
+    let pr_runner: &dyn ShipcraftPr = match &slotted_pr {
+        Some(slotted) => slotted,
+        None => &shipcraft,
+    };
     let ports = RunPorts::new(
-        &shipcraft, &shipcraft, &shipcraft, &items, &git, &git, agents,
+        &shipcraft,
+        &shipcraft,
+        &shipcraft,
+        &items,
+        &git,
+        &git,
+        session_runner,
     );
     let green = GreenPorts::new(&ports, &git);
-    let pr = PrPorts::new(&green, &shipcraft, &gh, &SystemClock);
+    let pr = PrPorts::new(&green, pr_runner, &gh, &SystemClock);
     let journaled = JournalPorts::new(&pr, &git, journal, journal, &SystemClock);
     let resume = ResumePorts::new(&journaled, agents);
     let mut ports = FixPorts::new(&resume, &shipcraft, &gh, &git).with_caps(settings.caps);
@@ -486,12 +536,83 @@ fn notify_refusal(project: &str, path: &str) -> Result<CommandNotifier, Refusal>
     Ok(notifier)
 }
 
+/// An item id as item 024 reads it: 1 to 40 bytes of `a` to `z`, `0` to `9` and `_`, the
+/// first a letter or a digit.
+fn is_item_id(item: &str) -> bool {
+    let bytes = item.as_bytes();
+    (1..=40).contains(&bytes.len())
+        && bytes
+            .iter()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'_')
+        && bytes[0] != b'_'
+}
+
+/// `--queue=<file>`'s checks before the run (item 026): the queue file, the project, its path
+/// and the slot folder. Returns the queue file's spec.
+fn queue_refusal(project: &str, file: &str) -> Result<QueueSpec, Refusal> {
+    let show = |path: &Path| path.display().to_string().escape_debug().to_string();
+    let spec = QueueFile::new()
+        .read(Path::new(file))
+        .map_err(|refused| refused.refusal().clone())?;
+    let f = show(spec.file());
+    let shown = project.escape_debug().to_string();
+    let canonical =
+        std::fs::canonicalize(project).unwrap_or_else(|_| std::path::PathBuf::from(project));
+    let c = show(&canonical);
+    if !spec
+        .projects()
+        .iter()
+        .any(|listed| listed.path() == Some(canonical.as_path()))
+    {
+        return Err(Refusal::new(
+            "orq",
+            &format!("project {shown} is not listed in queue file {f}"),
+            &format!(
+                "orq run --queue takes its slots for a project of the queue file, and no project in {f} has the path {c}"
+            ),
+            &format!("add the project to [projects] in {f}, or run orq run without --queue"),
+        ));
+    }
+    if canonical.to_string_lossy().chars().any(char::is_control) {
+        return Err(Refusal::new(
+            "orq",
+            &format!("project {shown} cannot take slots"),
+            &format!("its path {c} holds a control character, which a slot file cannot record"),
+            "move the project to a path without control characters, or run orq run without --queue",
+        ));
+    }
+    let folder = spec.folder();
+    let d = show(&folder);
+    let why = {
+        use std::os::unix::fs::DirBuilderExt;
+        match std::fs::DirBuilder::new().mode(0o700).create(&folder) {
+            Err(error) if error.kind() != std::io::ErrorKind::AlreadyExists => {
+                Some(format!("cannot create {d}: {error}"))
+            }
+            _ => match std::fs::metadata(&folder) {
+                Ok(meta) if meta.is_dir() => None,
+                Ok(_) => Some(format!("{d} is not a folder")),
+                Err(error) => Some(format!("cannot read {d}: {error}")),
+            },
+        }
+    };
+    if let Some(why) = why {
+        return Err(Refusal::new(
+            "orq",
+            &format!("queue folder {d} cannot be used"),
+            &why,
+            &format!("make {d} a folder orq can write, or run orq run without --queue"),
+        ));
+    }
+    Ok(spec)
+}
+
 fn run(args: &[String]) -> ExitCode {
     let mut dry_run = false;
     let mut worktree = false;
     let mut pack = false;
     let (mut ci_cap, mut review_cap) = (None, None);
-    let (mut merge_wait, mut notify) = (None, None);
+    let (mut merge_wait, mut notify, mut queue) = (None, None, None);
     let mut positional = Vec::new();
     for arg in args {
         let flag = if arg == "--dry-run" {
@@ -512,6 +633,8 @@ fn run(args: &[String]) -> ExitCode {
         } else if let Some(value) = arg.strip_prefix("--notify=") {
             let path = Some(value).filter(|path| path.starts_with('/'));
             once(&mut notify, path)
+        } else if let Some(value) = arg.strip_prefix("--queue=") {
+            once(&mut queue, Some(value).filter(|file| !file.is_empty()))
         } else if arg.starts_with('-') {
             Err(())
         } else {
@@ -525,11 +648,22 @@ fn run(args: &[String]) -> ExitCode {
     let [project, item] = positional[..] else {
         return usage();
     };
+    if queue.is_some() && !is_item_id(item) {
+        return usage();
+    }
     let path = Path::new(project);
     let shipcraft = ShipcraftCli::new(path);
     let items = ItemFiles::new(path);
     if !dry_run {
-        // Item 020: the notify program is checked before anything else of the run.
+        // Item 026: the `--queue` checks come first, then item 020's notify program, before
+        // anything else of the run.
+        let spec = match queue.map(|file| queue_refusal(project, file)).transpose() {
+            Ok(spec) => spec,
+            Err(refusal) => {
+                eprintln!("{refusal}");
+                return ExitCode::from(1);
+            }
+        };
         let notifier = match notify.map(|path| notify_refusal(project, path)).transpose() {
             Ok(notifier) => notifier,
             Err(refusal) => {
@@ -537,6 +671,16 @@ fn run(args: &[String]) -> ExitCode {
                 return ExitCode::from(1);
             }
         };
+        // Item 029: every session gets `ORQ_SESSION=<item id>`.
+        let session_item = items
+            .load(item)
+            .map(|spec| spec.id().to_owned())
+            .unwrap_or_else(|_| item.to_owned());
+        let agents = Arc::new(AgentCli::new().with_item(&session_item));
+        let queue_run = spec.map(|spec| QueueRun {
+            slots: SlotFiles::new(&spec.folder(), Arc::clone(&agents) as _),
+            spec,
+        });
         let settings = Settings {
             pack,
             caps: Caps {
@@ -545,13 +689,8 @@ fn run(args: &[String]) -> ExitCode {
             },
             merge_wait,
             notifier: notifier.as_ref(),
+            queue: queue_run.as_ref(),
         };
-        // Item 029: every session gets `ORQ_SESSION=<item id>`.
-        let session_item = items
-            .load(item)
-            .map(|spec| spec.id().to_owned())
-            .unwrap_or_else(|_| item.to_owned());
-        let agents = Arc::new(AgentCli::new().with_item(&session_item));
         let journal = Arc::new(JournalFiles::new());
         let watched = watch_signals(Arc::clone(&agents), Arc::clone(&journal), notifier.clone());
         if let Err(error) = watched {

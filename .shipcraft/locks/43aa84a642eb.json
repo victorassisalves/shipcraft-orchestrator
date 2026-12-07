@@ -1,6 +1,6 @@
 {
   "format": 5,
-  "state": "open",
+  "state": "closed",
   "files": {
     ".shipcraft.toml": "sha256:39fae3b01fce9b718ae445b3449a63c9c03c76b559cba3158223c6e677285a22",
     "crates/orq-adapter-agent/tests/argv.rs": "sha256:a8e7a097985e32eb047dd332f0892ac46727bdd4fdc053c29de5f87dbe440bce",
@@ -567,5 +567,5 @@
   "kind": "feature",
   "reported_at": null,
   "fixes_release": null,
-  "seal": "db7f0977616678fd7cf0f766fa3d15a1dfef25cab7cb7a79658ab7e3345db89b"
+  "seal": "3d3c6d7a079b2c15f541948a8b80f475a65d324efc15062b5a83752dd2d55c45"
 }

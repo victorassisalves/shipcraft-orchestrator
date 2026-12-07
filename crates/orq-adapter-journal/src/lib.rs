@@ -561,3 +561,13 @@ impl orq_core::PackStore for JournalFiles {
         Ok(path)
     }
 }
+
+// Item 019 RED: the read-only port, separate from Journal::open.
+impl orq_core::JournalReader for JournalFiles {
+    fn read(&self, _common_dir: &Path) -> Result<Option<JournalRead>, ToolError> {
+        Err(ToolError::Failed {
+            what: "stub".into(),
+            detail: "stub".into(),
+        })
+    }
+}

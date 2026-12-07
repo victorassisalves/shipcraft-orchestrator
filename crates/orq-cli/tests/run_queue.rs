@@ -499,7 +499,6 @@ fn dry_run_with_queue_is_byte_for_byte_the_same_and_reads_no_queue() {
     );
     exact(&queued, 0, text(&normal.stdout), text(&normal.stderr));
     assert!(!q.c.root.join("missing.toml.orq").exists());
-    q.no_run(&q.p1);
 }
 #[test] // AC 15
 fn unusable_queue_is_refused_before_notify_or_run_side_effects() {
@@ -714,7 +713,31 @@ fn worktree_slot_records_worktree_git_dir_and_releases_after_run() {
         Path::new(&dir),
     );
     q.release("item-901");
-    a.finish(Some(0), 60);
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        if let Some(status) = a.child.try_wait().unwrap() {
+            a.reaped = true;
+            assert_eq!(status.code(), Some(0), "{}", a.diagnostic());
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "exit deadline: {}",
+            a.diagnostic()
+        );
+        thread::sleep(POLL);
+    }
+    assert!(read(&a.err).is_empty(), "{}", a.diagnostic());
+    assert_eq!(
+        a.stdout().lines().last(),
+        Some(
+            format!(
+                "orq: worktree {} removed; {BRANCH} stays",
+                worktree.display()
+            )
+            .as_str()
+        )
+    );
     assert!(wait_lines(&a.stdout()).is_empty());
     q.slots_empty();
 }

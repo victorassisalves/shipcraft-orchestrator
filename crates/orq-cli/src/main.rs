@@ -353,6 +353,8 @@ struct Settings<'a> {
     notifier: Option<&'a CommandNotifier>,
     /// With `--queue`: the slots and the queue file they belong to (item 026).
     queue: Option<&'a QueueRun>,
+    /// Item 036: the `ORQ_SESSION` value `shipcraft pr` gets, the one `AgentCli` carries.
+    session: &'a str,
 }
 
 /// What `orq run --queue=<file>` read and built before the run (item 026).
@@ -386,7 +388,7 @@ fn run_item(
     progress: &mut dyn FnMut(&str),
 ) -> Result<ItemRun, Refusal> {
     let path = Path::new(dir);
-    let shipcraft = ShipcraftCli::new(path);
+    let shipcraft = ShipcraftCli::new(path).with_session_marker(SESSION_MARKER, settings.session);
     let items = ItemFiles::new(path);
     let git = GitCli::new(path);
     let gh = GhCli::new(path);
@@ -764,6 +766,7 @@ fn run(args: &[String]) -> ExitCode {
             merge_wait,
             notifier: notifier.as_ref(),
             queue: queue_run.as_ref(),
+            session: &session_item,
         };
         let journal = Arc::new(JournalFiles::new());
         let watched = watch_signals(Arc::clone(&agents), Arc::clone(&journal), notifier.clone());
@@ -1303,7 +1306,8 @@ fn queue(args: &[String]) -> ExitCode {
         &SystemClock,
     )
     .with_base_fetch(&GitBaseFetch)
-    .with_stop(&SignalStop);
+    .with_stop(&SignalStop)
+    .with_wait_lines();
     if let Err(e) = watch_queue_signals() {
         eprintln!(
             "{}",

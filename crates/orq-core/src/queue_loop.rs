@@ -1,8 +1,8 @@
 //! Item 030: the queue loop and its ports (ADR-004).
 use crate::{
-    BASE_BRANCH, BaseFetch, BaseState, Clock, EntryState, ProjectFacts, ProjectView, QueuePlan,
-    QueueProject, QueueSource, QueueSpec, QueueStart, Refusal, StartKind, StartedHere, Timestamp,
-    ToolError, WaitReason, WallClock, plan_queue_failing_closed,
+    BASE_BRANCH, BaseFetch, BaseState, Clock, EntryState, ProjectFacts, ProjectView, QueueList,
+    QueuePlan, QueueProject, QueueSource, QueueSpec, QueueStart, Refusal, StartKind, StartedHere,
+    Timestamp, ToolError, WaitReason, WallClock, plan_queue_failing_closed,
 };
 use std::ffi::OsString;
 use std::fmt;
@@ -250,10 +250,15 @@ pub struct QueuePorts<'a> {
     wall: &'a dyn WallClock,
     base_fetch: Option<&'a dyn BaseFetch>,
     stop: Option<&'a dyn QueueStop>,
+    wait_lines: bool,
 }
 impl<'a> QueuePorts<'a> {
-    /// Item 036: enable entry wait lines.
-    pub fn with_wait_lines(self) -> Self {
+    /// Item 036: the loop prints a line when a Now entry waits for an area or a fact.
+    /// Without it, `queue_loop` prints no wait line. Every entry that runs `queue_loop`
+    /// (today `orq queue`) calls it; off exists only so the locked core cases of items 030
+    /// to 032 keep their exact lines.
+    pub fn with_wait_lines(mut self) -> Self {
+        self.wait_lines = true;
         self
     }
 
@@ -276,6 +281,7 @@ impl<'a> QueuePorts<'a> {
             wall,
             base_fetch: None,
             stop: None,
+            wait_lines: false,
         }
     }
     pub fn with_stop(mut self, stop: &'a dyn QueueStop) -> Self {
@@ -341,6 +347,8 @@ struct Run<'p, 'o> {
     started_in_plan: bool,
     /// Item 031: the last stale-base line printed per project.
     kept: Vec<(String, String)>,
+    /// Item 036: the last wait line printed per Now entry, keyed by `(project, item)`.
+    waits: Vec<((String, String), String)>,
 }
 
 impl Run<'_, '_> {
@@ -550,7 +558,54 @@ impl Run<'_, '_> {
                 }
             }
         }
+        // 2.5. Item 036: the wait lines.
+        if ports.wait_lines && !unread && self.stopping.is_none() {
+            self.wait_lines(&plan);
+        }
         Ok(())
+    }
+
+    /// Item 036, step 2.5: one line per Now entry that waits for an area or a fact, printed
+    /// again only when its text changes; an entry that prints no line in this plan is forgotten.
+    fn wait_lines(&mut self, plan: &QueuePlan) {
+        let mut now: Vec<((String, String), String)> = Vec::new();
+        for planned in plan.entries() {
+            let entry = planned.entry();
+            if entry.list() != QueueList::Now {
+                continue;
+            }
+            let EntryState::Waits(reason) = planned.state() else {
+                continue;
+            };
+            if !matches!(
+                reason,
+                WaitReason::AreaHeld { .. } | WaitReason::NoFacts | WaitReason::UnknownProject
+            ) {
+                continue;
+            }
+            let Some(text) = crate::status::wait_reason_text(reason) else {
+                continue;
+            };
+            let key = (entry.project().to_string(), entry.item().to_string());
+            if now.iter().any(|(k, _)| *k == key) {
+                continue;
+            }
+            let line = crate::resume::clean(&format!(
+                "orq queue: {} {} {text}",
+                entry.project(),
+                entry.item()
+            ));
+            now.push((key, line));
+        }
+        self.waits.retain(|(k, _)| now.iter().any(|(n, _)| n == k));
+        for (key, line) in now {
+            if self.waits.iter().any(|(k, l)| *k == key && *l == line) {
+                continue;
+            }
+            self.line(&line);
+            self.waits.retain(|(k, _)| *k != key);
+            self.waits.push((key, line));
+        }
     }
 
     /// Item 031: prints `text` for `project` unless it is the last one printed for it.
@@ -969,6 +1024,7 @@ pub fn queue_loop(
         gather_works: false,
         started_in_plan: false,
         kept: Vec::new(),
+        waits: Vec::new(),
     };
     if let Err(signal) = run.plan() {
         return Ok(run.halt(signal));

@@ -13,11 +13,18 @@ pub struct ShipcraftCli {
     project: PathBuf,
     program: PathBuf,
     temp_dir: Option<PathBuf>,
+    marker: Option<(String, String)>,
 }
 impl ShipcraftCli {
-    /// Item 036: set the marker for the pr child only.
-    pub fn with_session_marker(self, _name: &str, _value: &str) -> ShipcraftCli {
-        self
+    /// Item 036: `shipcraft pr` runs with `<name>=<value>` in its environment, replacing an
+    /// inherited value; an empty value gives `1`. `status` and `red` do not get it. A later
+    /// call replaces an earlier one.
+    pub fn with_session_marker(self, name: &str, value: &str) -> ShipcraftCli {
+        let value = if value.is_empty() { "1" } else { value };
+        Self {
+            marker: Some((name.to_owned(), value.to_owned())),
+            ..self
+        }
     }
 
     /// Runs `shipcraft` from PATH; a missing one is `Missing { program: "shipcraft" }`.
@@ -30,6 +37,7 @@ impl ShipcraftCli {
             project: project.to_owned(),
             program: program.to_owned(),
             temp_dir: None,
+            marker: None,
         }
     }
     /// The body's folder goes under `dir` instead of `std::env::temp_dir()`.
@@ -363,16 +371,19 @@ fn body_folder(base: &Path, project: &Path) -> Result<PathBuf, ToolError> {
 impl ShipcraftCli {
     /// Runs `shipcraft pr` with the body at `body`, and reads how it ended.
     fn run_pr(&self, title: &str, body: &Path) -> Result<(), ToolError> {
-        let output = match Command::new(&self.program)
+        let mut command = Command::new(&self.program);
+        command
             .arg("pr")
             .arg("--title")
             .arg(title)
             .arg("--body")
             .arg(body)
             .current_dir(&self.project)
-            .stdin(std::process::Stdio::null())
-            .output()
-        {
+            .stdin(std::process::Stdio::null());
+        if let Some((name, value)) = &self.marker {
+            command.env(name, value);
+        }
+        let output = match command.output() {
             Ok(output) => output,
             Err(e) if e.kind() == ErrorKind::NotFound => {
                 return Err(ToolError::Missing {

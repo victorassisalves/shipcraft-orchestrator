@@ -915,9 +915,34 @@ fn running_text(item: Option<&ItemStatus>) -> String {
     }
 }
 
-/// Item 036: shared wait text for entries in readable projects.
-pub fn wait_reason_text(_reason: &WaitReason) -> Option<String> {
-    None
+/// The text `orq status` gives an entry that waits for `reason` while every project of the
+/// queue file can be read (items 028 and 036). `None` for `StaleBase`, whose text names the
+/// project's path and base (item 031). The match is exhaustive: a new variant adds its arm.
+pub fn wait_reason_text(reason: &WaitReason) -> Option<String> {
+    Some(match reason {
+        WaitReason::NoFacts => "waits: no facts".into(),
+        WaitReason::OverallLimit { used, allowed } => {
+            format!("waits: overall limit, {used} of {allowed} in progress")
+        }
+        WaitReason::UnknownProject => "waits: unknown project".into(),
+        WaitReason::NotInNow => "waits: not in Now".into(),
+        WaitReason::StartedAlready => "waits: started already".into(),
+        WaitReason::AreaHeld { holder, area } if area == "*" => {
+            format!("waits: shares the whole project with item {holder}")
+        }
+        WaitReason::AreaHeld { holder, area } => {
+            format!("waits: shares area {area} with item {holder}")
+        }
+        WaitReason::ProjectLimit { used, allowed } => {
+            format!("waits: project limit, {used} of {allowed} in progress")
+        }
+        WaitReason::StaleBase => return None,
+    })
+}
+
+/// `wait_reason_text` for a reason that has one (every reason but `StaleBase`).
+fn shared_wait_text(reason: &WaitReason) -> String {
+    wait_reason_text(reason).unwrap_or_default()
 }
 
 fn status_entry(
@@ -953,50 +978,38 @@ fn status_entry(
                 "project_unread",
                 format!("waits: project {} cannot be read", entry.project()),
             ),
-            WaitReason::NoFacts => StatusEntry::waits(entry, "no_facts", "waits: no facts".into()),
-            WaitReason::OverallLimit { used, allowed } => match first_unread {
-                Some(name) => StatusEntry::waits(
-                    entry,
-                    "overall_unknown",
-                    format!(
-                        "waits: overall work in progress unknown, project {name} cannot be read"
-                    ),
+            WaitReason::OverallLimit { .. } if first_unread.is_some() => StatusEntry::waits(
+                entry,
+                "overall_unknown",
+                format!(
+                    "waits: overall work in progress unknown, project {} cannot be read",
+                    first_unread.unwrap_or_default()
                 ),
-                None => StatusEntry::waits(
-                    entry,
-                    "overall_limit",
-                    format!("waits: overall limit, {used} of {allowed} in progress"),
-                ),
-            },
-            WaitReason::UnknownProject => {
-                StatusEntry::waits(entry, "unknown_project", "waits: unknown project".into())
-            }
-            WaitReason::NotInNow => {
-                StatusEntry::waits(entry, "not_in_now", "waits: not in Now".into())
-            }
-            WaitReason::StartedAlready => {
-                StatusEntry::waits(entry, "started_already", "waits: started already".into())
-            }
+            ),
             WaitReason::StaleBase => {
                 StatusEntry::waits(entry, "stale_base", stale_base_text(project))
             }
-            WaitReason::AreaHeld { holder, area } => {
-                let text = if area == "*" {
-                    format!("waits: shares the whole project with item {holder}")
-                } else {
-                    format!("waits: shares area {area} with item {holder}")
-                };
-                StatusEntry {
-                    holder: Some(holder.clone()),
-                    area: Some(area.clone()),
-                    ..StatusEntry::waits(entry, "area_held", text)
-                }
+            WaitReason::AreaHeld { holder, area } => StatusEntry {
+                holder: Some(holder.clone()),
+                area: Some(area.clone()),
+                ..StatusEntry::waits(entry, "area_held", shared_wait_text(reason))
+            },
+            WaitReason::NoFacts => StatusEntry::waits(entry, "no_facts", shared_wait_text(reason)),
+            WaitReason::OverallLimit { .. } => {
+                StatusEntry::waits(entry, "overall_limit", shared_wait_text(reason))
             }
-            WaitReason::ProjectLimit { used, allowed } => StatusEntry::waits(
-                entry,
-                "project_limit",
-                format!("waits: project limit, {used} of {allowed} in progress"),
-            ),
+            WaitReason::UnknownProject => {
+                StatusEntry::waits(entry, "unknown_project", shared_wait_text(reason))
+            }
+            WaitReason::NotInNow => {
+                StatusEntry::waits(entry, "not_in_now", shared_wait_text(reason))
+            }
+            WaitReason::StartedAlready => {
+                StatusEntry::waits(entry, "started_already", shared_wait_text(reason))
+            }
+            WaitReason::ProjectLimit { .. } => {
+                StatusEntry::waits(entry, "project_limit", shared_wait_text(reason))
+            }
         },
         EntryState::WaitsForPerson(reason) => {
             let ended = |reason: &'static str, phase: Phase, how: &str| {

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.15.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.14.0...shipcraft-orchestrator-v0.15.0) (2026-12-08)
+
+
+### Features
+
+* item 040, `orq run` locks a fix of a shipped release with `shipcraft red --fix` (0.2 Flow) ([#60](https://github.com/victorassisalves/shipcraft-orchestrator/issues/60)) ([f99f066](https://github.com/victorassisalves/shipcraft-orchestrator/commit/f99f0667d7248756045fa77874ebfff205cbc432))
+
 ## [0.14.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.13.0...shipcraft-orchestrator-v0.14.0) (2026-12-08)
 
 

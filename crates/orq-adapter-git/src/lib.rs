@@ -671,6 +671,28 @@ impl GitCli {
         }
     }
 
+    /// `git symbolic-ref --quiet refs/remotes/origin/<base>`: `Ok(())` on exit 1 (not a
+    /// symbolic ref); exit 0 is `Failed` naming its target, any other end is `Failed`.
+    fn remote_base_not_symbolic(&self, base: &str) -> Result<(), ToolError> {
+        let what = "git symbolic-ref";
+        let name = format!("refs/remotes/origin/{base}");
+        let output = self.run(what, &["symbolic-ref", "--quiet", &name])?;
+        match output.status.code() {
+            Some(1) => Ok(()),
+            Some(0) => Err(ToolError::Failed {
+                what: what.into(),
+                detail: format!(
+                    "{name} is a symbolic ref to {}",
+                    String::from_utf8_lossy(&output.stdout).trim()
+                ),
+            }),
+            _ => Err(ToolError::Failed {
+                what: what.into(),
+                detail: ended(&output),
+            }),
+        }
+    }
+
     /// `git rev-parse --verify --quiet <name>^{commit}`: `Ok(false)` on exit 1.
     fn ref_exists(&self, name: &str) -> Result<bool, ToolError> {
         let what = "git rev-parse";
@@ -710,6 +732,7 @@ impl orq_core::BaseRead for GitCli {
         if !self.has_origin()? {
             return Ok(BaseState::NoOrigin);
         }
+        self.remote_base_not_symbolic(base)?;
         let remote = format!("refs/remotes/origin/{base}");
         let local = format!("refs/heads/{base}");
         if !self.ref_exists(&remote)? {
@@ -753,6 +776,7 @@ impl orq_core::RemoteBase for GitCli {
         if !self.has_origin()? {
             return Ok(orq_core::BaseState::NoOrigin);
         }
+        self.remote_base_not_symbolic(base)?;
         let what = "git fetch";
         let refspec = format!("+refs/heads/{base}:refs/remotes/origin/{base}");
         let output = self.run_with(

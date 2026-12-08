@@ -19,7 +19,7 @@ Tags: spec, v0.2
 
 - An item names its areas with an `Area:` line in its item file, for example `Area: journal, cli`. orq reads that line the way it reads `Lane:`: it trims and lowercases the names and drops duplicates.
 - An item with no `Area:` line, or an empty one, holds the whole project.
-- An item's areas are frozen when its run starts: the run records them in its item lock, and each resume records them again from the item file. After that, an edit of the `Area:` line does not change what a running item holds. An item in progress with no recorded areas holds the whole project. That covers a run started by hand without `--queue` and the old layout, where the item's branch is checked out in the project checkout itself.
+- An item's areas are frozen when its run starts: the run records them in its item lock, and each resume records them again from the item file. A `--worktree` run whose worktree does not exist yet reads that file at the commit item 017 starts the worktree from: the item's branch when it exists, else `main`. When the item's branch is checked out in the project itself, the run reads the project's file (item 035). After that, an edit of the `Area:` line does not change what a running item holds. An item in progress with no recorded areas holds the whole project. That covers a run started by hand without `--queue` and the old layout, where the item's branch is checked out in the project checkout itself.
 - The queue does not start an item that shares an area with an item in progress in the same project.
 
 ### In progress, done, and waiting for a person
@@ -62,7 +62,7 @@ Tags: spec, v0.2
 - A second `orq queue` on the same file is refused in three lines that name the first one's pid.
 - On SIGINT, SIGTERM or SIGHUP, the queue stops starting items and does not signal its children. It prints one line for each child that keeps running, with its pid and log, then exits with 128 + n. A queue started later counts those children through their item locks and worktrees.
 - `orq status <file> [--json]` is the read-only view (spec-04). For each Now, Next and Later entry it prints one of: running, can start, waits (with the reason and the holder), waits for a person (with the reason), or done. It also prints each limit as used and allowed.
-  - `orq status` takes no lock a run waits for: it may hold a shared lock for one read; until item 031 it does not check the stale base and says so. It writes no file and does not fetch: the stale-base check uses the last fetched `origin/main`, and the view says so.
+  - `orq status` holds a shared lock only for one read; a run that meets it tries again every 50 ms for at most 1 s, and is refused only when readers hold it at every try (a stopped `orq status`, item 035); until item 031 it does not check the stale base and says so. It writes no file and does not fetch: the stale-base check uses the last fetched `origin/main`, and the view says so.
   - Its JSON carries a schema version.
 - orq never merges (ADR-009). No session receives a write command of orq: `orq queue` refuses to run when `ORQ_SESSION` is set, and every agent session gets that variable. The review session that `shipcraft pr` starts is exempt until a live check shows that Shipcraft passes its environment on: orq does not start it (item 030, item 029 choice 5). Refusals are three lines: what, why, and next.
 

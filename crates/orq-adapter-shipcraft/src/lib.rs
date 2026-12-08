@@ -618,3 +618,84 @@ impl orq_core::ShipcraftFix for ShipcraftCli {
             .collect())
     }
 }
+
+const REDO: &str = "shipcraft red --redo";
+
+fn redo_failed(detail: impl Into<String>) -> ToolError {
+    ToolError::Failed {
+        what: REDO.into(),
+        detail: detail.into(),
+    }
+}
+
+/// The lock path of a `RED redone at <path>: …` line.
+fn redone_path(stdout: &str) -> Option<&str> {
+    stdout.lines().find_map(|line| {
+        let (_, rest) = line.split_once("RED redone at ")?;
+        let path = rest.split_once(": ")?.0.trim();
+        (!path.is_empty()).then_some(path)
+    })
+}
+
+/// Item 037: `shipcraft red --redo` in the project, stdin closed, no session marker, its
+/// exits worded as `red()` words them.
+impl orq_core::ShipcraftRedo for ShipcraftCli {
+    fn redo(&self) -> Result<Option<String>, ToolError> {
+        if !self.project.is_dir() {
+            return Err(redo_failed(format!(
+                "{} is not a directory",
+                self.project.display()
+            )));
+        }
+        let output = match Command::new(&self.program)
+            .args(["red", "--redo"])
+            .current_dir(&self.project)
+            .stdin(std::process::Stdio::null())
+            .output()
+        {
+            Ok(output) => output,
+            Err(e) if e.kind() == ErrorKind::NotFound => {
+                return Err(ToolError::Missing {
+                    program: self.program.to_string_lossy().into_owned(),
+                });
+            }
+            Err(e) => {
+                return Err(redo_failed(format!(
+                    "cannot run {}: {e}",
+                    self.program.display()
+                )));
+            }
+        };
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        match output.status.code() {
+            Some(0) => {
+                if let Some(path) = redone_path(&stdout) {
+                    Ok(Some(path.to_owned()))
+                } else if stdout.lines().any(|line| line.contains("RED unchanged: ")) {
+                    Ok(None)
+                } else {
+                    Err(redo_failed(format!(
+                        "exited with 0 without a RED redone or RED unchanged line; stdout: {}",
+                        stdout.trim()
+                    )))
+                }
+            }
+            Some(1) => match refusal(&stderr) {
+                Some(refusal) => Err(ToolError::Refused(refusal)),
+                None => Err(redo_failed(format!(
+                    "exited with 1 without a refusal; stderr: {}",
+                    stderr.trim()
+                ))),
+            },
+            Some(code) => Err(redo_failed(format!(
+                "exited with {code}; stderr: {}",
+                stderr.trim_end()
+            ))),
+            None => Err(redo_failed(format!(
+                "ended by a signal; stderr: {}",
+                stderr.trim_end()
+            ))),
+        }
+    }
+}

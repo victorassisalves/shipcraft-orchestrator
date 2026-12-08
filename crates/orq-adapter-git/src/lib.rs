@@ -843,3 +843,61 @@ impl orq_core::RemoteBase for GitCli {
         orq_core::BaseRead::base_state(self, base)
     }
 }
+
+/// Item 037: git's stash for the wrong-test repair, through this adapter's own `run`.
+impl orq_core::VcsStash for GitCli {
+    fn stash_entries(&self) -> Result<Vec<(orq_core::Sha, String)>, ToolError> {
+        let what = "git stash list";
+        let stdout = self.stdout(what, &["stash", "list", "--format=%H%x09%gs"])?;
+        let text = String::from_utf8_lossy(&stdout);
+        text.lines()
+            .filter(|line| !line.is_empty())
+            .map(|line| {
+                line.split_once('\t')
+                    .and_then(|(id, subject)| Some((orq_core::Sha::parse(id)?, subject.to_owned())))
+                    .ok_or_else(|| ToolError::Failed {
+                        what: what.into(),
+                        detail: format!("not an entry: {line}"),
+                    })
+            })
+            .collect()
+    }
+
+    fn stash_push(&self, message: &str) -> Result<(), ToolError> {
+        // Item 037, choice 6: the stash never holds the report. A GREEN may have staged
+        // it before orq moved it away; its index entry goes back to HEAD's (none), and
+        // the other staged work stays staged.
+        let report = format!(":(top,literal){}", orq_core::WRONG_TEST_FILE);
+        self.stdout("git reset", &["reset", "-q", "--", &report])?;
+        self.stdout(
+            "git stash push",
+            &["stash", "push", "--include-untracked", "-m", message],
+        )
+        .map(|_| ())
+    }
+
+    fn stash_restore(&self, stash: &orq_core::Sha) -> Result<(), ToolError> {
+        let id = stash.as_str();
+        self.stdout("git stash apply", &["stash", "apply", id])?;
+        // The drop of exactly that entry: its index, checked right before the drop.
+        let what = "git stash drop";
+        let moved = || ToolError::Failed {
+            what: what.into(),
+            detail: format!("stash {id} moved in git stash list; it is kept"),
+        };
+        let listed = self.stdout(what, &["stash", "list", "--format=%H"])?;
+        let n = String::from_utf8_lossy(&listed)
+            .lines()
+            .position(|line| orq_core::Sha::parse(line.trim()) == Some(*stash))
+            .ok_or_else(moved)?;
+        let entry = format!("stash@{{{n}}}");
+        let at = self.run(what, &["rev-parse", "--verify", "-q", &entry])?;
+        let same = at.status.success()
+            && orq_core::Sha::parse(String::from_utf8_lossy(&at.stdout).trim()) == Some(*stash);
+        if !same {
+            return Err(moved());
+        }
+        self.stdout(what, &["stash", "drop", "-q", &entry])
+            .map(|_| ())
+    }
+}

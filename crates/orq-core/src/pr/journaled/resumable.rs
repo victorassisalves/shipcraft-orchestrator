@@ -8,6 +8,9 @@ use super::*;
 mod fixes;
 pub use fixes::*;
 
+// Item 037: the wrong-test repair and its resume guard.
+mod repairs;
+
 /// The ports `run_resumable` uses: `run_journaled`'s and the session probe. Never grows.
 pub struct ResumePorts<'a> {
     journal: &'a JournalPorts<'a>,
@@ -237,6 +240,30 @@ fn resume(
         },
     };
 
+    // Item 037's resume guard: a repair under way refuses before its redo commit, against
+    // another lock or after its lock closed; nothing starts and no row is written.
+    let guard = match &decision {
+        Decision::At(ResumeAt::Green { lock }) => repairs::guard(
+            rows,
+            seen,
+            &checkout,
+            Some(lock),
+            None,
+            green.history,
+            &after,
+        )?,
+        Decision::At(ResumeAt::Pr { lock }) => repairs::guard(
+            rows,
+            seen,
+            &checkout,
+            None,
+            Some(lock.as_deref()),
+            green.history,
+            &after,
+        )?,
+        _ => repairs::Guard::None,
+    };
+
     // 3. The item's lines.
     let phase = match &decision {
         Decision::At(ResumeAt::Red) => "red",
@@ -245,6 +272,8 @@ fn resume(
     };
     progress(&format!("orq: item {id}: {}", spec.title()));
     progress(&format!("orq: resuming item {id} at {phase} on {branch}"));
+    // Item 037: after the redo commit, orq's entry is restored before the new GREEN.
+    repairs::restore_on_resume(rows, guard, &branch, progress)?;
     let at = match decision {
         Decision::At(at) => at,
         Decision::Merged { lock, done } => {

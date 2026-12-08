@@ -429,7 +429,10 @@ fn run_item(
     let pr = PrPorts::new(&green, pr_runner, &gh, &SystemClock);
     let journaled = JournalPorts::new(&pr, &git, journal, journal, &SystemClock);
     let resume = ResumePorts::new(&journaled, agents);
-    let mut ports = FixPorts::new(&resume, &shipcraft, &gh, &git).with_caps(settings.caps);
+    // Item 037: a GREEN may report a wrong test, and orq runs the repair.
+    let mut ports = FixPorts::new(&resume, &shipcraft, &gh, &git)
+        .with_caps(settings.caps)
+        .with_repairs(&items, journal, &git, &shipcraft);
     if settings.pack {
         ports = ports.with_packs(&items, journal);
     }

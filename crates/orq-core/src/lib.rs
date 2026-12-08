@@ -600,6 +600,8 @@ pub struct PhasePrompt {
     item_path: String,
     interface: Option<String>,
     env_names: Vec<String>,
+    /// Item 037: a GREEN prompt says how to report a wrong test.
+    wrong_test: bool,
 }
 impl PhasePrompt {
     /// `brief`: the text of `.shipcraft/briefs/<phase>.md`; `item_path`: the item file, as the caller shows it.
@@ -615,6 +617,7 @@ impl PhasePrompt {
                 .filter(|text| !text.is_empty())
                 .map(str::to_owned),
             env_names: Vec::new(),
+            wrong_test: false,
         }
     }
     /// Names only: each entry is cut at its first `=`; empty ones are dropped; sorted, each once.
@@ -660,6 +663,12 @@ impl fmt::Display for PhasePrompt {
             None => writeln!(f, "No frozen interface in the item file.")?,
         }
         writeln!(f)?;
+        if self.wrong_test && self.phase == Phase::Green {
+            for line in WRONG_TEST_LINES {
+                writeln!(f, "{line}")?;
+            }
+            writeln!(f)?;
+        }
         let names = if self.env_names.is_empty() {
             "none".to_owned()
         } else {
@@ -1054,6 +1063,64 @@ trait Rows {
     ) -> Result<Option<String>, Refusal> {
         Ok(None)
     }
+    /// Item 037: the wrong-test repair hook of `run_with_fixes` with `with_repairs`; `None`
+    /// for every other entry point, whose GREEN keeps item 007's prompt, calls and rows.
+    fn repairs(&mut self) -> Option<&mut dyn Repairs> {
+        None
+    }
+}
+
+/// Item 037: what the GREEN steps ask of the wrong-test repair.
+pub(crate) trait Repairs {
+    /// `<root>/orq-wrong-test.json`, read through the report port.
+    fn read(&self, root: &Path) -> Result<Option<WrongTestReport>, ToolError>;
+    /// The GREEN that started last left `report`: its row, then the repair up to the restore
+    /// (item 037's steps 1 to 10), or its refusal. Every final message and quoted line of a
+    /// stop is printed before the refusal is returned.
+    fn repair(
+        &mut self,
+        report: &WrongTestReport,
+        at: &ReportAt<'_>,
+        progress: &mut dyn FnMut(&str),
+    ) -> Result<(), Refusal>;
+}
+
+/// Item 037: where the reporting GREEN stopped.
+pub(crate) struct ReportAt<'r> {
+    pub(crate) root: &'r Path,
+    pub(crate) base: &'r str,
+    pub(crate) branch: &'r str,
+    pub(crate) lock: &'r str,
+    /// The RED commit the GREEN started from, as `head` printed it.
+    pub(crate) red: &'r str,
+    pub(crate) agent: &'r str,
+    pub(crate) how: &'r str,
+    pub(crate) end: &'r SessionEnd,
+    /// The GREEN committed after the RED commit.
+    pub(crate) moved: bool,
+}
+
+/// Item 037: a session's final message as progress lines, after `orq: <label> final message:`.
+pub(crate) fn final_message(label: &str, end: &SessionEnd, progress: &mut dyn FnMut(&str)) {
+    if let Some(message) = end.final_message() {
+        progress(&format!("orq: {label} final message:"));
+        for line in message.lines() {
+            progress(&shown_line(line));
+        }
+    }
+}
+
+/// Item 037: a port error's detail on one line, control characters dropped.
+pub(crate) fn error_detail(error: &ToolError) -> String {
+    let detail = match error {
+        ToolError::Failed { detail, .. } => detail.clone(),
+        ToolError::Missing { program } => format!("{program} is not installed or not on PATH"),
+        ToolError::Refused(refusal) => refusal.text().lines().next().unwrap_or("").to_owned(),
+    };
+    detail
+        .chars()
+        .filter(|c| *c == '\t' || !c.is_control())
+        .collect()
 }
 
 /// A phase's session request, with the session dir `rows` gives.
@@ -1695,58 +1762,93 @@ fn green_after_red(
         branch: &branch,
     };
 
-    // 4. The RED commit, read before the GREEN starts; the RED's row ends with it (item 012
-    // choice 17), or with the lock alone when the read fails.
-    let red = match history.head() {
-        Ok(red) => red,
-        Err(e) => {
-            rows.ok(Some((&lock, None))).map_err(|e| after.tool(e))?;
-            return Err(after.tool(e));
-        }
-    };
-    let red_commit = Sha::parse(&red);
-    rows.ok(Some((&lock, red_commit)))
-        .map_err(|e| after.tool(e))?;
+    loop {
+        // 4. The RED commit, read before the GREEN starts; the RED's row ends with it (item 012
+        // choice 17), or with the lock alone when the read fails. After a repair (item 037),
+        // the redo commit, which ends the repair RED's row.
+        let red = match history.head() {
+            Ok(red) => red,
+            Err(e) => {
+                rows.ok(Some((&lock, None))).map_err(|e| after.tool(e))?;
+                return Err(after.tool(e));
+            }
+        };
+        let red_commit = Sha::parse(&red);
+        rows.ok(Some((&lock, red_commit)))
+            .map_err(|e| after.tool(e))?;
 
-    // 5 and 6. The GREEN session.
-    let green_role = plan.green();
-    progress(&format!("orq: green started: {green_role}"));
-    let red_start = Some((lock.as_str(), red_commit));
-    let prompt = match rows.pack(PackKind::Green, spec, path, red_start, progress)? {
-        Some(text) => text,
-        None => PhasePrompt::new(Phase::Green, &green_brief, spec, path).to_string(),
-    };
-    let request = session_request(
-        &*rows,
-        SessionRequest::new(green_role, Phase::Green, &root, &prompt, timeout),
-    );
-    rows.start(Phase::Green, green_role, Some((&lock, red_commit)))
-        .map_err(|e| after.tool(e))?;
-    let end = run.agents.run(&request).map_err(|e| after.tool(e))?;
-    rows.session(&end);
-    let how = session_how(&end, request.timeout());
-    progress(&format!("orq: green ended: {how}"));
-
-    // 7 to 11. The facts, never the session's words; its final message precedes a refusal.
-    let facts = GreenFacts {
-        ports,
-        after: &after,
-        branch: &branch,
-        lock: &lock,
-        id,
-        red: &red,
-        agent: &green_role.agent,
-        how: &how,
-        end: &end,
-    };
-    if let Err(refusal) = facts.check(progress) {
-        if let Some(message) = end.final_message() {
-            progress("orq: green final message:");
-            for line in message.lines() {
-                progress(&shown_line(line));
+        // 5 and 6. The GREEN session.
+        let green_role = plan.green();
+        progress(&format!("orq: green started: {green_role}"));
+        let red_start = Some((lock.as_str(), red_commit));
+        let prompt = match rows.pack(PackKind::Green, spec, path, red_start, progress)? {
+            Some(text) => text,
+            None => {
+                let prompt = PhasePrompt::new(Phase::Green, &green_brief, spec, path);
+                match rows.repairs() {
+                    Some(_) => prompt.with_wrong_test_report().to_string(),
+                    None => prompt.to_string(),
+                }
+            }
+        };
+        let request = session_request(
+            &*rows,
+            SessionRequest::new(green_role, Phase::Green, &root, &prompt, timeout),
+        );
+        // 4a (item 037). A report already there is never this GREEN's.
+        if let Some(repairs) = rows.repairs() {
+            match repairs.read(&root) {
+                Ok(None) => {}
+                Ok(Some(_)) => return Err(stale_report(&root, None)),
+                Err(e) => return Err(stale_report(&root, Some(&e))),
             }
         }
-        return Err(refusal);
+        rows.start(Phase::Green, green_role, Some((&lock, red_commit)))
+            .map_err(|e| after.tool(e))?;
+        let end = run.agents.run(&request).map_err(|e| after.tool(e))?;
+        rows.session(&end);
+        let how = session_how(&end, request.timeout());
+        progress(&format!("orq: green ended: {how}"));
+
+        // 7 to 11. The facts, never the session's words; its final message precedes a refusal.
+        let facts = GreenFacts {
+            ports,
+            after: &after,
+            branch: &branch,
+            lock: &lock,
+            id,
+            red: &red,
+            agent: &green_role.agent,
+            how: &how,
+            end: &end,
+        };
+        let repairs = rows.repairs().map(|repairs| &*repairs);
+        let (report, moved) = match facts.check(repairs, &root, progress) {
+            Ok(None) => break,
+            Ok(Some(reported)) => reported,
+            Err(refusal) => {
+                final_message("green", &end, progress);
+                return Err(refusal);
+            }
+        };
+
+        // Item 037: the GREEN reported a wrong test; the repair, then a new GREEN.
+        let at = ReportAt {
+            root: &root,
+            base,
+            branch: &branch,
+            lock: &lock,
+            red: &red,
+            agent: &green_role.agent,
+            how: &how,
+            end: &end,
+            moved,
+        };
+        match rows.repairs() {
+            Some(repairs) => repairs.repair(&report, &at, progress)?,
+            // A report is read only through the hook, so it is there.
+            None => return Err(after.refuse("no wrong-test repair hook", "", "")),
+        }
     }
 
     // 12. State pr.
@@ -1759,6 +1861,20 @@ fn green_after_red(
         lock,
         tracked,
     })
+}
+
+/// Item 037's W13: a report file already at the top of the checkout before a GREEN starts.
+fn stale_report(root: &Path, error: Option<&ToolError>) -> Refusal {
+    let detail = error.map_or(String::new(), |e| format!("; {}", error_detail(e)));
+    Refusal::new(
+        "orq",
+        &format!(
+            "{WRONG_TEST_FILE} is already at the top of {} before the green session starts",
+            root.display()
+        ),
+        &format!("orq reads that file only as the report of the GREEN that runs next{detail}"),
+        "move it away (the report of an earlier session), then run orq run again",
+    )
 }
 
 /// What `run_green` checks after the GREEN session ended (its steps 7 to 11).
@@ -1774,7 +1890,14 @@ struct GreenFacts<'f> {
     end: &'f SessionEnd,
 }
 impl GreenFacts<'_> {
-    fn check(&self, progress: &mut dyn FnMut(&str)) -> Result<(), Refusal> {
+    /// `Ok(Some((report, moved)))` when the session left a wrong-test report (item 037's step
+    /// 9a, read only through `repairs`): nothing is staged, and the caller runs the repair.
+    fn check(
+        &self,
+        repairs: Option<&dyn Repairs>,
+        root: &Path,
+        progress: &mut dyn FnMut(&str),
+    ) -> Result<Option<(WrongTestReport, bool)>, Refusal> {
         let (vcs, history, after) = (self.ports.run.vcs, self.ports.history, self.after);
         let (branch, agent, how) = (self.branch, self.agent, self.how);
 
@@ -1804,6 +1927,30 @@ impl GreenFacts<'_> {
 
         // 9. What the session left, by the facts (choice 6's table).
         let dirty = vcs.changed_paths().map_err(|e| after.tool(e))?;
+
+        // 9a (item 037). The report file is the fact, whatever git lists or the exit was.
+        if let Some(repairs) = repairs {
+            match repairs.read(root) {
+                Ok(None) => {}
+                Ok(Some(report)) => return Ok(Some((report, moved))),
+                Err(e) => {
+                    return Err(Refusal::new(
+                        "orq",
+                        &format!(
+                            "the green session left {WRONG_TEST_FILE}, and orq cannot read it ({agent}, {how})"
+                        ),
+                        &format!(
+                            "{}; orq commits no GREEN that left a report",
+                            error_detail(&e)
+                        ),
+                        &format!(
+                            "read the file and the session's final message above; repair the test as AGENTS.md says, or remove the file and start the GREEN again by hand on {branch}"
+                        ),
+                    ));
+                }
+            }
+        }
+
         let orq_commits = match (moved, dirty.is_empty()) {
             (false, true) => return Err(self.nothing()),
             (true, false) => {
@@ -1844,7 +1991,7 @@ impl GreenFacts<'_> {
         }
 
         // 11. The lock-closed fact.
-        self.lock_closed(orq_commits)
+        self.lock_closed(orq_commits).map(|()| None)
     }
 
     /// Row (c): no commit after the RED commit and a clean tree.
@@ -2071,3 +2218,6 @@ pub use queue::*;
 
 mod queue_source;
 pub use queue_source::*;
+
+mod repair;
+pub use repair::*;

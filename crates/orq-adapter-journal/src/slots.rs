@@ -75,6 +75,11 @@ impl SlotFiles {
         if text.is_empty() {
             return Ok(Some(file));
         }
+        // Item 025's rule for a take: a text whose last byte is not `\n` is not a holder line
+        // orq wrote, whatever it parses to (item 035). The probe keeps item 028's reading.
+        if text.last() != Some(&b'\n') {
+            return Err(format!("cannot read {shown}: {NOT}"));
+        }
         match self.left(&shown, &text)? {
             Left::Free => Ok(Some(file)),
             Left::Group(..) | Left::Session(..) => Ok(None),

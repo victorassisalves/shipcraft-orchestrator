@@ -4,8 +4,9 @@
 //! `<git dir>/orq/run.lock`, whose text only names the holder.
 
 use orq_core::{
-    AttemptEnd, AttemptKey, AttemptResult, AttemptStart, FixReason, Journal, JournalRead,
-    JournalRow, Phase, Role, RunHolder, RunLock, SessionEnd, Sha, Timestamp, Tokens, ToolError,
+    AttemptEnd, AttemptKey, AttemptResult, AttemptStart, Clock, FixReason, ITEM_LOCK_POLL,
+    ITEM_LOCK_TRIES, Journal, JournalRead, JournalRow, Phase, Role, RunHolder, RunLock, SessionEnd,
+    Sha, Timestamp, Tokens, ToolError,
 };
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
@@ -13,7 +14,8 @@ use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{ErrorKind, Read, Write};
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
 /// The schema version every row this orq writes carries (item 012 choice 2).
 const VERSION: u64 = 1;
@@ -49,10 +51,30 @@ struct State {
 }
 
 /// The attempt journal and the run lock as files under the git dirs (item 012).
-#[derive(Default)]
 pub struct JournalFiles {
     state: Mutex<State>,
+    /// What `acquire` sleeps on between its tries (item 035).
+    clock: Arc<dyn Clock + Send + Sync>,
 }
+
+/// The clock `new` gives: it sleeps the thread.
+struct ThreadClock;
+
+impl Clock for ThreadClock {
+    fn sleep(&self, duration: Duration) {
+        std::thread::sleep(duration);
+    }
+}
+
+impl Default for JournalFiles {
+    fn default() -> JournalFiles {
+        JournalFiles {
+            state: Mutex::default(),
+            clock: Arc::new(ThreadClock),
+        }
+    }
+}
+
 impl JournalFiles {
     pub fn new() -> JournalFiles {
         Self::default()
@@ -467,8 +489,9 @@ impl RunLock for JournalFiles {
         item: &str,
         since: Timestamp,
     ) -> Result<Option<RunHolder>, ToolError> {
-        let mut state = self.state();
-        if let Some(file) = state.lock.take() {
+        // The instance's mutex is held only to release and, at the end, to keep the file:
+        // never while `acquire` tries or sleeps (item 035).
+        if let Some(file) = self.state().lock.take() {
             release_file(file);
         }
         let dir = git_dir.join("orq");
@@ -483,14 +506,33 @@ impl RunLock for JournalFiles {
             .truncate(false)
             .open(&path)
             .map_err(cannot_take)?;
-        match file.try_lock() {
-            Ok(()) => {}
-            Err(TryLockError::WouldBlock) => {
-                let mut text = Vec::new();
-                file.read_to_end(&mut text).map_err(cannot_take)?;
-                return Ok(Some(holder(&path, &text)));
+        // Item 035: a shared lock that can be taken means only readers hold the file (item
+        // 028's probe), not a run: try again, as item 027's `take` does.
+        for n in 1..=ITEM_LOCK_TRIES {
+            match file.try_lock() {
+                Ok(()) => break,
+                Err(TryLockError::WouldBlock) => {}
+                Err(TryLockError::Error(e)) => return Err(cannot_take(e)),
             }
-            Err(TryLockError::Error(e)) => return Err(cannot_take(e)),
+            match file.try_lock_shared() {
+                Ok(()) => {
+                    let _ = file.unlock();
+                }
+                Err(TryLockError::WouldBlock) => {
+                    let mut text = Vec::new();
+                    file.read_to_end(&mut text).map_err(cannot_take)?;
+                    return Ok(Some(holder(&path, &text)));
+                }
+                Err(TryLockError::Error(e)) => return Err(cannot_take(e)),
+            }
+            if n == ITEM_LOCK_TRIES {
+                return Err(lock_error(format!(
+                    "cannot take {shown}: other processes read it at each of orq's \
+                     {ITEM_LOCK_TRIES} tries (lsof lists the processes that have it open; \
+                     a stopped orq status is one)"
+                )));
+            }
+            self.clock.sleep(ITEM_LOCK_POLL);
         }
         let line = json!({
             "v": VERSION,
@@ -505,7 +547,7 @@ impl RunLock for JournalFiles {
             release_file(file);
             return Err(cannot_take(e));
         }
-        state.lock = Some(file);
+        self.state().lock = Some(file);
         Ok(None)
     }
 
@@ -647,8 +689,8 @@ impl JournalFiles {
     /// Item 035: the clock `acquire` sleeps on between its tries; `new` sleeps the thread.
     pub fn with_clock(
         self,
-        _clock: std::sync::Arc<dyn orq_core::Clock + Send + Sync>,
+        clock: std::sync::Arc<dyn orq_core::Clock + Send + Sync>,
     ) -> JournalFiles {
-        self
+        JournalFiles { clock, ..self }
     }
 }

@@ -435,11 +435,14 @@ impl orq_core::PackFiles for ItemFiles {
 mod queue_file;
 pub use queue_file::QueueFile;
 
+/// Item 035: an item file's text read by `load`'s rules, with no file of the project.
 impl orq_core::ItemTexts for ItemFiles {
-    fn load_text(&self, _path: &str, _text: &str) -> Result<ItemSpec, ItemError> {
-        Err(ItemError::Unreadable {
-            path: "stub".into(),
-            detail: "stub".into(),
-        })
+    fn load_text(&self, path: &str, text: &str) -> Result<ItemSpec, ItemError> {
+        parse(&id_of(Path::new(path)), text)
+            .map(|spec| spec.with_path(path))
+            .map_err(|detail| ItemError::Unreadable {
+                path: path.into(),
+                detail,
+            })
     }
 }

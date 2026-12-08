@@ -617,11 +617,28 @@ impl orq_core::ItemBranches for GitCli {
     }
 }
 
+/// Item 035: a file at the tip of a local branch, read with one `git cat-file blob`.
+/// It writes nothing.
 impl orq_core::BranchFiles for GitCli {
-    fn file_at(&self, _branch: &str, _path: &str) -> Result<String, ToolError> {
-        Err(ToolError::Failed {
-            what: "git cat-file".into(),
-            detail: "stub".into(),
-        })
+    fn file_at(&self, branch: &str, path: &str) -> Result<String, ToolError> {
+        const WHAT: &str = "git cat-file";
+        let failed = |detail: String| ToolError::Failed {
+            what: WHAT.into(),
+            detail,
+        };
+        // A `./` path is read from git's working folder, not the top folder: refuse it
+        // before git runs, with `..`, an absolute path and the empty path.
+        if path.is_empty()
+            || path.starts_with('/')
+            || path.split('/').any(|part| part == "." || part == "..")
+        {
+            return Err(failed(format!(
+                "path \"{}\" is not inside the project",
+                path.escape_debug()
+            )));
+        }
+        let object = format!("refs/heads/{branch}:{path}");
+        let stdout = self.stdout(WHAT, &["cat-file", "blob", &object])?;
+        String::from_utf8(stdout).map_err(|_| failed(format!("{object} is not UTF-8")))
     }
 }

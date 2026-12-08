@@ -639,15 +639,23 @@ fn item_lock(
     let mut folder = canonical.as_os_str().to_owned();
     folder.push(".orq");
     let kept = std::path::PathBuf::from(folder).join(format!("item-{item}"));
-    let dir = if worktree && kept.is_dir() {
-        kept
-    } else {
-        std::path::PathBuf::from(project)
+    let load = |dir: &Path| {
+        ItemFiles::new(dir)
+            .load(item)
+            .map(|spec| spec.areas().clone())
+            .unwrap_or_else(|_| Areas::whole())
     };
-    let areas = ItemFiles::new(&dir)
-        .load(item)
-        .map(|spec| spec.areas().clone())
-        .unwrap_or_else(|_| Areas::whole());
+    let areas = if !worktree {
+        load(Path::new(project))
+    } else if kept.is_dir() {
+        load(&kept)
+    } else {
+        // Item 035: a fresh worktree starts from the item's branch when it exists, else
+        // from `BASE` (item 017): its sessions read that commit's item file.
+        let files = ItemFiles::new(Path::new(project));
+        let git = GitCli::new(Path::new(project));
+        orq_core::start_areas(&files, &git, &git, &files, item, BASE)
+    };
     let since = SystemClock.now();
     take_item_lock(
         &ItemLockFiles::new(&spec.folder()),

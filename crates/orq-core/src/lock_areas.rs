@@ -23,6 +23,25 @@ pub fn start_areas(
     item: &str,
     base: &str,
 ) -> Areas {
-    let _ = (items, vcs, files, texts, item, base);
-    Areas::whole()
+    let Ok(spec) = items.load(item) else {
+        return Areas::whole();
+    };
+    let Ok((path, branch)) = crate::item_branch(&spec) else {
+        return Areas::whole();
+    };
+    if vcs.current_branch().is_ok_and(|current| current == branch) {
+        return spec.areas().clone();
+    }
+    let start = match vcs.branch_exists(&branch) {
+        Ok(true) => branch.as_str(),
+        Ok(false) => base,
+        Err(_) => return Areas::whole(),
+    };
+    let Ok(text) = files.file_at(start, path) else {
+        return Areas::whole();
+    };
+    match texts.load_text(path, &text) {
+        Ok(found) => found.areas().clone(),
+        Err(_) => Areas::whole(),
+    }
 }

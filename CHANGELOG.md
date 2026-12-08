@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.14.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.13.0...shipcraft-orchestrator-v0.14.0) (2026-12-08)
+
+
+### Features
+
+* item 039, `orq run` resumes a stopped wrong-test repair and opens the PR after a finished one (0.2 Flow) ([#58](https://github.com/victorassisalves/shipcraft-orchestrator/issues/58)) ([a475289](https://github.com/victorassisalves/shipcraft-orchestrator/commit/a475289fb352b76844b8e4e21c7e98b4fbeabd50))
+
 ## [0.13.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.12.0...shipcraft-orchestrator-v0.13.0) (2026-12-08)
 
 

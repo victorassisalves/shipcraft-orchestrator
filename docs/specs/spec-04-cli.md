@@ -20,7 +20,7 @@ Working name of the command: `orq`. The name is an open question.
 - `orq queue <file> [--once]` pulls from Now within the queue file's limits: it starts each item it can as `orq run <project> <id> --worktree --queue=<file>` plus the file's run flags, in its own process group, with its output appended to `<file>.orq/logs/<project>-<id>.log`, prints one line when it starts a child and one when the child ends, plans again when a child ends and every 30 s, never starts one item twice, fetches `origin`'s `main` before a fresh start and holds a project's fresh items while `main` is behind (item 031). It prints one line when a Now entry waits for an area or a fact, when the reason changes (item 036). It exits 0 when no child runs, no item lock is held and nothing can start; `--once` plans once and waits for its children. It refuses to run when `ORQ_SESSION` is set or when another `orq queue` holds `<file>.orq/queue.lock`, and exits 1 when a start fails, once its other children ended. On SIGINT, SIGTERM or SIGHUP it starts nothing more, sends no signal to its children, prints one `keeps running` line per live child with its pid and log and one `stopped by` line, and exits 128 + n; a second signal ends it at once; under `nohup` it ignores SIGHUP (item 032).
 - `orq pending [--json]`: what needs a person, with the evidence.
 - `orq answer <pending> <choice>`: resolves a pending decision.
-- `orq report <project> [<item>] [--json]`: attempts, the fix rounds orq started, attempt time, tokens and known cost per item, from the journal (item 019); Shipcraft's delivery numbers beside them come in a later item.
+- `orq report <project> [<item>] [--json]`: attempts, the fix rounds orq started, attempt time, tokens and known cost per item, from the journal (item 019), and, beside each item, Shipcraft's lock and pull request numbers from `shipcraft report --json`, joined by lock (item 041).
 - `orq doctor`: checks agents, accounts, Shipcraft version, git and runner.
 - Every JSON output has a schema version.
 - Exit codes: 0 ok, 1 refused with a reason and a next step, 2 usage, 128 + the signal's number when orq run is interrupted by SIGINT, SIGTERM or SIGHUP (after the three-line refusal), and when `orq queue` is stopped by one of them, after its `keeps running` and `stopped by` lines on stdout, with no refusal (item 032).
@@ -68,7 +68,7 @@ The queue file and its rules are in spec-05. This section lists the flags, exit 
 - `orq status <file> --json` passes the check of its schema table (item 028).
 - `orq run` on a project without Shipcraft is refused with the reason.
 - `orq doctor` names a missing agent and how to install it.
-- `orq report --json` gives the fix rounds orq started per item, and `human_minutes: null` with the reason (item 019); human minutes stay open (roadmap).
+- `orq report --json` gives the fix rounds orq started per item, and `human_minutes: null` with the reason (item 019), and the top-level `shipcraft` key (item 041); human minutes stay open (roadmap).
 
 ## Open questions
 

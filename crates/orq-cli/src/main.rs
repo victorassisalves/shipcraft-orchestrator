@@ -14,7 +14,7 @@ use orq_core::{
     JournalPorts, NOT_MEASURED, Numbers, PrPorts, QueueSource, QueueSpec, Refusal, ResumePorts,
     RunPorts, Sha, ShipcraftPr, SlotPorts, SlottedAgents, SlottedPr, Sums, Timestamp, Tokens,
     WallClock, WorktreePorts, interrupted_fix_refusal, interrupted_pr_refusal, interrupted_refusal,
-    take_item_lock,
+    interrupted_repair_refusal, take_item_lock,
 };
 use orq_core::{
     ItemHolder, ItemStatus, JournalRow, Phase, ProjectView, QueueEntry, STATUS_SCHEMA,
@@ -83,6 +83,17 @@ static PR_STAGE: Mutex<Option<Option<(u64, String)>>> = Mutex::new(None);
 /// The head a fix round judged, from `orq: fix started:` to `orq: fix committed at` (item 015
 /// choice 16).
 static FIX_ROUND: Mutex<Option<Sha>> = Mutex::new(None);
+/// Item 038: a wrong-test repair under way, from the set-aside line until `orq: restored: stash `
+/// or `orq: green started: `: orq's stash (`None`: nothing recorded), the kept report, and the
+/// repair commit once `orq: red repaired` was printed.
+static REPAIR: Mutex<Option<Repair>> = Mutex::new(None);
+/// What the watcher keeps of a repair (item 038).
+#[derive(Clone)]
+struct Repair {
+    stash: Option<Sha>,
+    report: String,
+    repaired: Option<Sha>,
+}
 /// With `--worktree` only: the project and the item as given (item 017).
 static WORKTREE_RUN: Mutex<Option<(String, String)>> = Mutex::new(None);
 /// With `--worktree`: the worktree and its branch, from `orq: worktree <W> created for <B>` or
@@ -196,8 +207,20 @@ fn watch_signals(
             }
             end_open_attempt_bounded(journal);
             let branch = lock(&BRANCH).clone();
+            let repair = lock(&REPAIR).clone();
             let stage = lock(&PR_STAGE).clone();
             let fix = *lock(&FIX_ROUND);
+            if let (Some(repair), Some(branch)) = (repair, branch.as_deref()) {
+                return interrupted_repair_refusal(
+                    signal_name(signal),
+                    session,
+                    branch,
+                    repair.stash,
+                    repair.repaired,
+                    &repair.report,
+                )
+                .to_string();
+            }
             match (stage, branch.as_deref(), fix) {
                 (Some(Some((n, url))), Some(branch), Some(head)) => interrupted_fix_refusal(
                     signal_name(signal),
@@ -286,10 +309,57 @@ fn fix_head(line: &str) -> Option<Sha> {
     Sha::parse(head)
 }
 
-/// Keeps what the watcher needs from a progress line: the branch, the PR stage, the PR, and a
-/// fix round's judged head.
+/// Item 038: the repair state from `orq: set aside: stash <S>; report kept at <P>` or
+/// `orq: set aside: nothing to stash; report kept at <P>`; `None` for any other line, and for
+/// a stash that is not a commit id.
+fn set_aside(line: &str) -> Option<Repair> {
+    let rest = line.strip_prefix("orq: set aside: ")?;
+    let (stash, report) = match rest.strip_prefix("nothing to stash; report kept at ") {
+        Some(report) => (None, report),
+        None => {
+            let rest = rest.strip_prefix("stash ")?;
+            let (stash, report) = rest.split_once("; report kept at ")?;
+            (Some(Sha::parse(stash)?), report)
+        }
+    };
+    Some(Repair {
+        stash,
+        report: report.to_owned(),
+        repaired: None,
+    })
+}
+
+/// Item 038: keeps or forgets the repair state; true when `line` was one of the repair's.
+fn follow_repair(line: &str) -> bool {
+    let mut repair = lock(&REPAIR);
+    if line.starts_with("orq: set aside: ") {
+        *repair = set_aside(line);
+        return true;
+    }
+    if line.starts_with("orq: restored: stash ") || line.starts_with("orq: green started: ") {
+        *repair = None;
+        return false;
+    }
+    if let Some(kept) = repair.as_mut()
+        && let Some(rest) = line.strip_prefix("orq: red repaired: lock ")
+    {
+        if let Some((_, head)) = rest.rsplit_once(" at ")
+            && let Some(head) = Sha::parse(head)
+        {
+            kept.repaired = Some(head);
+        }
+        return true;
+    }
+    false
+}
+
+/// Keeps what the watcher needs from a progress line: the repair, the branch, the PR stage,
+/// the PR, and a fix round's judged head.
 fn follow(line: &str) {
     follow_worktree(line);
+    if follow_repair(line) {
+        return;
+    }
     if let Some(branch) = created_branch(line) {
         *lock(&BRANCH) = Some(branch.to_owned());
     } else if let Some((phase, branch)) = resumed_branch(line) {

@@ -1,0 +1,309 @@
+#![allow(dead_code)]
+#[allow(dead_code)]
+#[path = "fixtures/run_support.rs"]
+mod support;
+use std::fs;
+use std::path::Path;
+use std::process::Command;
+use support::*;
+const BIN: &str = env!("CARGO_BIN_EXE_orq");
+const ITEM: &str = "docs/items/item-002-rounds-and-sha.md";
+const BRANCH: &str = "item/002-rounds-and-sha";
+const LOCK: &str = ".shipcraft/locks/66a3beb6a1da.json";
+fn record(c: &Case, name: &str) -> String {
+    format!(
+        "printf '%s\\n' \"$@\" >> {}\n",
+        quote(&c.root.join(format!("{name}.calls")))
+    )
+}
+fn agent_record(c: &Case, name: &str) -> String {
+    format!(
+        "{}printf 'run\\n' >> {}\n",
+        record(c, name),
+        quote(&c.root.join(format!("{name}.runs")))
+    )
+}
+fn git_guard(c: &Case) -> String {
+    format!(
+        "[ \"$(git rev-parse --show-toplevel)\" = {} ] || exit 97\n",
+        quote(&c.project)
+    )
+}
+fn codex_result() -> String {
+    format!(
+        r#"out=
+while [ $# -gt 0 ]; do if [ "$1" = -o ] && [ $# -gt 1 ]; then out=$2; fi; shift; done
+[ -n "$out" ] || exit 97
+/bin/cat {} > "$out"
+/bin/cat {}
+exit 0
+"#,
+        quote(&fixture("codex-red-last-message.txt")),
+        quote(&fixture("codex-red-events.jsonl"))
+    )
+}
+fn green_file() -> &'static str {
+    "/bin/mkdir -p 'crates/demo/src'\nprintf 'GREEN code\\n' > 'crates/demo/src/green.rs'\n"
+}
+fn prepare(c: &Case, mode: &str) {
+    c.init();
+
+    let config = include_str!("fixtures/shipcraft.toml");
+    c.write(".shipcraft.toml", config);
+    c.write(ITEM, include_str!("fixtures/item-002-rounds-and-sha.md"));
+    c.write(
+        ".shipcraft/briefs/red.md",
+        include_str!("fixtures/brief-red.md"),
+    );
+    c.write(
+        ".shipcraft/briefs/green.md",
+        include_str!("fixtures/brief-green.md"),
+    );
+    c.write(".gitignore", "ignored/\n");
+    c.git(&["add", "--all"]);
+    c.git(&["commit", "-m", "baseline"]);
+    c.script(
+        "shipcraft",
+        &format!(
+            r#"{}case "$1" in
+status)
+  if [ -f '{}' ] && /usr/bin/cmp -s '{}' {}; then /bin/cat {}; else /bin/cat {}; fi ;;
+red)
+  /bin/mkdir -p '.shipcraft/locks'
+  /bin/cp {} '{}'
+  /bin/cat {}
+  /bin/cat {} >&2 ;;
+pr)
+{}
+;;
+*) exit 97 ;;
+esac
+"#,
+            &format!(
+                "{}printf '%s %s\\n' \"$1\" \"${{ORQ_SESSION-unset}}\" >> {}\n",
+                record(c, "shipcraft"),
+                quote(&c.root.join("marker"))
+            ),
+            LOCK,
+            LOCK,
+            quote(&fixture("lock-open.json")),
+            quote(&fixture("status-open-lock.txt")),
+            quote(&fixture("status.txt")),
+            quote(&fixture("lock-open.json")),
+            LOCK,
+            quote(&fixture("red-stdout.txt")),
+            quote(&fixture("red-stderr.txt")),
+            pr_script(c, mode)
+        ),
+    );
+    c.script(
+        "codex",
+        &format!(
+            r#"{}{}case "$*" in
+*'You are the GREEN session.'*)
+{};;
+esac
+/bin/mkdir -p 'crates/demo/tests'
+printf 'RED test\n' > 'crates/demo/tests/red case.rs'
+{}
+"#,
+            git_guard(c),
+            agent_record(c, "codex"),
+            "exit 97\n",
+            codex_result()
+        ),
+    );
+    c.script("claude", &format!("{}{}{}git add --all || exit 97\ngit commit -q -m 'feat: GREEN by the fake claude' || exit 97\n/bin/cp {} '{LOCK}' || exit 97\ngit add -- '{LOCK}' || exit 97\ngit commit -q -m 'chore(shipcraft): close lock 66a3beb6a1da' || exit 97\n/bin/cat {}\nexit 0\n", git_guard(c), agent_record(c,"claude"), green_file(), quote(&fixture("lock-closed.json")), quote(&fixture("claude-green-result.json"))));
+    fs::create_dir(c.root.join("tmp")).unwrap();
+    gh_fake(c, mode);
+}
+
+const TITLE: &str = "CI and review rounds, tied to the commit SHA (0.1 Pilot)";
+const U: &str = "https://github.com/victorassisalves/shipcraft-orchestrator/pull/13";
+const M: &str = "042d9f72856b2055767864d16ee947dea750d7c3";
+const H: &str = "68d2538787714139583150e290eeaac5d4742506";
+const D: &str = "d3ac435cd63faaaccdb3a882b31492ddcb140be8";
+const C: &str = "shipcraft refused: PR #8 is not ready: review requested changes\nWhy: merging requires green CI and review on the latest PR commit\nNext: fix what the layer reported, commit and run shipcraft pr again";
+fn pr_script(c: &Case, mode: &str) -> String {
+    let end = if mode == "pr-signal" {
+        format!(
+            "printf '%s\\n' \"$$\" > {}\nexec /bin/sleep 300",
+            quote(&c.root.join("shipcraft.ready"))
+        )
+    } else if mode == "review" {
+        format!(
+            "/usr/bin/sed '$d' {} | /usr/bin/sed '$d' | /usr/bin/sed '$d'\n/bin/cat {} >&2\nexit 1",
+            quote(&fixture("shipcraft-pr-changes-requested.txt")),
+            quote(&c.root.join("pr-refusal.txt"))
+        )
+    } else {
+        format!(
+            "/bin/cat {}\nexit 0",
+            quote(&fixture("shipcraft-pr-approve.txt"))
+        )
+    };
+    fs::write(c.root.join("pr-refusal.txt"), format!("{C}\n")).unwrap();
+    format!(
+        r#"[ "$#" = 5 ] && [ "$2" = --title ] && [ "$4" = --body ] || exit 97
+case "$5" in /*) ;; *) exit 97;; esac
+case "$5" in {}/*) exit 97;; esac
+[ -f "$5" ] || exit 97
+/bin/cp "$5" {}
+{end}"#,
+        quote(&c.project),
+        quote(&c.root.join("pr-body.txt"))
+    )
+}
+fn gh_fake(c: &Case, mode: &str) {
+    let second = if mode == "closed" {
+        "pr-view-13-closed-made.json"
+    } else if mode == "wait-signal" {
+        "pr-view-13-open-made.json"
+    } else {
+        "pr-view-13-merged.json"
+    };
+    let status = if mode == "review" {
+        "status-d3ac435-review-failure.json"
+    } else {
+        "status-68d2538-success.json"
+    };
+    let ready = if mode == "wait-signal" {
+        format!(
+            "printf '%s\\n' \"$$\" > {}",
+            quote(&c.root.join("gh.ready"))
+        )
+    } else {
+        String::new()
+    };
+    c.script(
+        "gh",
+        &format!(
+            r#"{}{}head=$(git rev-parse HEAD) || exit 97
+case "$1:$2" in
+pr:view)
+ [ "$#" = 5 ] && [ "$4" = --json ] && [ "$5" = number,state,headRefOid,mergeCommit,url ] || exit 97
+ printf 'view\n' >> {}
+ n=$(( $(/usr/bin/wc -l < {}) ))
+ case "$n" in
+  1) [ "$3" = '{}' ] || exit 97; /usr/bin/sed "s/{H}/$head/g" {} ;;
+  2) [ "$3" = 13 ] || exit 97; /usr/bin/sed "s/{H}/$head/g" {}; {ready} ;;
+  *) exit 97 ;;
+ esac ;;
+api:*)
+ [ "$#" = 2 ] && [ "$2" = "repos/{{owner}}/{{repo}}/commits/$head/status?per_page=100" ] || exit 97
+ /usr/bin/sed "s/{H}/$head/g;s/{D}/$head/g" {} ;;
+*) exit 97 ;;
+esac
+"#,
+            git_guard(c),
+            record(c, "gh"),
+            quote(&c.root.join("gh.views")),
+            quote(&c.root.join("gh.views")),
+            BRANCH,
+            quote(&fixture("pr-view-13-open-made.json")),
+            quote(&fixture(second)),
+            quote(&fixture(status))
+        ),
+    );
+}
+fn command(c: &Case, item: &str) -> Command {
+    let mut cmd = c.clean_command(Path::new(BIN), &c.project);
+    cmd.env(
+        "PATH",
+        format!(
+            "{}:{}",
+            c.root.join("bin").display(),
+            c.root.join("tools").display()
+        ),
+    )
+    .env("TMPDIR", c.root.join("tmp"))
+    .args(["run", c.project.to_str().unwrap(), item]);
+    for name in [
+        "GH_TOKEN",
+        "GITHUB_TOKEN",
+        "GH_ENTERPRISE_TOKEN",
+        "GITHUB_ENTERPRISE_TOKEN",
+        "GH_HOST",
+        "GH_REPO",
+        "GH_CONFIG_DIR",
+    ] {
+        cmd.env_remove(name);
+    }
+    cmd
+}
+fn base_lines() -> Vec<String> {
+    vec![
+        format!("orq: item 002: {TITLE}"),
+        format!("orq: branch {BRANCH} created from main"),
+        "orq: red started: codex (gpt-6.1-sol, effort medium)".into(),
+        "orq: red ended: exit 0".into(),
+        format!("orq: shipcraft red: locked {LOCK}"),
+        "orq: commit: test: RED for item 002".into(),
+        format!("orq: red committed: lock {LOCK}"),
+        "orq: green started: claude".into(),
+        "orq: green ended: exit 0".into(),
+        format!("orq: green committed: lock {LOCK} closed"),
+        format!("orq: shipcraft pr started: feat: item 002, {TITLE}"),
+    ]
+}
+fn waiting() -> String {
+    format!(
+        "orq: waiting for your merge of PR #13 (shipcraft merge 13, or the button on {U}); orq never merges"
+    )
+}
+fn approved(c: &Case) -> Vec<String> {
+    let g = c.git(&["rev-parse", "HEAD"]);
+    let mut p = base_lines();
+    p.extend([
+        "orq: shipcraft pr ended: exit 0".into(),
+        format!("orq: pr #13 {U} at {g}"),
+        format!("orq: ci passed at {g}: on this machine: CI passed"),
+        format!("orq: review approved at {g}: on this machine: APPROVE, Blocking 0 (codex)"),
+        waiting(),
+    ]);
+    p
+}
+fn lines(p: &[String]) -> String {
+    format!("{}\n", p.join("\n"))
+}
+fn read(c: &Case, name: &str) -> String {
+    fs::read_to_string(c.root.join(name)).unwrap()
+}
+fn no_writes(c: &Case) {
+    for name in ["gh.calls", "shipcraft.calls"] {
+        for s in read(c, name).lines() {
+            assert!(
+                ![
+                    "merge", "create", "edit", "close", "--merge", "-X", "--method"
+                ]
+                .contains(&s),
+                "{name}: {s}"
+            );
+        }
+    }
+}
+fn tmp_empty(c: &Case) {
+    assert!(fs::read_dir(c.root.join("tmp")).unwrap().next().is_none());
+}
+
+fn check_marker(item: &str) {
+    let c = Case::new("036-run-pr-marker");
+    prepare(&c, "approved");
+    let out = command(&c, item)
+        .env("ORQ_SESSION", "outer-marker")
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert_eq!(
+        read(&c, "marker"),
+        "status outer-marker\nred outer-marker\nstatus outer-marker\nstatus outer-marker\npr 002\n"
+    );
+}
+#[test]
+fn pr_marker_uses_item_id() {
+    check_marker("002");
+}
+#[test]
+fn pr_marker_resolves_item_path() {
+    check_marker(ITEM);
+}

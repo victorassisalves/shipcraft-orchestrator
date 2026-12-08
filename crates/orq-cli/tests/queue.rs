@@ -447,7 +447,10 @@ fn held_ids_outside_now_and_unreadable_projects_block_fresh_cli_starts() {
         let _held = f.hold_item("a");
         let out = f.run(true);
         ok(&out);
-        assert_eq!(text(&out.stdout), format!("{ONCE}\n"));
+        assert_eq!(
+            text(&out.stdout),
+            format!("orq queue: p1 901 waits: shares area a with item 950\n{ONCE}\n")
+        );
         assert!(!f.d.join("logs").exists());
         f.no_children();
     }

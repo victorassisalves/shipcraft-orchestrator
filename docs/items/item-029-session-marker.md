@@ -112,6 +112,7 @@ Without `--dry-run`, after the `--notify` check and before it builds `AgentCli`,
 - `with_item`'s value goes to the child byte for byte. An id with a non-UTF-8 byte in its file name arrives with U+FFFD, as in the journal. A value with a NUL cannot reach the child: the spawn fails, and `run` returns today's start error, `Failed { what: "<agent> session", detail }`, so no session starts. Only a direct `with_item` caller can pass one, because item ids come from file names. No case checks it.
 - `CLAUDECODE`, `CLAUDE_CODE_*` and the other host variables still pass to the child, as item 005 left them.
 - Item 025's file (line 33) says item 026 adds `ORQ_SESSION`. This item does it instead. Item 026's draft must drop `ORQ_SESSION` from its scope; item 025's file is left as merged.
+- `shipcraft pr` gets `ORQ_SESSION=<item id>` since item 036, and Shipcraft 2.97.0 passes it to the review session; `shipcraft status` and `shipcraft red` keep orq's own value.
 
 ## Frozen interface
 

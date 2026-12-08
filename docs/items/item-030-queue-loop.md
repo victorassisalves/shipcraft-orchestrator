@@ -260,6 +260,8 @@ Not measured: Linux (CI, ubuntu, is the check for `process_group`, `/dev/fd/0 -e
 - Removing `<file>.orq` while a queue runs voids its queue lock and its children's item locks (they stay on unlinked files); a second `orq queue` can then take fresh ones, and only item 012's run lock still stops a second run of one item. The first queue's next spawn fails (stopping).
 - Two queue files can list one project. Each file has its own queue lock, item locks and slots, so BR-1's limits do not hold across files; their children meet only at the worktree and item 012's run lock.
 - A project path or queue file path that is not UTF-8 reaches the child as bytes, and the child's `std::env::args()` panics on it; such a child ends with an end line and its log shows the panic.
+- Review round 1 added a rule (e1f7cf3, squashed into 254745e, shipped in v0.7.0): a held item lock of a project the file does not name makes that project unreadable, so the plan fails closed and nothing fresh starts while the lock is held, even when its holder is this queue's own child.
+- Since item 032 a stopped queue leaves its children running, so stopping the queue before a rename is not enough: wait until no item lock of the old name is held.
 
 ## Frozen interface
 

@@ -522,6 +522,7 @@ exec {} "$@""#,quote(&f.c.git_program)));
 #[test]
 fn moving_running_now_item_to_later_retains_child_and_area_until_it_ends() {
     let f = Fixture::new("032-later");
+    let wl = "orq queue: p1 904 waits: shares area a with item 901".to_string();
     f.project(&[("901", "a"), ("902", "b"), ("903", "c"), ("904", "a")]);
     let queue = |now: &[&str], later: &[&str]| {
         format!(
@@ -552,21 +553,22 @@ fn moving_running_now_item_to_later_retains_child_and_area_until_it_ends() {
     let out = q.out.clone();
     q.until("902 ended", || {
         let ls = lines(&out);
-        ls.len() == 3 && ls[2] == f.end("902", n2)
+        ls.len() == 4 && ls[2..4].contains(&f.end("902", n2)) && ls[2..4].contains(&wl)
     });
     assert!(alive(n1) && alive(f.fake_pid("901")));
     f.release("901");
     assert_eq!(q.ended().code(), Some(0));
     assert!(fs::read_to_string(&q.err).unwrap().is_empty());
     let ls = q.lines();
-    assert_eq!(ls.len(), 7);
-    let n4 = pid(&ls[4]);
+    assert_eq!(ls.len(), 8);
+    let n4 = pid(&ls[5]);
+    assert_eq!(ls[..2], [f.start("901", n1), f.start("902", n2)]);
+    assert!(
+        ls[2..4] == [f.end("902", n2), wl.clone()] || ls[2..4] == [wl.clone(), f.end("902", n2)]
+    );
     assert_eq!(
-        ls,
+        ls[4..],
         [
-            f.start("901", n1),
-            f.start("902", n2),
-            f.end("902", n2),
             f.end("901", n1),
             f.start("904", n4),
             f.end("904", n4),

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.11.0...shipcraft-orchestrator-v0.12.0) (2026-12-08)
+
+
+### Features
+
+* item 037, `orq run` runs AGENTS.md's wrong-test repair (0.2 Flow) ([#54](https://github.com/victorassisalves/shipcraft-orchestrator/issues/54)) ([6cd86bd](https://github.com/victorassisalves/shipcraft-orchestrator/commit/6cd86bd3139ea39ccd932281597bb3a23ec24fad))
+
 ## [0.11.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.10.0...shipcraft-orchestrator-v0.11.0) (2026-12-08)
 
 

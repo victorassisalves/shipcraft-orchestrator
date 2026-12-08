@@ -74,13 +74,17 @@ fn stopped_repair_records_redo_only_after_verified_commit_and_rejects_stray_dire
                     ),
                     &rn(1, KEPT),
                 );
-                for call in [
-                    "redo",
-                    "stage_all",
-                    "commit:test: repair the RED for item 002",
-                ] {
-                    assert_eq!(f.count(call), 0);
-                }
+                // The initial RED handover stages its test before GREEN runs.
+                // Only calls after the repair RED (the third session) are forbidden.
+                no_after(
+                    &f,
+                    2,
+                    &[
+                        "redo",
+                        "stage_all",
+                        "commit:test: repair the RED for item 002",
+                    ],
+                );
             }
             4 => assert_eq!(
                 result.unwrap_err().what(),

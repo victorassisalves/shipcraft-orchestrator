@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.17.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.16.0...shipcraft-orchestrator-v0.17.0) (2026-12-08)
+
+
+### Features
+
+* item 042, small fixes: a report named in another letter case stops the restart, and a slot take unlocks the files it does not keep (0.2 Flow) ([#64](https://github.com/victorassisalves/shipcraft-orchestrator/issues/64)) ([b715894](https://github.com/victorassisalves/shipcraft-orchestrator/commit/b7158946f9a4cc7bb801294c840ef82250298b0b))
+
 ## [0.16.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.15.0...shipcraft-orchestrator-v0.16.0) (2026-12-08)
 
 

@@ -1999,6 +1999,8 @@ mod status;
 pub use status::*;
 mod queue_loop;
 pub use queue_loop::*;
+mod stale_base;
+pub use stale_base::*;
 mod lock_areas;
 pub use lock_areas::*;
 

@@ -45,6 +45,16 @@ impl GitCli {
     /// Runs git with `args`; `what` names the command in errors ("git <subcommand>").
     /// Returns the output whatever the exit code; only a child that did not start is `Err`.
     fn run(&self, what: &str, args: &[&str]) -> Result<Output, ToolError> {
+        self.run_with(what, args, &[])
+    }
+
+    /// `run`, with `extra` added to the child's environment after the `GIT_*` strip.
+    fn run_with(
+        &self,
+        what: &str,
+        args: &[&str],
+        extra: &[(&str, &str)],
+    ) -> Result<Output, ToolError> {
         let failed = |detail: String| ToolError::Failed {
             what: what.into(),
             detail,
@@ -78,6 +88,9 @@ impl GitCli {
             }
         }
         command.env("GIT_CEILING_DIRECTORIES", ceiling);
+        for (name, value) in extra {
+            command.env(name, value);
+        }
         command.output().map_err(|e| {
             if e.kind() == ErrorKind::NotFound {
                 ToolError::Missing {
@@ -640,5 +653,193 @@ impl orq_core::BranchFiles for GitCli {
         let object = format!("refs/heads/{branch}:{path}");
         let stdout = self.stdout(WHAT, &["cat-file", "blob", &object])?;
         String::from_utf8(stdout).map_err(|_| failed(format!("{object} is not UTF-8")))
+    }
+}
+
+impl GitCli {
+    /// `git remote get-url origin`: `Ok(false)` on exit 2 (no `origin`), `Ok(true)` on exit 0.
+    fn has_origin(&self) -> Result<bool, ToolError> {
+        let what = "git remote";
+        let output = self.run(what, &["remote", "get-url", "origin"])?;
+        match output.status.code() {
+            Some(0) => Ok(true),
+            Some(2) => Ok(false),
+            _ => Err(ToolError::Failed {
+                what: what.into(),
+                detail: ended(&output),
+            }),
+        }
+    }
+
+    /// `git symbolic-ref --quiet refs/remotes/origin/<base>`: `Ok(())` on exit 1 (not a
+    /// symbolic ref); exit 0 is `Failed` naming its target, any other end is `Failed`.
+    fn remote_base_not_symbolic(&self, base: &str) -> Result<(), ToolError> {
+        let what = "git symbolic-ref";
+        let name = format!("refs/remotes/origin/{base}");
+        let output = self.run(what, &["symbolic-ref", "--quiet", &name])?;
+        match output.status.code() {
+            Some(1) => Ok(()),
+            Some(0) => Err(ToolError::Failed {
+                what: what.into(),
+                detail: format!(
+                    "{name} is a symbolic ref to {}",
+                    String::from_utf8_lossy(&output.stdout).trim()
+                ),
+            }),
+            _ => Err(ToolError::Failed {
+                what: what.into(),
+                detail: ended(&output),
+            }),
+        }
+    }
+
+    /// `git for-each-ref --format=%(refname) %(symref) refs/heads`: `Failed` naming the first
+    /// local branch that is a symbolic ref and its target; `Ok(())` when none is.
+    fn no_symbolic_local_branch(&self) -> Result<(), ToolError> {
+        let what = "git for-each-ref";
+        let output = self.run(
+            what,
+            &[
+                "for-each-ref",
+                "--format=%(refname) %(symref)",
+                "refs/heads",
+            ],
+        )?;
+        if !output.status.success() {
+            return Err(ToolError::Failed {
+                what: what.into(),
+                detail: ended(&output),
+            });
+        }
+        let text = String::from_utf8_lossy(&output.stdout);
+        let symbolic = text.lines().find_map(|line| {
+            let (refname, symref) = line.split_once(' ')?;
+            (!symref.is_empty()).then(|| (refname.to_owned(), symref.to_owned()))
+        });
+        match symbolic {
+            Some((refname, symref)) => Err(ToolError::Failed {
+                what: what.into(),
+                detail: format!("{refname} is a symbolic ref to {symref}"),
+            }),
+            None => Ok(()),
+        }
+    }
+
+    /// `git rev-parse --verify --quiet <name>^{commit}`: `Ok(false)` on exit 1.
+    fn ref_exists(&self, name: &str) -> Result<bool, ToolError> {
+        let what = "git rev-parse";
+        let spec = format!("{name}^{{commit}}");
+        let output = self.run(what, &["rev-parse", "--verify", "--quiet", &spec])?;
+        match output.status.code() {
+            Some(0) => Ok(true),
+            Some(1) => Ok(false),
+            _ => Err(ToolError::Failed {
+                what: what.into(),
+                detail: ended(&output),
+            }),
+        }
+    }
+}
+
+/// A failed fetch's detail: the exit and the first stderr line that starts with `fatal: `,
+/// or `ended`'s text when there is none.
+fn fetch_ended(output: &Output) -> String {
+    let fatal = String::from_utf8_lossy(&output.stderr)
+        .lines()
+        .map(str::trim)
+        .find(|line| line.starts_with("fatal: "))
+        .map(str::to_owned);
+    match fatal {
+        Some(line) => match output.status.code() {
+            Some(code) => format!("exit {code}: {line}"),
+            None => format!("ended by a signal: {line}"),
+        },
+        None => ended(output),
+    }
+}
+
+impl orq_core::BaseRead for GitCli {
+    fn base_state(&self, base: &str) -> Result<orq_core::BaseState, ToolError> {
+        use orq_core::BaseState;
+        if !self.has_origin()? {
+            return Ok(BaseState::NoOrigin);
+        }
+        self.remote_base_not_symbolic(base)?;
+        self.no_symbolic_local_branch()?;
+        let remote = format!("refs/remotes/origin/{base}");
+        let local = format!("refs/heads/{base}");
+        if !self.ref_exists(&remote)? {
+            return Ok(BaseState::NotFetched);
+        }
+        if !self.ref_exists(&local)? {
+            return Err(ToolError::Failed {
+                what: "git rev-parse".into(),
+                detail: format!("no local branch {base}"),
+            });
+        }
+        let what = "git rev-list";
+        let range = format!("{local}..{remote}");
+        let output = self.run(what, &["rev-list", "--count", &range, "--"])?;
+        if !output.status.success() {
+            return Err(ToolError::Failed {
+                what: what.into(),
+                detail: ended(&output),
+            });
+        }
+        let count = std::str::from_utf8(&output.stdout)
+            .ok()
+            .and_then(|text| text.strip_suffix('\n'))
+            .filter(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
+            .and_then(|digits| digits.parse::<u32>().ok());
+        match count {
+            Some(0) => Ok(BaseState::Current),
+            Some(n) => Ok(BaseState::Behind(n)),
+            None => Err(ToolError::Failed {
+                what: what.into(),
+                detail: format!(
+                    "cannot read the count: {}",
+                    String::from_utf8_lossy(&output.stdout).trim()
+                ),
+            }),
+        }
+    }
+}
+impl orq_core::RemoteBase for GitCli {
+    fn fetch_base(&self, base: &str) -> Result<orq_core::BaseState, ToolError> {
+        if !self.has_origin()? {
+            return Ok(orq_core::BaseState::NoOrigin);
+        }
+        self.remote_base_not_symbolic(base)?;
+        self.no_symbolic_local_branch()?;
+        let what = "git fetch";
+        let refspec = format!("+refs/heads/{base}:refs/remotes/origin/{base}");
+        let output = self.run_with(
+            what,
+            &[
+                "fetch",
+                "--refmap=",
+                "--no-tags",
+                "--no-prune",
+                "--no-write-fetch-head",
+                "--no-recurse-submodules",
+                "--no-auto-maintenance",
+                "--quiet",
+                "origin",
+                &refspec,
+            ],
+            &[
+                ("GIT_TERMINAL_PROMPT", "0"),
+                ("GIT_CONFIG_COUNT", "1"),
+                ("GIT_CONFIG_KEY_0", "credential.interactive"),
+                ("GIT_CONFIG_VALUE_0", "false"),
+            ],
+        )?;
+        if !output.status.success() {
+            return Err(ToolError::Failed {
+                what: what.into(),
+                detail: fetch_ended(&output),
+            });
+        }
+        orq_core::BaseRead::base_state(self, base)
     }
 }

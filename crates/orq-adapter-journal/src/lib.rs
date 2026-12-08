@@ -694,3 +694,15 @@ impl JournalFiles {
         JournalFiles { clock, ..self }
     }
 }
+
+impl orq_core::WrongTestStore for JournalFiles {
+    fn keep_report(
+        &self,
+        _root: &std::path::Path,
+        _common_dir: &std::path::Path,
+        _item: &str,
+        _attempt: u32,
+    ) -> Result<std::path::PathBuf, orq_core::ToolError> {
+        unimplemented!()
+    }
+}

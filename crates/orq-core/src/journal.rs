@@ -209,8 +209,20 @@ pub struct AttemptStart {
     lock: Option<String>,
     fix: Option<(FixReason, Sha)>,
     guides: Option<Vec<(String, String)>>,
+    repair: Option<Option<Sha>>,
 }
 impl AttemptStart {
+    pub fn with_repair(mut self, stash: Option<Sha>) -> Self {
+        self.repair = Some(stash);
+        self
+    }
+    pub fn is_repair(&self) -> bool {
+        self.repair.is_some()
+    }
+    pub fn stash(&self) -> Option<Sha> {
+        self.repair.flatten()
+    }
+
     /// The pack's guides: (path, version), kept sorted by path, the first of each path
     /// (item 018 choice 6).
     pub fn with_guides(mut self, guides: &[(&str, &str)]) -> Self {
@@ -246,6 +258,7 @@ impl AttemptStart {
             lock: None,
             fix: None,
             guides: None,
+            repair: None,
         }
     }
     pub fn key(&self) -> &AttemptKey {
@@ -290,8 +303,20 @@ pub struct AttemptEnd {
     red_commit: Option<Sha>,
     lock: Option<String>,
     fix_commit: Option<Sha>,
+    wrong_test: Option<(String, String)>,
 }
 impl AttemptEnd {
+    pub fn with_wrong_test(mut self, test: &str, report: &str) -> Self {
+        self.wrong_test = Some((test.into(), report.into()));
+        self
+    }
+    pub fn wrong_test(&self) -> Option<&str> {
+        self.wrong_test.as_ref().map(|(test, _)| test.as_str())
+    }
+    pub fn wrong_test_report(&self) -> Option<&str> {
+        self.wrong_test.as_ref().map(|(_, report)| report.as_str())
+    }
+
     /// HEAD after a fix that orq judged good.
     pub fn with_fix_commit(mut self, commit: Sha) -> AttemptEnd {
         self.fix_commit = Some(commit);
@@ -313,6 +338,7 @@ impl AttemptEnd {
             red_commit: None,
             lock: None,
             fix_commit: None,
+            wrong_test: None,
         }
     }
     pub fn key(&self) -> &AttemptKey {

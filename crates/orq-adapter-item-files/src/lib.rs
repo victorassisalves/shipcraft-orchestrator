@@ -446,3 +446,12 @@ impl orq_core::ItemTexts for ItemFiles {
             })
     }
 }
+
+impl orq_core::WrongTestFiles for ItemFiles {
+    fn read(
+        &self,
+        _root: &std::path::Path,
+    ) -> Result<Option<orq_core::WrongTestReport>, orq_core::ToolError> {
+        unimplemented!()
+    }
+}

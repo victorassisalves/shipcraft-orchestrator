@@ -618,3 +618,9 @@ impl orq_core::ShipcraftFix for ShipcraftCli {
             .collect())
     }
 }
+
+impl orq_core::ShipcraftRedo for ShipcraftCli {
+    fn redo(&self) -> Result<Option<String>, orq_core::ToolError> {
+        unimplemented!()
+    }
+}

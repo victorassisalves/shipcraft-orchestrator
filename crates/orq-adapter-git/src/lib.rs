@@ -843,3 +843,15 @@ impl orq_core::RemoteBase for GitCli {
         orq_core::BaseRead::base_state(self, base)
     }
 }
+
+impl orq_core::VcsStash for GitCli {
+    fn stash_entries(&self) -> Result<Vec<(orq_core::Sha, String)>, orq_core::ToolError> {
+        unimplemented!()
+    }
+    fn stash_push(&self, _message: &str) -> Result<(), orq_core::ToolError> {
+        unimplemented!()
+    }
+    fn stash_restore(&self, _stash: &orq_core::Sha) -> Result<(), orq_core::ToolError> {
+        unimplemented!()
+    }
+}

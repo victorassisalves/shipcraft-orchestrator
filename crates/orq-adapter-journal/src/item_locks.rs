@@ -270,3 +270,12 @@ impl ItemLocks for ItemLockFiles {
         Ok(Some(ItemLockState::new(held, holder)))
     }
 }
+
+impl orq_core::ItemLockList for ItemLockFiles {
+    fn held_items(&self) -> Result<Vec<(String, String)>, ToolError> {
+        Err(ToolError::Failed {
+            what: "item lock".into(),
+            detail: "stub".into(),
+        })
+    }
+}

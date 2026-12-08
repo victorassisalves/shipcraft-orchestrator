@@ -642,3 +642,13 @@ impl orq_core::RunLockProbe for JournalFiles {
 
 mod queue_lock;
 pub use queue_lock::QueueLockFile;
+
+impl JournalFiles {
+    /// Item 035: the clock `acquire` sleeps on between its tries; `new` sleeps the thread.
+    pub fn with_clock(
+        self,
+        _clock: std::sync::Arc<dyn orq_core::Clock + Send + Sync>,
+    ) -> JournalFiles {
+        self
+    }
+}

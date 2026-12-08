@@ -1999,6 +1999,8 @@ mod status;
 pub use status::*;
 mod queue_loop;
 pub use queue_loop::*;
+mod lock_areas;
+pub use lock_areas::*;
 
 /// The default round caps for a run.
 pub const DEFAULT_CAPS: Caps = Caps { ci: 2, review: 2 };

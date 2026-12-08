@@ -616,3 +616,12 @@ impl orq_core::ItemBranches for GitCli {
             .collect())
     }
 }
+
+impl orq_core::BranchFiles for GitCli {
+    fn file_at(&self, _branch: &str, _path: &str) -> Result<String, ToolError> {
+        Err(ToolError::Failed {
+            what: "git cat-file".into(),
+            detail: "stub".into(),
+        })
+    }
+}

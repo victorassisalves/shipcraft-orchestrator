@@ -434,3 +434,12 @@ impl orq_core::PackFiles for ItemFiles {
 
 mod queue_file;
 pub use queue_file::QueueFile;
+
+impl orq_core::ItemTexts for ItemFiles {
+    fn load_text(&self, _path: &str, _text: &str) -> Result<ItemSpec, ItemError> {
+        Err(ItemError::Unreadable {
+            path: "stub".into(),
+            detail: "stub".into(),
+        })
+    }
+}

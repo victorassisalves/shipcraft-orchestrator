@@ -270,3 +270,46 @@ impl ItemLocks for ItemLockFiles {
         Ok(Some(ItemLockState::new(held, holder)))
     }
 }
+
+/// The held item locks of the folder (item 030): each `<project>-<id>.lock` whose name
+/// item 027's rules accept, probed; other names are skipped. Nothing is created.
+impl orq_core::ItemLockList for ItemLockFiles {
+    fn held_items(&self) -> Result<Vec<(String, String)>, ToolError> {
+        if !self.folder.is_absolute() {
+            return Err(failed(format!(
+                "item lock folder {} is not absolute",
+                self.folder.display()
+            )));
+        }
+        let items = self.items();
+        let entries = match fs::read_dir(&items) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => {
+                return Err(failed(format!("cannot list {}: {e}", items.display())));
+            }
+        };
+        let mut held = Vec::new();
+        for entry in entries {
+            let entry =
+                entry.map_err(|e| failed(format!("cannot list {}: {e}", items.display())))?;
+            let name = entry.file_name();
+            let Some(stem) = name.to_str().and_then(|n| n.strip_suffix(".lock")) else {
+                continue;
+            };
+            let Some((project, id)) = stem.rsplit_once('-') else {
+                continue;
+            };
+            if !valid(project, |c| c == '-') || !valid(id, |c| c == '_') {
+                continue;
+            }
+            if let Some(state) = self.probe(project, id)?
+                && state.held()
+            {
+                held.push((project.to_string(), id.to_string()));
+            }
+        }
+        held.sort();
+        Ok(held)
+    }
+}

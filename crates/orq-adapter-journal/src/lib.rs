@@ -639,3 +639,6 @@ impl orq_core::RunLockProbe for JournalFiles {
         }
     }
 }
+
+mod queue_lock;
+pub use queue_lock::QueueLockFile;

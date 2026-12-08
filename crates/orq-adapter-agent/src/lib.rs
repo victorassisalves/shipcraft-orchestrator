@@ -844,3 +844,6 @@ fn read_claude(session: &Session) -> SessionEnd {
         }
     }
 }
+
+mod children;
+pub use children::ChildProcesses;

@@ -307,7 +307,7 @@ impl ProjectView {
 }
 
 /// A tool error as one line (item 028, "`gather_project`").
-fn tool(e: &ToolError) -> String {
+pub(crate) fn tool(e: &ToolError) -> String {
     match e {
         ToolError::Failed { what, detail } => format!("{what} failed: {detail}"),
         ToolError::Missing { program } => format!("{program} is not installed or not on PATH"),

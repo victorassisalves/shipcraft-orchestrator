@@ -1,15 +1,19 @@
-//! Queue loop ports and RED stubs (item 030, ADR-004).
+//! Item 030: the queue loop and its ports (ADR-004).
 use crate::{
-    Clock, ProjectFacts, ProjectView, QueueSource, QueueSpec, Refusal, Timestamp, ToolError,
-    WallClock,
+    Clock, ProjectFacts, ProjectView, QueueSource, QueueSpec, QueueStart, Refusal, StartKind,
+    StartedHere, Timestamp, ToolError, WallClock, plan_queue_failing_closed,
 };
 use std::ffi::OsString;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+/// The queue plans at least this often with no other event (spec-05).
 pub const QUEUE_TICK: Duration = Duration::from_secs(30);
+/// The sleep between two looks at the children (item 030).
 pub const QUEUE_POLL: Duration = Duration::from_millis(250);
+/// The sleep between two takes of the queue lock (item 030).
 pub const QUEUE_LOCK_POLL: Duration = Duration::from_millis(50);
+/// The most takes of the queue lock before a refusal (item 030).
 pub const QUEUE_LOCK_TRIES: u32 = 20;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChildRequest {
@@ -57,7 +61,17 @@ impl ChildRequest {
         &self.log
     }
     pub fn args(&self) -> Vec<OsString> {
-        vec![]
+        let mut queue = OsString::from("--queue=");
+        queue.push(self.file.as_os_str());
+        let mut args: Vec<OsString> = vec![
+            "run".into(),
+            self.path.clone().into_os_string(),
+            self.item.clone().into(),
+            "--worktree".into(),
+            queue,
+        ];
+        args.extend(self.flags.iter().map(OsString::from));
+        args
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,7 +82,10 @@ pub enum ChildExit {
 }
 impl fmt::Display for ChildExit {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("stub")
+        match self {
+            ChildExit::Code(code) => write!(f, "exit {code}"),
+            ChildExit::Signal(signal) => write!(f, "signal {signal}"),
+        }
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,9 +96,12 @@ pub enum QueueEnd {
 }
 impl QueueEnd {
     pub fn exit_code(&self) -> u8 {
-        0
+        match self {
+            QueueEnd::Idle | QueueEnd::Once => 0,
+        }
     }
 }
+/// Port: the queue's children (item 030). Never gains a required method.
 pub trait Children {
     fn spawn(&self, request: &ChildRequest) -> Result<u32, ToolError>;
     fn try_wait(&self, pid: u32) -> Result<Option<ChildExit>, ToolError>;
@@ -112,16 +132,35 @@ impl QueueFactsRead {
         !self.problems.is_empty()
     }
 }
+/// Item 028's `status_view` rule: the facts of each view that has some, and each problem.
 pub fn queue_facts_of(views: &[ProjectView]) -> QueueFactsRead {
-    let _ = views;
-    QueueFactsRead::new(vec![])
+    let facts = views.iter().filter_map(ProjectView::facts).collect();
+    views
+        .iter()
+        .filter_map(|view| view.problem().map(|problem| (view.name(), problem)))
+        .fold(QueueFactsRead::new(facts), |read, (name, problem)| {
+            read.with_problem(name, problem)
+        })
 }
-pub fn queue_session_refusal(_marker: &str) -> Refusal {
-    Refusal::new("orq", "stub", "stub", "stub")
+/// `orq queue`'s refusal when `marker` is set (item 030).
+pub fn queue_session_refusal(marker: &str) -> Refusal {
+    Refusal::new(
+        "orq",
+        "orq queue does not run inside an agent session that orq started",
+        &format!(
+            "{marker} is set, and orq sets it in every agent session it starts; a session must not start the queue or change what it runs"
+        ),
+        &format!(
+            "run orq queue from your own shell, outside every agent session; if this shell is not one, run unset {marker}, then run orq queue again"
+        ),
+    )
 }
+/// Port: the facts of a queue file's projects, as `orq status` gathers them (item 030).
+/// Never gains a required method.
 pub trait QueueFacts {
     fn gather(&self, spec: &QueueSpec, extra: &[(String, String)]) -> QueueFactsRead;
 }
+/// Port: the item locks held now (item 030). Never gains a required method.
 pub trait ItemLockList {
     fn held_items(&self) -> Result<Vec<(String, String)>, ToolError>;
 }
@@ -164,6 +203,7 @@ pub enum QueueLockTake {
         since: Option<Timestamp>,
     },
 }
+/// Port: the queue lock `<file>.orq/queue.lock` (item 030). Never gains a required method.
 pub trait QueueLock {
     fn take(&self, since: Timestamp) -> Result<QueueLockTake, ToolError>;
 }
@@ -197,21 +237,434 @@ impl<'a> QueuePorts<'a> {
         }
     }
 }
+
+/// The line a queue prints when a start or a watch failed (item 030).
+const STOP: &str = "this orq queue starts nothing more";
+
+/// A path as a line shows it: its `display()` text, control characters dropped but tab.
+fn shown(path: &Path) -> String {
+    crate::resume::clean(&path.display().to_string())
+}
+
+/// One start of this process: alive while its child runs (item 030, choice 7).
+struct Started {
+    start: QueueStart,
+    pid: Option<u32>,
+    alive: bool,
+}
+
+/// The loop's state between two plans.
+struct Run<'p, 'o> {
+    ports: &'p QueuePorts<'p>,
+    out: &'o mut dyn FnMut(&str),
+    file: PathBuf,
+    folder: PathBuf,
+    spec: QueueSpec,
+    started: Vec<Started>,
+    stopping: Option<Refusal>,
+    listing_notices: Vec<String>,
+    problem_notices: Vec<String>,
+    file_notices: Vec<Vec<u8>>,
+    waiting_line: Option<String>,
+    held: Vec<(String, String)>,
+    listing_works: bool,
+    gather_works: bool,
+    started_in_plan: bool,
+}
+
+impl Run<'_, '_> {
+    fn line(&mut self, text: &str) {
+        (self.out)(text);
+    }
+
+    fn log(&self, project: &str, item: &str) -> PathBuf {
+        self.folder
+            .join("logs")
+            .join(format!("{project}-{item}.log"))
+    }
+
+    fn alive(&self) -> usize {
+        self.started.iter().filter(|s| s.alive).count()
+    }
+
+    fn stop(&mut self, refusal: Refusal) {
+        if self.stopping.is_none() {
+            self.stopping = Some(refusal);
+        }
+    }
+
+    fn next_line(&self) -> String {
+        format!(
+            "fix what the Why line says; orq status {} shows what still runs; then run orq queue again",
+            shown(&self.file)
+        )
+    }
+
+    /// Step 2's plan: list, gather, plan, start.
+    fn plan(&mut self) {
+        let ports = self.ports;
+        // 1. The held item locks.
+        match ports.held.held_items() {
+            Ok(list) => {
+                self.held = list;
+                self.listing_works = true;
+                self.listing_notices.clear();
+            }
+            Err(e) => {
+                self.held = Vec::new();
+                self.listing_works = false;
+                let text = format!(
+                    "orq queue: item locks cannot be listed: {}; nothing fresh starts and this orq queue does not end while they cannot",
+                    crate::status::tool(&e)
+                );
+                if !self.listing_notices.contains(&text) {
+                    self.line(&text);
+                    self.listing_notices.push(text);
+                }
+            }
+        }
+        // 2. The facts.
+        let read = ports.facts.gather(&self.spec, &self.held);
+        self.gather_works = read.problems().is_empty();
+        if self.gather_works {
+            self.problem_notices.clear();
+        }
+        for (project, problem) in read.problems() {
+            let text = format!(
+                "orq queue: project {project} cannot be read: {problem}; nothing fresh starts while it cannot"
+            );
+            if !self.problem_notices.contains(&text) {
+                self.line(&text);
+                self.problem_notices.push(text);
+            }
+        }
+        // 3. The plan.
+        let started_here: Vec<StartedHere> = self
+            .started
+            .iter()
+            .map(|s| StartedHere::new(s.start.clone(), s.alive))
+            .collect();
+        let plan = plan_queue_failing_closed(
+            self.spec.entries(),
+            self.spec.projects(),
+            read.facts(),
+            &self.spec.limits(),
+            &started_here,
+            read.unread() || !self.listing_works,
+        );
+        // 4. The starts.
+        self.started_in_plan = false;
+        for start in plan.starts() {
+            let (project, item) = (start.project().to_string(), start.item().to_string());
+            let log = self.log(&project, &item);
+            let path = self
+                .spec
+                .projects()
+                .iter()
+                .find(|p| p.name() == project)
+                .and_then(|p| p.path().map(Path::to_path_buf));
+            let spawned = match &path {
+                None => Err(format!(
+                    "the queue file gives no path for project {project}"
+                )),
+                Some(path) => ports
+                    .children
+                    .spawn(&ChildRequest::new(
+                        &project,
+                        &item,
+                        path,
+                        &self.file,
+                        self.spec.flags(),
+                        &log,
+                    ))
+                    .map_err(|e| crate::status::tool(&e)),
+            };
+            self.started_in_plan = true;
+            match spawned {
+                Ok(pid) => {
+                    let kind = match start.kind() {
+                        StartKind::Fresh => "fresh",
+                        StartKind::Resume => "resume",
+                    };
+                    let text = format!(
+                        "orq queue: started {project} {item} ({kind}), pid {pid}, log {}",
+                        shown(&log)
+                    );
+                    self.line(&text);
+                    self.started.push(Started {
+                        start: start.clone(),
+                        pid: Some(pid),
+                        alive: true,
+                    });
+                }
+                Err(why) => {
+                    self.line(&format!(
+                        "orq queue: {project} {item} cannot start: {why}; {STOP}"
+                    ));
+                    self.started.push(Started {
+                        start: start.clone(),
+                        pid: None,
+                        alive: false,
+                    });
+                    let next = self.next_line();
+                    self.stop(Refusal::new(
+                        "orq",
+                        &format!(
+                            "orq queue stopped starting items: it could not start {project} {item}"
+                        ),
+                        &why,
+                        &next,
+                    ));
+                    break;
+                }
+            }
+        }
+    }
+
+    /// Step 4.1: one look at each alive child, in start order; true when one ended.
+    fn look(&mut self) -> bool {
+        let mut ended = false;
+        for index in 0..self.started.len() {
+            if !self.started[index].alive {
+                continue;
+            }
+            let Some(pid) = self.started[index].pid else {
+                continue;
+            };
+            let project = self.started[index].start.project().to_string();
+            let item = self.started[index].start.item().to_string();
+            match self.ports.children.try_wait(pid) {
+                Ok(None) => {}
+                Ok(Some(exit)) => {
+                    self.started[index].alive = false;
+                    ended = true;
+                    let log = self.log(&project, &item);
+                    self.line(&format!(
+                        "orq queue: {project} {item} ended with {exit}, pid {pid}, log {}",
+                        shown(&log)
+                    ));
+                }
+                Err(e) => {
+                    self.started[index].alive = false;
+                    let why = crate::status::tool(&e);
+                    self.line(&format!(
+                        "orq queue: {project} {item} cannot be watched: {why}; pid {pid} may still run; {STOP}"
+                    ));
+                    let next = self.next_line();
+                    self.stop(Refusal::new(
+                        "orq",
+                        &format!(
+                            "orq queue stopped starting items: it cannot watch {project} {item} (pid {pid})"
+                        ),
+                        &why,
+                        &next,
+                    ));
+                }
+            }
+        }
+        ended
+    }
+
+    /// Step 4.2: reads the file again; plans when it is valid. True when it planned.
+    fn read_again(&mut self) -> bool {
+        let (key, refusal) = match self.ports.source.read(&self.file) {
+            Ok(new) if new.file() == self.file => {
+                self.file_notices.clear();
+                self.spec = new;
+                self.plan();
+                return true;
+            }
+            Ok(new) => {
+                let refusal = Refusal::new(
+                    "orq",
+                    &format!(
+                        "queue file {} now resolves to {}",
+                        shown(&self.file),
+                        shown(new.file())
+                    ),
+                    &format!(
+                        "this orq queue keeps its locks and logs in {}",
+                        shown(&self.folder)
+                    ),
+                    &format!(
+                        "put {} back as it was, or stop this orq queue and run orq queue {}",
+                        shown(&self.file),
+                        shown(new.file())
+                    ),
+                );
+                (refusal.text().as_bytes().to_vec(), refusal)
+            }
+            Err(refused) => {
+                let key = match refused.content() {
+                    Some(content) => content.to_vec(),
+                    None => refused.refusal().text().as_bytes().to_vec(),
+                };
+                (key, refused.refusal().clone())
+            }
+        };
+        if !self.file_notices.contains(&key) {
+            self.file_notices.push(key);
+            let alive = self.alive();
+            self.line(&format!(
+                "orq queue: {} cannot be used now; nothing new starts until it reads again; children still running: {alive}",
+                shown(&self.file)
+            ));
+            for line in refusal.text().lines() {
+                self.line(line);
+            }
+        }
+        false
+    }
+
+    /// Step 4's idle check, right after a plan: true when the queue is done.
+    fn idle(&mut self) -> bool {
+        if self.alive() > 0 || !self.gather_works || !self.listing_works || self.started_in_plan {
+            return false;
+        }
+        let file = shown(&self.file);
+        if self.held.is_empty() {
+            self.line(&format!(
+                "orq queue: done: no child runs, no item lock is held, and nothing in Now can start that this orq queue has not started already; orq status {file} says why the others wait"
+            ));
+            return true;
+        }
+        let pairs: Vec<String> = self.held.iter().map(|(p, i)| format!("{p}/{i}")).collect();
+        let text = format!(
+            "orq queue: waiting for item locks: {}; orq status {file} shows their holders",
+            pairs.join(", ")
+        );
+        if self.waiting_line.as_ref() != Some(&text) {
+            self.line(&text);
+            self.waiting_line = Some(text);
+        }
+        false
+    }
+}
+
+/// Step 1: up to [`QUEUE_LOCK_TRIES`] takes of the queue lock.
+fn take_queue_lock(spec: &QueueSpec, ports: &QueuePorts<'_>) -> Result<QueueLockGuard, Refusal> {
+    let file = shown(spec.file());
+    let folder = spec.folder();
+    let mut previous: Option<u32> = None;
+    for take in 1..=QUEUE_LOCK_TRIES {
+        if take > 1 {
+            ports.clock.sleep(QUEUE_LOCK_POLL);
+        }
+        let last = take == QUEUE_LOCK_TRIES;
+        match ports.lock.take(ports.wall.now()) {
+            Ok(QueueLockTake::Taken(guard)) => return Ok(guard),
+            Ok(QueueLockTake::Held {
+                path,
+                pid: Some(pid),
+                since,
+            }) => {
+                if previous == Some(pid) || last {
+                    let what = match since {
+                        Some(since) => {
+                            format!("another orq queue runs on {file} (pid {pid}, since {since})")
+                        }
+                        None => format!("another orq queue runs on {file} (pid {pid})"),
+                    };
+                    return Err(Refusal::new(
+                        "orq",
+                        &what,
+                        &format!("one orq queue per queue file; it holds {}", shown(&path)),
+                        &format!(
+                            "wait for it to end, or, if pid {pid} is still that orq queue (ps -p {pid}), stop it with kill -INT {pid} (its children keep running), then run orq queue again"
+                        ),
+                    ));
+                }
+                previous = Some(pid);
+            }
+            Ok(other) => {
+                previous = None;
+                if last {
+                    let path = match other {
+                        QueueLockTake::Held { path, .. } => path,
+                        _ => folder.join("queue.lock"),
+                    };
+                    return Err(Refusal::new(
+                        "orq",
+                        &format!("another orq queue runs on {file}"),
+                        &format!(
+                            "one orq queue per queue file; it holds {}, whose holder is not written yet or is not a line orq wrote",
+                            shown(&path)
+                        ),
+                        "wait for it to end, then run orq queue again",
+                    ));
+                }
+            }
+            Err(e) => {
+                return Err(Refusal::new(
+                    "orq",
+                    &format!("the queue lock of {file} cannot be taken"),
+                    &crate::status::tool(&e),
+                    &format!(
+                        "fix what the Why line says (orq keeps its queue lock and its logs in {}), then run orq queue again",
+                        shown(&folder)
+                    ),
+                ));
+            }
+        }
+    }
+    unreachable!("the last take returns")
+}
+
+/// `orq queue`'s loop (item 030): `Ok(end)` for `end.exit_code()`, `Err` for a three-line
+/// refusal and exit 1.
 pub fn queue_loop(
     spec: &QueueSpec,
     once: bool,
     ports: &QueuePorts<'_>,
     out: &mut dyn FnMut(&str),
 ) -> Result<QueueEnd, Refusal> {
-    let _ = (spec, once, out);
-    let _ = (
-        ports.source,
-        ports.facts,
-        ports.held,
-        ports.lock,
-        ports.children,
-        ports.clock,
-        ports.wall,
-    );
-    Err(Refusal::new("orq", "stub", "stub", "stub"))
+    let _guard = take_queue_lock(spec, ports)?;
+    let mut run = Run {
+        ports,
+        out,
+        file: spec.file().to_path_buf(),
+        folder: spec.folder(),
+        spec: spec.clone(),
+        started: Vec::new(),
+        stopping: None,
+        listing_notices: Vec::new(),
+        problem_notices: Vec::new(),
+        file_notices: Vec::new(),
+        waiting_line: None,
+        held: Vec::new(),
+        listing_works: false,
+        gather_works: false,
+        started_in_plan: false,
+    };
+    run.plan();
+    if once {
+        while run.alive() > 0 {
+            ports.clock.sleep(QUEUE_POLL);
+            run.look();
+        }
+        if let Some(refusal) = run.stopping.take() {
+            return Err(refusal);
+        }
+        run.line("orq queue: done (--once): every child this orq queue started has ended");
+        return Ok(QueueEnd::Once);
+    }
+    let tick = QUEUE_TICK.as_millis() / QUEUE_POLL.as_millis();
+    let mut sleeps: u128 = 0;
+    let mut planned = true;
+    loop {
+        if run.stopping.is_some() && run.alive() == 0 {
+            return Err(run.stopping.take().expect("stopping"));
+        }
+        if planned && run.stopping.is_none() && run.idle() {
+            return Ok(QueueEnd::Idle);
+        }
+        ports.clock.sleep(QUEUE_POLL);
+        sleeps += 1;
+        let ended = run.look();
+        planned = false;
+        if run.stopping.is_none() && (ended || sleeps >= tick) {
+            sleeps = 0;
+            planned = run.read_again();
+        }
+    }
 }

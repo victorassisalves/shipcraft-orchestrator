@@ -1,11 +1,11 @@
 //! `orq`: the command line entry point. A thin adapter over the core's
 //! commands (ADR-004); it holds no behavior of its own.
 
-use orq_adapter_agent::AgentCli;
+use orq_adapter_agent::{AgentCli, ChildProcesses, SESSION_MARKER};
 use orq_adapter_git::GitCli;
 use orq_adapter_github::GhCli;
 use orq_adapter_item_files::{ItemFiles, QueueFile};
-use orq_adapter_journal::{ItemLockFiles, JournalFiles, SlotFiles};
+use orq_adapter_journal::{ItemLockFiles, JournalFiles, QueueLockFile, SlotFiles};
 use orq_adapter_notify::CommandNotifier;
 use orq_adapter_shipcraft::ShipcraftCli;
 use orq_core::{
@@ -20,6 +20,9 @@ use orq_core::{
     ItemHolder, ItemStatus, JournalRow, Phase, ProjectView, QueueEntry, STATUS_SCHEMA,
     STATUS_VERSION, SlotKind, SlotProbe, SlotState, StatusPorts, StatusView, gather_project,
     status_view,
+};
+use orq_core::{
+    QueueFacts, QueueFactsRead, QueuePorts, queue_facts_of, queue_loop, queue_session_refusal,
 };
 use serde_json::{Map, Value, json};
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
@@ -37,6 +40,8 @@ const USAGE: &str = "orq: usage: orq run <project> <item> [--dry-run] | orq --ve
 const REPORT_USAGE: &str = "orq: usage: orq report <project> [<item>] [--json]";
 /// `orq status`'s own usage line (item 028); `USAGE` stays as it is.
 const STATUS_USAGE: &str = "orq: usage: orq status <file> [--json]";
+/// `orq queue`'s own usage line (item 030); `USAGE` stays as it is.
+const QUEUE_USAGE: &str = "orq: usage: orq queue <file> [--once]";
 /// The branch every item starts from in 0.1 (a later item adds `--base`).
 const BASE: &str = "main";
 /// How long each agent session (the RED, the GREEN, or a mechanical item's one session) may run in 0.1.
@@ -1023,6 +1028,7 @@ fn main() -> ExitCode {
         Some("run") => run(&args[1..]),
         Some("report") => report(&args[1..]),
         Some("status") => status(&args[1..]),
+        Some("queue") => queue(&args[1..]),
         _ => usage(),
     }
 }
@@ -1076,11 +1082,25 @@ fn gather_queue(
     spec: &QueueSpec,
     extra: &[(&str, &str)],
 ) -> (Vec<ProjectView>, Vec<SlotState>, Vec<SlotState>) {
+    let projects = gather_projects(spec, extra);
+    let slots = SlotFiles::new(&spec.folder(), Arc::new(AgentCli::new()));
+    let limits = spec.limits();
+    let sessions = (1..=limits.sessions())
+        .map(|k| slots.probe_slot(SlotKind::Session, k))
+        .collect();
+    let runners = (1..=limits.runners())
+        .map(|k| slots.probe_slot(SlotKind::Runner, k))
+        .collect();
+    (projects, sessions, runners)
+}
+
+/// `gather_queue`'s project part: every project of the queue file, read without writing and
+/// with no slot probe (items 028 and 030).
+fn gather_projects(spec: &QueueSpec, extra: &[(&str, &str)]) -> Vec<ProjectView> {
     let folder = spec.folder();
     let item_locks = ItemLockFiles::new(&folder);
     let journal = JournalFiles::new();
-    let projects = spec
-        .projects()
+    spec.projects()
         .iter()
         .map(|project| {
             let name = project.name();
@@ -1105,16 +1125,99 @@ fn gather_queue(
                 &StatusPorts::new(&git, &journal, &journal, &item_locks, &items),
             )
         })
-        .collect();
-    let slots = SlotFiles::new(&folder, Arc::new(AgentCli::new()));
-    let limits = spec.limits();
-    let sessions = (1..=limits.sessions())
-        .map(|k| slots.probe_slot(SlotKind::Session, k))
-        .collect();
-    let runners = (1..=limits.runners())
-        .map(|k| slots.probe_slot(SlotKind::Runner, k))
-        .collect();
-    (projects, sessions, runners)
+        .collect()
+}
+
+/// The queue's facts: item 028's gathering, without slot probes, through `queue_facts_of`
+/// (item 030).
+struct GatheredFacts;
+impl QueueFacts for GatheredFacts {
+    fn gather(&self, spec: &QueueSpec, extra: &[(String, String)]) -> QueueFactsRead {
+        let extra: Vec<(&str, &str)> = extra
+            .iter()
+            .map(|(project, item)| (project.as_str(), item.as_str()))
+            .collect();
+        queue_facts_of(&gather_projects(spec, &extra))
+    }
+}
+
+/// `orq queue <file> [--once]` (item 030): holds the queue lock, plans from the facts
+/// `orq status` gathers and starts each item it can as an `orq run --worktree --queue`
+/// child. No signal handler is installed: a signal ends it at once, and its children, in
+/// their own process groups, keep running.
+fn queue(args: &[String]) -> ExitCode {
+    let mut once = false;
+    let mut positional = Vec::new();
+    for arg in args {
+        if arg == "--once" {
+            once = true;
+        } else if arg.starts_with('-') {
+            return queue_usage();
+        } else {
+            positional.push(arg.as_str());
+        }
+    }
+    let [file] = positional[..] else {
+        return queue_usage();
+    };
+    if std::env::var_os(SESSION_MARKER).is_some() {
+        eprintln!("{}", queue_session_refusal(SESSION_MARKER));
+        return ExitCode::from(1);
+    }
+    let source = QueueFile::new();
+    let spec = match source.read(Path::new(file)) {
+        Ok(spec) => spec,
+        Err(refused) => {
+            eprintln!("{}", refused.refusal());
+            return ExitCode::from(1);
+        }
+    };
+    let program = match std::env::current_exe().and_then(std::fs::canonicalize) {
+        Ok(program) => program,
+        Err(e) => {
+            eprintln!(
+                "{}",
+                Refusal::new(
+                    "orq",
+                    "orq queue cannot find its own program",
+                    &e.to_string(),
+                    "run orq queue through the full path of the orq program, then report the detail if it fails again",
+                )
+            );
+            return ExitCode::from(1);
+        }
+    };
+    let folder = spec.folder();
+    let held = ItemLockFiles::new(&folder);
+    let lock = QueueLockFile::new(&folder);
+    let children = ChildProcesses::new(&program);
+    let ports = QueuePorts::new(
+        &source,
+        &GatheredFacts,
+        &held,
+        &lock,
+        &children,
+        &SystemClock,
+        &SystemClock,
+    );
+    let mut out = |line: &str| {
+        let mut stdout = std::io::stdout().lock();
+        // A closed stdout is not an error of the queue.
+        let _ = writeln!(stdout, "{line}");
+        let _ = stdout.flush();
+    };
+    match queue_loop(&spec, once, &ports, &mut out) {
+        Ok(end) => ExitCode::from(end.exit_code()),
+        Err(refusal) => {
+            eprintln!("{refusal}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+fn queue_usage() -> ExitCode {
+    eprintln!("{QUEUE_USAGE}");
+    ExitCode::from(2)
 }
 
 /// `*` when whole, else the names joined by `,` (the view's text).

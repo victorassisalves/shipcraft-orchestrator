@@ -51,7 +51,7 @@ Tags: spec, v0.2
 - `orq queue <file> [--once]` is one foreground process. It pulls from Now only, top to bottom. Next and Later are never pulled, and the size of the queue is separate from the limits.
   - It starts each item as a child, `orq run <project path> <id> --worktree --queue=<file>` plus the file's run flags. Each child runs in its own process group, with stdin `/dev/null` and its output appended to `<file>.orq/logs/<project>-<id>.log`.
   - It prints one line when it starts a child and one line when the child ends.
-- When the first Now item cannot start, because of an area, a limit or a fact, the queue starts the next item that can. It does not start the blocked one, and it says why that one waits.
+- When the first Now item cannot start, because of an area, a limit or a fact, the queue starts the next item that can. It does not start the blocked one, and it says why that one waits. Until a later item, only `orq status <file>` says it; the queue's done line names that command (item 030).
 - A child given `--queue` takes the item's lock, `<file>.orq/items/<project>-<id>.lock`, before anything else of its run, and holds it until it exits. While that lock is held, a second run of the same item with `--queue` is refused in three lines that name the holder's pid.
 - The queue does not start the same item twice in one process.
 - Stale base. Before the queue starts a fresh item (one with no branch yet), it runs `git fetch` of `origin`'s `main`, once per project per tick. The fetch changes only remote-tracking refs. If the local `main` is behind `origin/main`, the queue starts no fresh item in that project (resumes still run, because their branch already exists), and the wait reason names `git -C <project> pull --ff-only`. If the fetch fails, the queue compares with the last fetched `origin/main` and prints one notice for that tick. Without an `origin` remote, the check is skipped. orq never moves `main`.
@@ -64,7 +64,7 @@ Tags: spec, v0.2
 - `orq status <file> [--json]` is the read-only view (spec-04). For each Now, Next and Later entry it prints one of: running, can start, waits (with the reason and the holder), waits for a person (with the reason), or done. It also prints each limit as used and allowed.
   - `orq status` takes no lock a run waits for: it may hold a shared lock for one read; until item 031 it does not check the stale base and says so. It writes no file and does not fetch: the stale-base check uses the last fetched `origin/main`, and the view says so.
   - Its JSON carries a schema version.
-- orq never merges (ADR-009). No session receives a write command of orq: `orq queue` refuses to run when `ORQ_SESSION` is set, and every agent session gets that variable. Refusals are three lines: what, why, and next.
+- orq never merges (ADR-009). No session receives a write command of orq: `orq queue` refuses to run when `ORQ_SESSION` is set, and every agent session gets that variable. The review session that `shipcraft pr` starts is exempt until a live check shows that Shipcraft passes its environment on: orq does not start it (item 030, item 029 choice 5). Refusals are three lines: what, why, and next.
 
 ## Acceptance criteria
 
@@ -111,6 +111,6 @@ All criteria use fake `shipcraft`, `gh`, `git` remotes, `codex` and `claude`, as
 ## Open questions
 
 - Ctrl-C on the queue. Should it stop only new starts, as specified, or forward the signal to the children, which leaves `interrupted` rows that the next queue resumes as new paid sessions?
-- Do children in their own process groups survive a closed terminal on macOS? This is measured in the loop item. If they do not, the spec tells people to run `orq queue` under `nohup` or `tmux`.
+- Do children in their own process groups survive a closed terminal on macOS? This is measured in the loop item. If they do not, the spec tells people to run `orq queue` under `nohup` or `tmux`. Children survive it (item 030, fact 5); `orq queue` itself should run in a terminal that stays open, or under `nohup` or `tmux`.
 - Should the overall default stay at 2, or be 1 while the pilot runs?
 - After a reboot during the merge wait, the last row is `ok`, so the item waits for a person. Should the inbox spec record why an item stopped, so that the queue can resume the merge wait by itself?

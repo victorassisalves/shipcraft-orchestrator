@@ -1354,6 +1354,11 @@ fn restore_next() -> String {
         "the repair commit {F1} is on {B}; what the apply restored, if anything, is in the working tree, and git keeps \"{SUB}\" in git stash list after a failed apply; resolve it (git status), drop that entry once its changes are in the tree (git stash drop stash@{{<n>}} with the n git stash list shows for it), finish the GREEN by hand (its commit closes the lock), then open the PR by hand with shipcraft pr (orq run refuses an item whose GREEN reported a wrong test once its lock closed)"
     )
 }
+fn restore_next_recorded() -> String {
+    format!(
+        "the repair commit {F1} is on {B}; what the apply restored, if anything, is in the working tree, and git keeps \"{SUB}\" in git stash list after a failed apply; resolve it (git status), drop that entry once its changes are in the tree (git stash drop stash@{{<n>}} with the n git stash list shows for it), finish the GREEN by hand (its commit closes the lock), then run orq run again, which opens the PR once that entry is gone from git stash list, or open the PR by hand with shipcraft pr"
+    )
+}
 #[test] // criterion 9
 fn reporting_green_is_set_aside_repaired_restored_and_restarted_with_durable_rows() {
     let f = reporting();
@@ -2061,7 +2066,7 @@ fn missing_stash_and_conflicting_restore_stop_after_redo_without_new_green() {
                 result,
                 &format!("orq could not restore stash {S}"),
                 "git stash apply: exit 1: no changes added to commit",
-                &restore_next(),
+                &restore_next_recorded(),
             );
         } else {
             refusal(

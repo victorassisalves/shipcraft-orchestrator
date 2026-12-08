@@ -177,6 +177,11 @@ pub(crate) fn repair_lines(lock: &str, red_commit: Option<Sha>) -> [String; 4] {
 pub trait WrongTestFiles {
     /// `<root>/orq-wrong-test.json`: `Ok(None)` when it does not exist.
     fn read(&self, root: &Path) -> Result<Option<WrongTestReport>, ToolError>;
+    /// Item 039: read a kept report with the same checks as `read`.
+    fn read_kept(&self, path: &Path) -> Result<Option<WrongTestReport>, ToolError> {
+        let _ = path;
+        Ok(None)
+    }
 }
 
 /// Port: the item folder that keeps a report. Never gains a required method.
@@ -233,6 +238,7 @@ impl<'a> FixPorts<'a> {
     /// Item 037: a GREEN may report a wrong test, and orq runs the repair (item 038: also
     /// with `with_packs`, with a repair RED's pack). Also turns on the resume guard and, on
     /// the behavior lane, the report checks before a PR (item 038).
+    /// Item 039: a restart resumes a repair before its redo commit, and opens the PR after a recorded one.
     pub fn with_repairs(
         mut self,
         files: &'a dyn WrongTestFiles,
@@ -261,6 +267,22 @@ pub struct PendingRepair {
     stash: Option<Sha>,
 }
 impl PendingRepair {
+    /// Item 039: a repair start recorded the set-aside after the report.
+    pub fn set_aside(&self) -> bool {
+        unimplemented!()
+    }
+    /// Item 039: the last repair RED end result, if any.
+    pub fn repair_end(&self) -> Option<AttemptResult> {
+        unimplemented!()
+    }
+    /// Item 039: that last end has an exit code, timeout or session id.
+    pub fn repair_had_session(&self) -> bool {
+        unimplemented!()
+    }
+    /// Item 039: the redo commit recorded on that last repair end.
+    pub fn repaired(&self) -> Option<Sha> {
+        unimplemented!()
+    }
     pub fn green_attempt(&self) -> u32 {
         self.green_attempt
     }
@@ -408,4 +430,9 @@ pub fn interrupted_repair_refusal(
         ),
     };
     Refusal::new("orq", "orq run was interrupted", &why, &next)
+}
+
+/// Item 039: distinct reporting GREENs followed by repair since the last ordinary RED.
+pub fn repaired_reports_since_red(_rows: &[JournalRow], _item: &str) -> u32 {
+    unimplemented!()
 }

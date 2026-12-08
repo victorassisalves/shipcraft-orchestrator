@@ -2,7 +2,7 @@
 
 Takes a ready item to merge through the [Shipcraft](https://github.com/victorassisalves/shipcraft) flow: spec, RED, GREEN, PR, CI, review and merge. Code owns the queue and the state; a model is called only for judgement.
 
-Status: version 0, nothing usable yet. This repository holds the workspace skeleton.
+Status: version 0.10.0, an early pilot. `orq run` takes one item to merge (0.1 Pilot), and `orq queue` runs a queue of items within limits (0.2 Flow, in progress). See `docs/roadmap.md`.
 
 ## Principles
 
@@ -22,6 +22,50 @@ Status: version 0, nothing usable yet. This repository holds the workspace skele
 | `docs/architecture.md` | The blueprint explained, and how to change it. |
 
 `orq` is a working name for the command.
+
+## Queue
+
+`orq queue` takes items from a queue file and runs each as `orq run --worktree`, within limits. Each project must use Shipcraft. The full rules are in `docs/specs/spec-05-queue-and-limits.md`, and the commands' lines and exit codes in `docs/specs/spec-04-cli.md`.
+
+Build the command with `cargo build --release -p orq-cli`; it is `target/release/orq`. Put it on your PATH, or use its full path in the commands below.
+
+Write the queue file outside every project and outside every `<project>.orq` folder, for example `~/queues/queue.toml`:
+
+```toml
+[projects.app]
+path = "../projects/app"   # relative to this file's folder, or absolute; `~` is not expanded
+wip = 2                    # this project's work in progress, 1 to 2
+
+[projects.site]
+path = "../projects/site"
+
+[limits]
+wip = 2         # work in progress overall, 1 to 4
+sessions = 2    # local agent sessions at once, 1 to 2
+runners = 1     # shipcraft pr calls at once, 1 to 2
+
+[run]
+flags = ["--pack", "--ci-cap=3"]   # only --pack, --ci-cap=, --review-cap= and --notify=
+
+[queue]
+now = ["app 001", "site 003"]
+next = ["app 002"]
+later = []
+```
+
+Every table and key is optional, except `path` for each project; a missing limit takes the default shown. An entry is `"<project> <item id>"`. The queue pulls from `now` only, top to bottom; `next` and `later` are never started. orq never writes the file: move entries by hand.
+
+Each entry's item is the file `docs/items/item-<id>-*.md` in that project. The item file can name its areas with an `Area:` line in its header, before the first `## ` heading, for example `Area: journal, cli`. Two items that share an area of one project do not run together; an item with no `Area:` line holds the whole project.
+
+Run the queue in a terminal that stays open, under `tmux` or `screen`, or under `nohup`. Without one of them, a closed terminal stops the queue (its children keep running).
+
+```sh
+tmux new -s orq 'orq queue ~/queues/queue.toml'   # or: nohup orq queue ~/queues/queue.toml >> ~/queues/queue.out 2>&1 &
+orq status ~/queues/queue.toml                    # read-only view: what runs, what waits and why
+tail -f ~/queues/queue.toml.orq/logs/app-001.log   # one item's output
+```
+
+`orq queue ~/queues/queue.toml --once` plans once and waits for what it started. Exit 0 says only that nothing is left to start: read each item's log to see how it ended. Ctrl-C stops new starts and leaves the children running; a new `orq queue` counts them and does not start them twice. Before a fresh item starts, the queue fetches `origin`'s `main`; when the local `main` is behind, it waits for you to run `git -C <project> pull --ff-only`.
 
 ## Develop
 

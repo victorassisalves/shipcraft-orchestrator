@@ -10,12 +10,12 @@ Working name of the command: `orq`. The name is an open question.
 - `orq run <project> <item> --worktree` runs the item in its own git worktree, `<main checkout>.orq/item-<id>`, and removes it after the merge (item 017).
 - `orq run <project> <item> --pack` gives each session a context pack and records its version (item 018).
 - `orq run <project> <item> --ci-cap=<n> --review-cap=<n>` sets the round caps (1 to 5, default 2); past a cap, the same `orq run` with a higher `--ci-cap` or `--review-cap` starts the next fix round. `--merge-wait=<minutes>` stops the merge wait after that many minutes with the PR open (default: no limit). `--notify=<program>` runs `<program> <event> <item> <pr number> <pr url> <head>` at a cap (`ci-cap`, `review-cap`), when the merge wait starts (`merge-wait`) and at the merge-wait limit (`merge-timeout`); the program must live outside the project and `<project>.orq`, must treat its arguments as data (quote them, never `eval` them), runs in `/` (use absolute paths), and must ignore arguments after the fifth, which later versions may add (item 020).
-- `orq run <project> <item> --queue=<file>` takes the session and runner slots of that queue file's folder `<file>.orq` before each agent session and each `shipcraft pr` call, and waits for them; `<item>` must be an item id and the project must be listed in the file. The queue file and the project are checked before `--notify`. Start such a run from `orq queue` or as the first command of a shell job, so that it leads its process group (item 026). A relative `<file>` is resolved from the working directory as the kernel resolves `..`; `orq queue` always passes an absolute path (item 030). After the queue file, project and `--notify` checks, and before anything else of the run, it takes the item lock `<file>.orq/items/<project>-<id>.lock` until it exits, and records its pid, the item's areas and its start time there; a second `--queue` run of the same item is refused in three lines naming that pid (item 027).
 
   ```sh
   #!/bin/sh
   exec /usr/bin/osascript -e 'on run argv' -e 'display notification (item 1 of argv & " " & item 2 of argv) with title "orq"' -e 'end run' "$1" "$2"
   ```
+- `orq run <project> <item> --queue=<file>` takes the session and runner slots of that queue file's folder `<file>.orq` before each agent session and each `shipcraft pr` call, and waits for them; `<item>` must be an item id and the project must be listed in the file. The queue file and the project are checked before `--notify`. Start such a run from `orq queue` or as the first command of a shell job, so that it leads its process group (item 026). A relative `<file>` is resolved from the working directory as the kernel resolves `..`; `orq queue` always passes an absolute path (item 030). After the queue file, project and `--notify` checks, and before anything else of the run, it takes the item lock `<file>.orq/items/<project>-<id>.lock` until it exits, and records its pid, the item's areas and its start time there; a second `--queue` run of the same item is refused in three lines naming that pid (item 027).
 - `orq status <file> [--json]`: each Now, Next and Later entry of the queue file with its state (running, can start, waits with the reason and the holder, waits for a person with the reason, done), its areas and its last attempt, and each limit as used and allowed; it holds a lock only as a shared lock for one read, which a run waits out for at most 1 s (item 035), writes no file and never fetches (item 028).
 - `orq queue <file> [--once]` pulls from Now within the queue file's limits: it starts each item it can as `orq run <project> <id> --worktree --queue=<file>` plus the file's run flags, in its own process group, with its output appended to `<file>.orq/logs/<project>-<id>.log`, prints one line when it starts a child and one when the child ends, plans again when a child ends and every 30 s, never starts one item twice, fetches `origin`'s `main` before a fresh start and holds a project's fresh items while `main` is behind (item 031), and exits 0 when no child runs, no item lock is held and nothing can start; `--once` plans once and waits for its children. It refuses to run when `ORQ_SESSION` is set or when another `orq queue` holds `<file>.orq/queue.lock`, and exits 1 when a start fails, once its other children ended. On SIGINT, SIGTERM or SIGHUP it starts nothing more, sends no signal to its children, prints one `keeps running` line per live child with its pid and log and one `stopped by` line, and exits 128 + n; a second signal ends it at once; under `nohup` it ignores SIGHUP (item 032).
 - `orq pending [--json]`: what needs a person, with the evidence.
@@ -25,6 +25,42 @@ Working name of the command: `orq`. The name is an open question.
 - Every JSON output has a schema version.
 - Exit codes: 0 ok, 1 refused with a reason and a next step, 2 usage, 128 + the signal's number when orq run is interrupted by SIGINT, SIGTERM or SIGHUP (after the three-line refusal), and when `orq queue` is stopped by one of them, after its `keeps running` and `stopped by` lines on stdout, with no refusal (item 032).
 - Refusals are three lines, as in Shipcraft: what was refused, why, what to do next.
+
+### The queue commands, as shipped (0.2)
+
+The queue file and its rules are in spec-05. This section lists the flags, exit codes and lines a person sees. In the lines below, `<file>` is the queue file's absolute path, `<log>` is `<file>.orq/logs/<project>-<id>.log`, and `<project>` is the project's name in the queue file.
+
+`orq status <file> [--json]`
+
+- Flags: `--json` only. Anything else is a usage error: `orq: usage: orq status <file> [--json]`, exit 2.
+- Exit codes: 0 with the view, 1 when the queue file is refused (three lines on stderr), 2 usage.
+- The text view starts with `orq status of <file>` and `limits: work in progress <used> of <wip>, sessions <used> of <sessions>, runners <used> of <runners>`. Then one line per project, `project <project> <path>: work in progress <n> of <wip>`, followed by the items in progress and their areas, for example `: 003 (cli), 004 (docs)`, and `; stale base: main is <n> commit behind the last fetched origin/main` when it is behind. A project whose path cannot be read prints `project <project> <path>: cannot be read: <why>`. Then one `slot <session|runner>-<n>: <state>` line per slot in use, for example `slot session-1: held by pid <pid>` or `kept by pid <pid>, ...`.
+- One line per entry: `<list> <project> <id>: <state>; areas <areas>`, and `; last <phase> <attempt> <result>` when the item has a journal row, and `; item file: <why>`, `; item lock: <why>` or `; run lock: <why>` when one cannot be read. The state is one of `running (pid <pid>)`, `can start (fresh)` or `can start (resume)`, `waits: <reason>`, `waits for a person: <reason>` or `done`. For example `now app 003: waits: shares area cli with item 001; areas cli`.
+- The last line is `stale base: checked against the last fetched origin/main; orq status never fetches`, or `stale base: not checked; orq status never fetches`.
+- `--json` prints one document with `"schema": "orq-status"` and `"version": 1`, and the keys `file`, `limits`, `projects`, `slots` and `entries`.
+
+`orq queue <file> [--once]`
+
+- Flags: `--once` only. Anything else is a usage error: `orq: usage: orq queue <file> [--once]`, exit 2.
+- Exit codes: 0 when it is done, 1 when it is refused or a child could not be started or watched (after its other children ended), 2 usage, 128 + n after SIGINT, SIGTERM or SIGHUP (130 for Ctrl-C, 129 for a closed terminal without `nohup`).
+- Exit 0 says only that the queue has nothing left to do. A child that ended with exit 1 is not a success: read its log first, then `orq status <file>`. A child refused before it wrote a journal row leaves no reason in `orq status`, which shows it as `can start (fresh)`.
+- Its lines, on stdout:
+  - `orq queue: started <project> <id> (fresh), pid <pid>, log <log>`; `(resume)` for a resumed worktree.
+  - `orq queue: <project> <id> ended with exit <n>, pid <pid>, log <log>`; `signal <n>` in place of `exit <n>` when a signal ended the child.
+  - `orq queue: project <project> waits for its base: main is <n> commit behind the last fetched origin/main; nothing fresh starts in <project> until git -C <path> pull --ff-only` (`commits` when more than one).
+  - `orq queue: waiting for item locks: <project>/<id>, ...; orq status <file> shows their holders`.
+  - `orq queue: done: no child runs, no item lock is held, and nothing in Now can start that this orq queue has not started already; orq status <file> says why the others wait`.
+  - With `--once`: `orq queue: done (--once): every child this orq queue started has ended`.
+  - After a signal: `orq queue: <project> <id> keeps running, pid <pid>, log <log>` for each live child, then `orq queue: stopped by <signal>; it starts nothing more and sends no signal to a child; children this orq queue started still running: <n>; orq status <file> shows what still runs`, where `<signal>` is `SIGINT`, `SIGTERM` or `SIGHUP`.
+- Each log starts with `orq queue: starting <orq> run <project path> <id> --worktree --queue=<file>` and the file's run flags, and ends with `orq queue: pid <pid> ended with exit <n>` (or `signal <n>`).
+- Refusals: a second `orq queue` on the same file is refused with `orq refused: another orq queue runs on <file> (pid <pid>, since <time>)`; with `ORQ_SESSION` set, `orq refused: orq queue does not run inside an agent session that orq started`.
+
+`orq run <project> <item> --queue=<file>`
+
+- `<project>` is the project's path, and it must be the path of a project in the file. `<item>` must be an item id; otherwise it is a usage error, exit 2.
+- `orq queue` starts it with `--worktree` and the file's `[run] flags`.
+- When no slot is free it prints `orq: no free session slot in <file> (limit <n>); orq run waits and tries again every 5 s` (`runner` for a runner slot).
+- A second run of the same item is refused with `orq refused: another orq run holds item <id> of project <project> (pid <pid>, since <time>)`, exit 1.
 
 ## Acceptance criteria
 

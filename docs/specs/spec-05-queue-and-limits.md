@@ -66,6 +66,16 @@ Tags: spec, v0.2
   - Its JSON carries a schema version.
 - orq never merges (ADR-009). No session receives a write command of orq: `orq queue` refuses to run when `ORQ_SESSION` is set, and every agent session gets that variable. The review session that `shipcraft pr` starts is exempt until a live check shows that Shipcraft passes its environment on: orq does not start it (item 030, item 029 choice 5). Refusals are three lines: what, why, and next.
 
+### Running by hand
+
+What a person must watch while the queue runs, from the rules above.
+
+- The stale-base pull. orq never moves `main`. When the local `main` is behind `origin/main`, no fresh item of that project starts until the person runs `git -C <project> pull --ff-only`. The queue prints one `waits for its base` line, and it exits 0 when that is the only reason left, so a queue that ends early may only be waiting for this pull (item 031).
+- A held item lock. An item lock stays held while its `orq run` lives, and the kernel frees it when the run exits, even when it dies (item 027). A queue that dies leaves its children running, and they keep their locks. A new queue counts them and does not start them twice, and it does not exit 0 while a lock is held: it prints `orq queue: waiting for item locks: ...` (item 030). To stop one run, use the pid its refusal or `orq status <file>` names: first check that pid `<pid>` is still that orq run (`ps -p <pid>`), because a pid can be reused, then `kill -INT <pid>` stops its session and records the attempt as `interrupted` (item 027).
+- The keep-running lines after a signal. Ctrl-C stops new starts only. Each `keeps running` line names a child that still runs, with its pid and log, and the `stopped by` line counts them. Without `nohup`, `tmux` or `screen`, a closed terminal loses these lines; `orq status <file>` still shows the children (item 032).
+- A run stopped by a signal leaves an `interrupted` row. The queue resumes such an item in Now, which can start a new agent session and cost money, unless that phase's two most recent ends are both `interrupted`; then it waits for a person (section "In progress, done, and waiting for a person", item 013; the first open question).
+- Exit 0 means the queue has nothing left to start, not that its items succeeded. An item that waits for a person stays in Now until the person acts; `orq status <file>` names the reason. A child refused before its first journal row, for example for a missing item file, leaves no row: `orq status` shows it as `can start (fresh)` with no reason, and the next `orq queue` starts it again. Its log, `<file>.orq/logs/<project>-<id>.log`, says why it ended.
+
 ## Acceptance criteria
 
 All criteria use fake `shipcraft`, `gh`, `git` remotes, `codex` and `claude`, as the 0.1 items do.

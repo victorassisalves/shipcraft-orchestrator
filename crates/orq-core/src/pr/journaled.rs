@@ -172,6 +172,9 @@ fn open_journal(
 struct Open {
     key: AttemptKey,
     end: Option<SessionEnd>,
+    /// Item 039: a repair RED's redo commit, once `orq: red repaired` named it; a `refused` or
+    /// `failed` end row records it as `red_commit`.
+    repaired: Option<Sha>,
 }
 
 /// What `run_with_fixes` gives its rows (item 015): the fix hook's ports and settings.
@@ -281,7 +284,11 @@ impl<'j> JournalRows<'j> {
         }
         self.append(JournalRow::Start(row))?;
         self.highest.insert(phase, n);
-        self.open = Some(Open { key, end: None });
+        self.open = Some(Open {
+            key,
+            end: None,
+            repaired: None,
+        });
         Ok(())
     }
 
@@ -292,7 +299,7 @@ impl<'j> JournalRows<'j> {
         fix_commit: Option<Sha>,
     ) -> Result<(), ToolError> {
         // Closed whatever the append gives: a failed `ok` row is refused, not retried.
-        let Some(Open { key, end }) = self.open.take() else {
+        let Some(Open { key, end, .. }) = self.open.take() else {
             return Ok(());
         };
         let mut row = AttemptEnd::new(key, self.wall.now(), AttemptResult::Ok);
@@ -314,7 +321,7 @@ impl<'j> JournalRows<'j> {
     /// Item 037: the open GREEN's end row `wrong_test`, with the reported test and the kept
     /// report's path.
     fn end_wrong_test(&mut self, test: &str, report: &str) -> Result<(), ToolError> {
-        let Some(Open { key, end }) = self.open.take() else {
+        let Some(Open { key, end, .. }) = self.open.take() else {
             return Ok(());
         };
         let mut row = AttemptEnd::new(key, self.wall.now(), AttemptResult::WrongTest);
@@ -459,7 +466,7 @@ impl<'j> JournalRows<'j> {
     /// Step 6: the open attempt's end row after a refusal, `failed` or `refused` (choice 9).
     /// A row that cannot be appended gets a notice; the phase's refusal stands.
     fn close(&mut self, progress: &mut dyn FnMut(&str)) {
-        let Some(Open { key, end }) = self.open.take() else {
+        let Some(Open { key, end, repaired }) = self.open.take() else {
             return;
         };
         let result = match &end {
@@ -469,6 +476,10 @@ impl<'j> JournalRows<'j> {
         let row = AttemptEnd::new(key.clone(), self.wall.now(), result);
         let row = match &end {
             Some(end) => row.with_session(end),
+            None => row,
+        };
+        let row = match repaired {
+            Some(commit) => row.with_red_commit(commit),
             None => row,
         };
         if let Err(error) = self.append(JournalRow::End(row)) {

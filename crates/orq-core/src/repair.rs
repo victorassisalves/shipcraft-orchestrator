@@ -177,6 +177,11 @@ pub(crate) fn repair_lines(lock: &str, red_commit: Option<Sha>) -> [String; 4] {
 pub trait WrongTestFiles {
     /// `<root>/orq-wrong-test.json`: `Ok(None)` when it does not exist.
     fn read(&self, root: &Path) -> Result<Option<WrongTestReport>, ToolError>;
+    /// Item 039: read a kept report with the same checks as `read`.
+    fn read_kept(&self, path: &Path) -> Result<Option<WrongTestReport>, ToolError> {
+        let _ = path;
+        Ok(None)
+    }
 }
 
 /// Port: the item folder that keeps a report. Never gains a required method.
@@ -233,6 +238,7 @@ impl<'a> FixPorts<'a> {
     /// Item 037: a GREEN may report a wrong test, and orq runs the repair (item 038: also
     /// with `with_packs`, with a repair RED's pack). Also turns on the resume guard and, on
     /// the behavior lane, the report checks before a PR (item 038).
+    /// Item 039: a restart resumes a repair before its redo commit, and opens the PR after a recorded one.
     pub fn with_repairs(
         mut self,
         files: &'a dyn WrongTestFiles,
@@ -259,8 +265,32 @@ pub struct PendingRepair {
     test: Option<String>,
     report: Option<String>,
     stash: Option<Sha>,
+    set_aside: bool,
+    repair_end: Option<AttemptResult>,
+    repair_had_session: bool,
+    repaired: Option<Sha>,
 }
 impl PendingRepair {
+    /// Item 039: a repair RED start row of this item follows the `wrong_test` row: the
+    /// set-aside ran and was recorded.
+    pub fn set_aside(&self) -> bool {
+        self.set_aside
+    }
+    /// Item 039: the result of the last end row of a repair RED (an attempt whose start row
+    /// is a repair, after the `wrong_test` row); `None` when there is none.
+    pub fn repair_end(&self) -> Option<AttemptResult> {
+        self.repair_end
+    }
+    /// Item 039: that last repair RED end row has an exit code, a timeout or a session id;
+    /// false when it has none or there is none.
+    pub fn repair_had_session(&self) -> bool {
+        self.repair_had_session
+    }
+    /// Item 039: the `red_commit` of that last repair RED end row (the commit
+    /// `orq: red repaired` named); `None` when there is none.
+    pub fn repaired(&self) -> Option<Sha> {
+        self.repaired
+    }
     pub fn green_attempt(&self) -> u32 {
         self.green_attempt
     }
@@ -329,6 +359,24 @@ pub fn pending_repair(rows: &[JournalRow], item: &str) -> Option<PendingRepair> 
         }
         _ => None,
     });
+    // Item 039: the repair REDs started after the report, and the last of their end rows.
+    let repairs: Vec<u32> = later
+        .iter()
+        .filter_map(|row| match row {
+            JournalRow::Start(start) if ours(start.key(), Phase::Red) && start.is_repair() => {
+                Some(start.key().attempt())
+            }
+            _ => None,
+        })
+        .collect();
+    let last_end = later.iter().rev().find_map(|row| match row {
+        JournalRow::End(end)
+            if ours(end.key(), Phase::Red) && repairs.contains(&end.key().attempt()) =>
+        {
+            Some(end)
+        }
+        _ => None,
+    });
     Some(PendingRepair {
         green_attempt: attempt,
         lock: start.and_then(AttemptStart::lock).map(str::to_owned),
@@ -336,6 +384,12 @@ pub fn pending_repair(rows: &[JournalRow], item: &str) -> Option<PendingRepair> 
         test: end.wrong_test().map(str::to_owned),
         report: end.wrong_test_report().map(str::to_owned),
         stash: stash.flatten(),
+        set_aside: !repairs.is_empty(),
+        repair_end: last_end.map(AttemptEnd::result),
+        repair_had_session: last_end.is_some_and(|end| {
+            end.exit_code().is_some() || end.timed_out() || end.session_id().is_some()
+        }),
+        repaired: last_end.and_then(AttemptEnd::red_commit),
     })
 }
 
@@ -408,4 +462,38 @@ pub fn interrupted_repair_refusal(
         ),
     };
     Refusal::new("orq", "orq run was interrupted", &why, &next)
+}
+
+/// Item 039: the distinct reporting GREENs of `item` that a repair RED followed, since its
+/// last RED start that is not a repair. A restarted repair counts once (item 038 decision (d)).
+pub fn repaired_reports_since_red(rows: &[JournalRow], item: &str) -> u32 {
+    let ours = |key: &AttemptKey, phase: Phase| key.item() == item && key.phase() == phase;
+    let from = rows
+        .iter()
+        .rposition(|row| {
+            matches!(row, JournalRow::Start(start)
+                if ours(start.key(), Phase::Red) && !start.is_repair())
+        })
+        .map_or(0, |at| at + 1);
+    let mut reporting: Option<u32> = None;
+    let mut greens: Vec<u32> = vec![];
+    let mut orphans = 0usize;
+    for row in &rows[from..] {
+        match row {
+            JournalRow::End(end)
+                if ours(end.key(), Phase::Green) && end.result() == AttemptResult::WrongTest =>
+            {
+                reporting = Some(end.key().attempt());
+            }
+            JournalRow::Start(start) if ours(start.key(), Phase::Red) && start.is_repair() => {
+                match reporting {
+                    Some(green) if !greens.contains(&green) => greens.push(green),
+                    Some(_) => {}
+                    None => orphans += 1,
+                }
+            }
+            _ => {}
+        }
+    }
+    u32::try_from(greens.len() + orphans).unwrap_or(u32::MAX)
 }

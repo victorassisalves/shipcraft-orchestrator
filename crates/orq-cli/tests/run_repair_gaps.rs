@@ -677,7 +677,6 @@ fn signal_in_repair_names_stash_and_report_and_restart_preserves_both() {
     let (stdout, stderr) = stop_repair(&c);
     let stash = stash_id(&stdout);
     let kept = report_path(&c);
-    let red = c.git(&["rev-parse", "HEAD"]);
     let mut expected = red_lines();
     expected.extend([
         "orq: green started: codex (gpt-6.1-sol, effort medium)".into(),
@@ -708,19 +707,6 @@ fn signal_in_repair_names_stash_and_report_and_restart_preserves_both() {
     let entries = c.git(&["stash", "list", "--format=%H%x09%gs"]);
     assert_eq!(entries, format!("{stash}\t{sub}"));
     assert_eq!(c.git(&["status", "--porcelain"]), "");
-    let next = format!(
-        "the GREEN's work is in stash {stash} (\"{sub}\" in git stash list), and its report in {kept}; finish the repair by hand on {BRANCH} as AGENTS.md says: fix the test from the report, never from the GREEN's code, run shipcraft red --redo and commit the test with the lock (a repair that renames or drops a case, or changes a stub, takes shipcraft red --replace --reason '<why>' instead: git add both lock paths it prints with the tests and stubs, and put the line it prints in the commit body; a report that the interface is wrong needs the item file's interface fixed first, and the corrected interface in the new RED's and GREEN's prompts); then either git stash apply {stash} (it works wherever the entry is in git stash list), git stash drop that entry and finish the GREEN by hand (its commit closes the lock) and open the PR with shipcraft pr, or run orq run again: it restores {stash} and starts a new GREEN from the repair commit"
-    );
-    let out = invoke(&c);
-    assert_eq!(out.status.code(), Some(1));
-    assert_eq!(
-        text(&out.stderr),
-        format!(
-            "orq refused: item 002 stopped in a wrong-test repair on {BRANCH}\nWhy: green attempt 1 reported demo::red_case as a wrong test, and no redo commit followed {red}; orq does not resume a repair before its redo commit\nNext: {next}\n"
-        )
-    );
-    assert_eq!(journal(&c), rows);
-    assert_eq!(c.git(&["stash", "list", "--format=%H%x09%gs"]), entries);
 }
 #[test] // criterion 17: passing boundary control
 fn signal_after_restore_uses_ordinary_green_refusal_without_stash() {

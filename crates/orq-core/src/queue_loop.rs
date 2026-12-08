@@ -110,13 +110,22 @@ pub trait Children {
 pub struct QueueFactsRead {
     facts: Vec<ProjectFacts>,
     problems: Vec<(String, String)>,
+    bases: Vec<(String, Result<crate::BaseState, String>)>,
 }
 impl QueueFactsRead {
     pub fn new(facts: Vec<ProjectFacts>) -> Self {
         Self {
             facts,
             problems: vec![],
+            bases: vec![],
         }
+    }
+    pub fn with_base(mut self, project: &str, base: Result<crate::BaseState, String>) -> Self {
+        self.bases.push((project.into(), base));
+        self
+    }
+    pub fn bases(&self) -> &[(String, Result<crate::BaseState, String>)] {
+        &self.bases
     }
     pub fn with_problem(mut self, project: &str, problem: &str) -> Self {
         self.problems.push((project.into(), problem.into()));
@@ -215,6 +224,7 @@ pub struct QueuePorts<'a> {
     children: &'a dyn Children,
     clock: &'a dyn Clock,
     wall: &'a dyn WallClock,
+    base_fetch: Option<&'a dyn crate::BaseFetch>,
 }
 impl<'a> QueuePorts<'a> {
     pub fn new(
@@ -234,7 +244,12 @@ impl<'a> QueuePorts<'a> {
             children,
             clock,
             wall,
+            base_fetch: None,
         }
+    }
+    pub fn with_base_fetch(mut self, fetch: &'a dyn crate::BaseFetch) -> Self {
+        self.base_fetch = Some(fetch);
+        self
     }
 }
 
@@ -618,6 +633,7 @@ pub fn queue_loop(
     ports: &QueuePorts<'_>,
     out: &mut dyn FnMut(&str),
 ) -> Result<QueueEnd, Refusal> {
+    let _ = ports.base_fetch;
     let _guard = take_queue_lock(spec, ports)?;
     let mut run = Run {
         ports,

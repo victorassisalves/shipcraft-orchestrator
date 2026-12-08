@@ -140,6 +140,7 @@ pub struct StatusPorts<'a> {
     run_locks: &'a dyn RunLockProbe,
     item_locks: &'a dyn ItemLocks,
     items: &'a dyn ItemSource,
+    base_read: Option<&'a dyn crate::BaseRead>,
 }
 impl<'a> StatusPorts<'a> {
     pub fn new(
@@ -155,7 +156,12 @@ impl<'a> StatusPorts<'a> {
             run_locks,
             item_locks,
             items,
+            base_read: None,
         }
+    }
+    pub fn with_base_read(mut self, read: &'a dyn crate::BaseRead) -> Self {
+        self.base_read = Some(read);
+        self
     }
 }
 
@@ -269,8 +275,17 @@ pub struct ProjectView {
     items: Vec<ItemStatus>,
     /// The branch of `git worktree list`'s first record.
     main_branch: Option<String>,
+    base_state: Option<crate::BaseState>,
+    base_error: Option<String>,
 }
 impl ProjectView {
+    pub fn base_state(&self) -> Option<crate::BaseState> {
+        self.base_state
+    }
+    pub fn base_error(&self) -> Option<&str> {
+        self.base_error.as_deref()
+    }
+
     pub fn name(&self) -> &str {
         &self.name
     }
@@ -526,6 +541,7 @@ pub fn gather_project(
     ids: &[&str],
     ports: &StatusPorts<'_>,
 ) -> ProjectView {
+    let _ = ports.base_read;
     let mut view = ProjectView {
         name: project.name().into(),
         path: project.path().unwrap_or(Path::new("")).into(),
@@ -533,6 +549,8 @@ pub fn gather_project(
         problem: None,
         items: Vec::new(),
         main_branch: None,
+        base_state: None,
+        base_error: None,
     };
     match read_project(project, ids, ports) {
         Ok(read) => {

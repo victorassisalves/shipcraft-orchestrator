@@ -642,3 +642,20 @@ impl orq_core::BranchFiles for GitCli {
         String::from_utf8(stdout).map_err(|_| failed(format!("{object} is not UTF-8")))
     }
 }
+
+impl orq_core::BaseRead for GitCli {
+    fn base_state(&self, _base: &str) -> Result<orq_core::BaseState, ToolError> {
+        Err(ToolError::Failed {
+            what: "git remote".into(),
+            detail: "stub".into(),
+        })
+    }
+}
+impl orq_core::RemoteBase for GitCli {
+    fn fetch_base(&self, _base: &str) -> Result<orq_core::BaseState, ToolError> {
+        Err(ToolError::Failed {
+            what: "git fetch".into(),
+            detail: "stub".into(),
+        })
+    }
+}

@@ -1,5 +1,8 @@
-//! Item 041: Shipcraft delivery data and the read-only report port.
-use crate::{JournalReader, Numbers, Refusal, ToolError, VcsDirs};
+//! Item 041: Shipcraft delivery data, the read-only report port, the join of its lines to
+//! the items by lock, its text and `report_numbers`.
+use crate::numbers::{duration_text, shown};
+use crate::{ItemNumbers, JournalReader, Numbers, Refusal, ToolError, VcsDirs};
+use std::fmt;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LockDelivery {
@@ -204,6 +207,8 @@ pub struct DeliveryNumbers {
     reason: Option<String>,
     skipped: Vec<u64>,
     items: Vec<ItemDelivery>,
+    /// The lines of a Shipcraft refusal, for the notices.
+    refusal: Vec<String>,
 }
 impl DeliveryNumbers {
     pub fn used(&self) -> bool {
@@ -226,12 +231,252 @@ impl DeliveryNumbers {
 pub trait ShipcraftReport {
     fn delivery(&self) -> Result<Option<DeliveryRead>, ToolError>;
 }
+
+/// `orq report`'s reads: the journal, then Shipcraft once (Behavior).
 pub fn report_numbers(
-    _project: &str,
-    _item: Option<&str>,
-    _dirs: &dyn VcsDirs,
-    _reader: &dyn JournalReader,
-    _shipcraft: &dyn ShipcraftReport,
+    project: &str,
+    item: Option<&str>,
+    dirs: &dyn VcsDirs,
+    reader: &dyn JournalReader,
+    shipcraft: &dyn ShipcraftReport,
 ) -> Result<Numbers, Refusal> {
-    Err(Refusal::new("orq", "stub", "stub", "stub"))
+    let numbers = crate::journal_numbers(project, item, dirs, reader)?;
+    Ok(numbers.with_delivery(shipcraft.delivery()))
+}
+
+const NO_CONFIG: &str = "the project has no .shipcraft.toml, so orq did not run shipcraft report";
+const NO_LOCK: &str = "orq recorded no lock for this item";
+const NO_LINE: &str = "shipcraft report has no line orq reads for this lock";
+const NOT_A_PATH: &str = "not a lock path of the form .shipcraft/locks/<id>.json";
+const NO_PR: &str = "shipcraft report lists no merged pull request with these locks (not merged, or merged where this machine's run log did not see it)";
+
+/// The id of `.shipcraft/locks/<id>.json`, when the value is exactly that.
+fn lock_id(value: &str) -> Option<&str> {
+    let id = value
+        .strip_prefix(".shipcraft/locks/")?
+        .strip_suffix(".json")?;
+    (!id.is_empty() && !id.contains('/')).then_some(id)
+}
+
+/// Line breaks folded as `Refusal::new` folds them, then control characters but tab dropped.
+fn folded(text: &str) -> String {
+    shown(&crate::one_line(text))
+}
+
+/// Joins Shipcraft's read to the items (Behavior).
+pub(crate) fn join(
+    items: &[ItemNumbers],
+    read: Result<Option<DeliveryRead>, ToolError>,
+) -> DeliveryNumbers {
+    let read = match read {
+        Ok(None) => {
+            return DeliveryNumbers {
+                used: false,
+                measured: false,
+                reason: Some(NO_CONFIG.into()),
+                skipped: vec![],
+                items: vec![],
+                refusal: vec![],
+            };
+        }
+        Ok(Some(read)) => read,
+        Err(error) => {
+            let (reason, refusal) = match error {
+                ToolError::Missing { program } => {
+                    (format!("{program} is not installed or not on PATH"), vec![])
+                }
+                ToolError::Refused(r) => (
+                    r.text().lines().next().unwrap_or_default().to_owned(),
+                    r.text().lines().map(shown).collect(),
+                ),
+                ToolError::Failed { what, detail } => (format!("{what} failed: {detail}"), vec![]),
+            };
+            let reason = folded(&reason);
+            return DeliveryNumbers {
+                used: true,
+                measured: false,
+                reason: Some(reason.clone()),
+                skipped: vec![],
+                items: items
+                    .iter()
+                    .map(|i| ItemDelivery {
+                        item: i.item().to_owned(),
+                        not_measured: Some(reason.clone()),
+                        locks: vec![],
+                        prs: vec![],
+                    })
+                    .collect(),
+                refusal,
+            };
+        }
+    };
+    // The first entry per id and per number wins.
+    let mut rows: Vec<&LockDelivery> = vec![];
+    for row in read.locks() {
+        if !rows.iter().any(|r| r.lock() == row.lock()) {
+            rows.push(row);
+        }
+    }
+    let mut prs: Vec<&PrDelivery> = vec![];
+    for pr in read.prs() {
+        if !prs.iter().any(|p| p.pr() == pr.pr()) {
+            prs.push(pr);
+        }
+    }
+    let joined = |lock: &str, recorded: bool| {
+        let row = rows.iter().find(|r| r.lock() == lock).map(|r| (*r).clone());
+        LockJoin {
+            lock: lock.to_owned(),
+            recorded,
+            not_measured: row.is_none().then(|| NO_LINE.to_owned()),
+            row,
+        }
+    };
+    let items = items
+        .iter()
+        .map(|item| {
+            if item.locks().is_empty() {
+                return ItemDelivery {
+                    item: item.item().to_owned(),
+                    not_measured: Some(NO_LOCK.into()),
+                    locks: vec![],
+                    prs: vec![],
+                };
+            }
+            let mut ids: Vec<&str> = vec![];
+            let mut locks: Vec<LockJoin> = vec![];
+            for value in item.locks() {
+                match lock_id(value) {
+                    Some(id) => {
+                        ids.push(id);
+                        locks.push(joined(id, true));
+                    }
+                    None => locks.push(LockJoin {
+                        lock: value.clone(),
+                        recorded: true,
+                        row: None,
+                        not_measured: Some(NOT_A_PATH.into()),
+                    }),
+                }
+            }
+            let item_prs: Vec<PrDelivery> = prs
+                .iter()
+                .filter(|p| p.locks().iter().any(|l| ids.contains(&l.as_str())))
+                .map(|p| (*p).clone())
+                .collect();
+            for pr in &item_prs {
+                for lock in pr.locks() {
+                    if !locks.iter().any(|l| l.lock == *lock) {
+                        locks.push(joined(lock, false));
+                    }
+                }
+            }
+            ItemDelivery {
+                item: item.item().to_owned(),
+                not_measured: None,
+                locks,
+                prs: item_prs,
+            }
+        })
+        .collect();
+    DeliveryNumbers {
+        used: true,
+        measured: true,
+        reason: None,
+        skipped: read.skipped().to_vec(),
+        items,
+        refusal: vec![],
+    }
+}
+
+impl DeliveryNumbers {
+    /// The refusal's lines, then one notice per skipped line (Behavior).
+    pub(crate) fn notices(&self) -> Vec<String> {
+        let mut notices = self.refusal.clone();
+        notices.extend(
+            self.skipped
+                .iter()
+                .map(|n| format!("orq: shipcraft report: skipped line {n}: not a line orq reads")),
+        );
+        notices
+    }
+}
+
+fn yes_no(value: Option<bool>) -> &'static str {
+    match value {
+        Some(true) => "yes",
+        Some(false) => "no",
+        None => "unknown",
+    }
+}
+
+fn secs_text(secs: Option<u64>) -> String {
+    secs.map_or("unknown".to_owned(), |s| {
+        duration_text(s.saturating_mul(1000))
+    })
+}
+
+fn joined_text(values: &[String]) -> String {
+    values
+        .iter()
+        .map(|v| shown(v))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+impl ItemDelivery {
+    /// The item's Shipcraft lines, each after a line break (Behavior).
+    pub(crate) fn write(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let Some(reason) = &self.not_measured {
+            return write!(f, "\n  shipcraft: not measured: {}", shown(reason));
+        }
+        for lock in &self.locks {
+            write!(f, "\n  shipcraft lock {}", shown(&lock.lock))?;
+            if !lock.recorded {
+                f.write_str(" (not recorded for this item)")?;
+            }
+            f.write_str(": ")?;
+            let Some(row) = &lock.row else {
+                write!(
+                    f,
+                    "not measured: {}",
+                    shown(lock.not_measured.as_deref().unwrap_or_default())
+                )?;
+                continue;
+            };
+            let kind = match (row.change_kind(), row.fixes_release()) {
+                ("fix", Some(release)) => format!("fix of {}", shown(release)),
+                ("fix", None) => "fix of an unknown release".to_owned(),
+                (kind, _) => shown(kind),
+            };
+            let (passed, refused, error) = row.reviews();
+            write!(
+                f,
+                "{kind}; {}; redos {}; reviews passed {passed}, refused {refused}, error {error}; first review approved {}; red to merge {}",
+                shown(row.state()),
+                row.redos(),
+                yes_no(row.first_review_approved()),
+                secs_text(row.red_to_merge())
+            )?;
+            if !row.unobserved().is_empty() {
+                write!(f, "; unobserved {}", joined_text(row.unobserved()))?;
+            }
+        }
+        for pr in &self.prs {
+            write!(
+                f,
+                "\n  shipcraft pr {}: review rounds {}, changes requested {}, first round approved {}; red to merge {}; locks {}",
+                pr.pr(),
+                pr.rounds(),
+                pr.changes_requested(),
+                yes_no(pr.first_round_approved()),
+                secs_text(pr.red_to_merge()),
+                joined_text(pr.locks())
+            )?;
+        }
+        if self.prs.is_empty() {
+            write!(f, "\n  shipcraft pr: not measured: {NO_PR}")?;
+        }
+        Ok(())
+    }
 }

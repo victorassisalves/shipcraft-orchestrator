@@ -285,8 +285,14 @@ impl Numbers {
     pub fn delivery(&self) -> Option<&DeliveryNumbers> {
         self.delivery.as_ref()
     }
-    pub fn with_delivery(self, _read: Result<Option<DeliveryRead>, ToolError>) -> Numbers {
-        self
+    /// Pure. Joins Shipcraft's read to the items (Behavior). The journal's part is unchanged.
+    /// A later call replaces an earlier one.
+    pub fn with_delivery(self, read: Result<Option<DeliveryRead>, ToolError>) -> Numbers {
+        let delivery = crate::delivery::join(&self.items, read);
+        Numbers {
+            delivery: Some(delivery),
+            ..self
+        }
     }
     pub fn path(&self) -> &str {
         &self.path
@@ -358,13 +364,19 @@ impl Numbers {
                 .collect(),
         }
     }
-    /// One `orq: journal: skipped line <n> of <path>: not a row orq reads` per skipped line.
+    /// One `orq: journal: skipped line <n> of <path>: not a row orq reads` per skipped line,
+    /// then Shipcraft's notices (item 041).
     pub fn notices(&self) -> Vec<String> {
         let path = shown(&self.path);
-        self.skipped
+        let mut notices: Vec<String> = self
+            .skipped
             .iter()
             .map(|n| format!("orq: journal: skipped line {n} of {path}: not a row orq reads"))
-            .collect()
+            .collect();
+        if let Some(delivery) = &self.delivery {
+            notices.extend(delivery.notices());
+        }
+        notices
     }
 }
 
@@ -582,9 +594,13 @@ impl fmt::Display for Numbers {
             "\norq report: items {}, attempts {attempts}, skipped lines {skipped}",
             self.items.len()
         )?;
-        for item in &self.items {
+        let delivery = self.delivery.as_ref().filter(|d| d.used());
+        for (index, item) in self.items.iter().enumerate() {
             f.write_str("\n")?;
             item.write(f)?;
+            if let Some(joined) = delivery.and_then(|d| d.items().get(index)) {
+                joined.write(f)?;
+            }
         }
         for line in NOT_MEASURED {
             write!(f, "\nnot measured: {line}")?;

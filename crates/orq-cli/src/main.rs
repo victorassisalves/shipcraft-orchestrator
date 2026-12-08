@@ -909,8 +909,9 @@ fn run(args: &[String]) -> ExitCode {
     }
 }
 
-/// `orq report <project> [<item>] [--json]` (item 019): reads the journal only, starts no
-/// session and installs no signal handler.
+/// `orq report <project> [<item>] [--json]` (item 019): reads the journal, then
+/// `shipcraft report --json` once (item 041); starts no session and installs no signal
+/// handler.
 fn report(args: &[String]) -> ExitCode {
     let mut json = false;
     let mut positional = Vec::new();
@@ -929,13 +930,15 @@ fn report(args: &[String]) -> ExitCode {
         _ => return report_usage(),
     };
     let git = GitCli::new(Path::new(project));
-    let numbers = match orq_core::journal_numbers(project, item, &git, &JournalFiles::new()) {
-        Ok(numbers) => numbers,
-        Err(refusal) => {
-            eprintln!("{refusal}");
-            return ExitCode::from(1);
-        }
-    };
+    let shipcraft = ShipcraftCli::new(Path::new(project));
+    let numbers =
+        match orq_core::report_numbers(project, item, &git, &JournalFiles::new(), &shipcraft) {
+            Ok(numbers) => numbers,
+            Err(refusal) => {
+                eprintln!("{refusal}");
+                return ExitCode::from(1);
+            }
+        };
     {
         let mut stderr = std::io::stderr().lock();
         for notice in numbers.notices() {
@@ -1091,7 +1094,60 @@ fn item_json(item: &ItemNumbers) -> Value {
     })
 }
 
-/// `orq report --json`'s document, version 1 (item 019, "The JSON document").
+/// One lock of `"shipcraft"`'s items (item 041); every key from `"change_kind"` on is null
+/// without a row.
+fn lock_join_json(lock: &orq_core::LockJoin) -> Value {
+    let row = lock.row();
+    json!({
+        "lock": lock.lock(),
+        "recorded": lock.recorded(),
+        "not_measured": lock.not_measured(),
+        "change_kind": row.map(|r| r.change_kind()),
+        "fixes_release": row.and_then(|r| r.fixes_release()),
+        "state": row.map(|r| r.state()),
+        "redos": row.map(|r| r.redos()),
+        "reviews": row.map(|r| {
+            let (passed, refused, error) = r.reviews();
+            json!({"passed": passed, "refused": refused, "error": error})
+        }),
+        "first_review_approved": row.and_then(|r| r.first_review_approved()),
+        "red_to_merge": row.and_then(|r| r.red_to_merge()),
+        "unobserved": row.map(|r| r.unobserved()),
+    })
+}
+
+fn pr_delivery_json(pr: &orq_core::PrDelivery) -> Value {
+    json!({
+        "pr": pr.pr(),
+        "locks": pr.locks(),
+        "rounds": pr.rounds(),
+        "changes_requested": pr.changes_requested(),
+        "first_round_approved": pr.first_round_approved(),
+        "red_to_merge": pr.red_to_merge(),
+    })
+}
+
+/// The top-level `"shipcraft"` key (item 041).
+fn delivery_json(delivery: Option<&orq_core::DeliveryNumbers>) -> Value {
+    let Some(delivery) = delivery else {
+        return Value::Null;
+    };
+    json!({
+        "used": delivery.used(),
+        "measured": delivery.measured(),
+        "reason": delivery.reason(),
+        "skipped_lines": delivery.skipped(),
+        "items": delivery.items().iter().map(|item| json!({
+            "item": item.item(),
+            "not_measured": item.not_measured(),
+            "locks": item.locks().iter().map(lock_join_json).collect::<Vec<_>>(),
+            "prs": item.prs().iter().map(pr_delivery_json).collect::<Vec<_>>(),
+        })).collect::<Vec<_>>(),
+    })
+}
+
+/// `orq report --json`'s document, version 1 (item 019, "The JSON document"; item 041
+/// adds `"shipcraft"`).
 fn report_json(numbers: &Numbers) -> Value {
     json!({
         "schema": "orq-report",
@@ -1100,6 +1156,7 @@ fn report_json(numbers: &Numbers) -> Value {
         "skipped_lines": numbers.skipped(),
         "items": numbers.items().iter().map(item_json).collect::<Vec<_>>(),
         "not_measured": NOT_MEASURED,
+        "shipcraft": delivery_json(numbers.delivery()),
     })
 }
 

@@ -718,11 +718,239 @@ impl orq_core::ShipcraftRedo for ShipcraftCli {
     }
 }
 
+const REPORT: &str = "shipcraft report";
+
+fn report_failed(detail: impl Into<String>) -> ToolError {
+    ToolError::Failed {
+        what: REPORT.into(),
+        detail: detail.into(),
+    }
+}
+
+/// An integer from 0 to `u64::MAX`; a float or a negative number is not one.
+fn uint(value: &serde_json::Value) -> Option<u64> {
+    value.as_u64()
+}
+
+fn uint32(value: &serde_json::Value) -> Option<u32> {
+    u32::try_from(value.as_u64()?).ok()
+}
+
+/// A bool or null; `None` when the value is neither.
+fn opt_bool(value: &serde_json::Value) -> Option<Option<bool>> {
+    if value.is_null() {
+        Some(None)
+    } else {
+        value.as_bool().map(Some)
+    }
+}
+
+/// An integer from 0 to `u64::MAX` or null; `None` when the value is neither.
+fn opt_uint(value: &serde_json::Value) -> Option<Option<u64>> {
+    if value.is_null() {
+        Some(None)
+    } else {
+        uint(value).map(Some)
+    }
+}
+
+fn strings(value: &serde_json::Value) -> Option<Vec<&str>> {
+    value
+        .as_array()?
+        .iter()
+        .map(serde_json::Value::as_str)
+        .collect()
+}
+
+/// A `lock` line with every key orq reads, each with its type.
+fn lock_line(line: &serde_json::Map<String, serde_json::Value>) -> Option<orq_core::LockDelivery> {
+    let lock = line.get("lock")?.as_str().filter(|l| !l.is_empty())?;
+    let change_kind = line.get("change_kind")?.as_str()?;
+    let state = line.get("state")?.as_str()?;
+    let redos = uint32(line.get("redos")?)?;
+    let reviews = line.get("reviews")?.as_object()?;
+    let passed = uint32(reviews.get("passed")?)?;
+    let refused = uint32(reviews.get("refused")?)?;
+    let error = uint32(reviews.get("error")?)?;
+    let approved = opt_bool(line.get("first_review_approved")?)?;
+    let release = line.get("fixes_release")?;
+    let release = if release.is_null() {
+        None
+    } else {
+        Some(release.as_str()?)
+    };
+    let red_to_merge = opt_uint(line.get("red_to_merge")?)?;
+    let unobserved = strings(line.get("unobserved")?)?;
+    let mut row = orq_core::LockDelivery::new(lock, change_kind, state)
+        .with_redos(redos)
+        .with_reviews(passed, refused, error)
+        .with_unobserved(&unobserved);
+    if let Some(release) = release {
+        row = row.with_fixes_release(release);
+    }
+    if let Some(approved) = approved {
+        row = row.with_first_review_approved(approved);
+    }
+    if let Some(secs) = red_to_merge {
+        row = row.with_red_to_merge(secs);
+    }
+    Some(row)
+}
+
+/// A `merged_pr` line with every key orq reads, each with its type.
+fn pr_line(line: &serde_json::Map<String, serde_json::Value>) -> Option<orq_core::PrDelivery> {
+    let pr = uint(line.get("pr")?)?;
+    let locks = strings(line.get("locks")?)?;
+    let rounds = uint32(line.get("rounds")?)?;
+    let changes_requested = uint32(line.get("changes_requested")?)?;
+    let approved = opt_bool(line.get("first_round_approved")?)?;
+    let red_to_merge = opt_uint(line.get("red_to_merge")?)?;
+    let mut row = orq_core::PrDelivery::new(pr, &locks, rounds, changes_requested);
+    if let Some(approved) = approved {
+        row = row.with_first_round_approved(approved);
+    }
+    if let Some(secs) = red_to_merge {
+        row = row.with_red_to_merge(secs);
+    }
+    Some(row)
+}
+
+/// `shipcraft report --json`'s stdout, read as item 041's Behavior says.
+fn parse_report(stdout: &str) -> Result<orq_core::DeliveryRead, ToolError> {
+    let mut lines = stdout.split('\n');
+    let meta = serde_json::from_str::<serde_json::Value>(lines.next().unwrap_or_default())
+        .ok()
+        .and_then(|v| match v {
+            serde_json::Value::Object(map) => Some(map),
+            _ => None,
+        })
+        .filter(|map| map.get("kind").and_then(serde_json::Value::as_str) == Some("meta"))
+        .ok_or_else(|| report_failed("its first line is not a meta line"))?;
+    if let Some(version) = meta.get("version")
+        && version.as_u64() != Some(1)
+    {
+        return Err(report_failed(format!(
+            "its meta line has version {version}; this orq reads lines with no version or version 1"
+        )));
+    }
+    if meta.get("first_at").is_some_and(serde_json::Value::is_null) {
+        return Err(report_failed(
+            "its meta line's first_at is null: shipcraft recorded no run on this machine, so its redos and review counts were not observed",
+        ));
+    }
+    let mut locks: Vec<orq_core::LockDelivery> = vec![];
+    let mut prs: Vec<orq_core::PrDelivery> = vec![];
+    let mut skipped: Vec<u64> = vec![];
+    let (mut first_lock, mut first_pr): (Option<u64>, Option<u64>) = (None, None);
+    for (number, line) in (2u64..).zip(lines) {
+        if line.is_empty() {
+            continue;
+        }
+        let Some(map) = serde_json::from_str::<serde_json::Value>(line)
+            .ok()
+            .and_then(|v| match v {
+                serde_json::Value::Object(map) => Some(map),
+                _ => None,
+            })
+        else {
+            skipped.push(number);
+            continue;
+        };
+        let Some(kind) = map.get("kind").and_then(serde_json::Value::as_str) else {
+            skipped.push(number);
+            continue;
+        };
+        match kind {
+            "lock" => {
+                first_lock.get_or_insert(number);
+                match lock_line(&map) {
+                    Some(row) if !locks.iter().any(|l| l.lock() == row.lock()) => locks.push(row),
+                    _ => skipped.push(number),
+                }
+            }
+            "merged_pr" => {
+                first_pr.get_or_insert(number);
+                match pr_line(&map) {
+                    Some(row) if !prs.iter().any(|p| p.pr() == row.pr()) => prs.push(row),
+                    _ => skipped.push(number),
+                }
+            }
+            _ => {}
+        }
+    }
+    if let Some(n) = first_lock
+        && locks.is_empty()
+    {
+        return Err(report_failed(format!(
+            "orq reads none of its lock lines; the first is line {n}"
+        )));
+    }
+    if let Some(n) = first_pr
+        && prs.is_empty()
+    {
+        return Err(report_failed(format!(
+            "orq reads none of its merged_pr lines; the first is line {n}"
+        )));
+    }
+    Ok(orq_core::DeliveryRead::new(locks, prs, skipped))
+}
+
+/// Item 041: `shipcraft report --json` in the project, read only; nothing runs without a
+/// `.shipcraft.toml`.
 impl orq_core::ShipcraftReport for ShipcraftCli {
     fn delivery(&self) -> Result<Option<orq_core::DeliveryRead>, ToolError> {
-        Err(ToolError::Failed {
-            what: "stub".into(),
-            detail: "stub".into(),
-        })
+        let path = self.project.join(CONFIG);
+        match std::fs::metadata(&path) {
+            Ok(meta) if meta.is_file() => {}
+            Ok(_) => {
+                return Err(config_failed(format!("{} is not a file", path.display())));
+            }
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(e) => {
+                return Err(config_failed(format!(
+                    "cannot read {}: {e}",
+                    path.display()
+                )));
+            }
+        }
+        let output = match Command::new(&self.program)
+            .args(["report", "--json"])
+            .current_dir(&self.project)
+            .stdin(std::process::Stdio::null())
+            .output()
+        {
+            Ok(output) => output,
+            Err(e) if e.kind() == ErrorKind::NotFound => {
+                return Err(ToolError::Missing {
+                    program: self.program.to_string_lossy().into_owned(),
+                });
+            }
+            Err(e) => {
+                return Err(report_failed(format!(
+                    "cannot run {}: {e}",
+                    self.program.display()
+                )));
+            }
+        };
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        match output.status.code() {
+            Some(0) => parse_report(&stdout).map(Some),
+            Some(1) => match refusal(&stderr) {
+                Some(refusal) => Err(ToolError::Refused(refusal)),
+                None => Err(report_failed(format!(
+                    "exited with 1 without a refusal; stderr: {}",
+                    stderr.trim_end()
+                ))),
+            },
+            Some(code) => Err(report_failed(format!(
+                "exited with {code}; stderr: {}",
+                stderr.trim_end()
+            ))),
+            None => Err(report_failed(format!(
+                "ended by a signal; stderr: {}",
+                stderr.trim_end()
+            ))),
+        }
     }
 }

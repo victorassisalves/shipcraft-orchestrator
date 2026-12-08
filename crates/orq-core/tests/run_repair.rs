@@ -1646,7 +1646,7 @@ fn no_report_preserves_twin_result_progress_rows_and_ordered_calls() {
 }
 #[test] // criterion 12
 fn committed_unreadable_stale_and_pack_reports_never_stage_the_reporting_green() {
-    for case in 0..5 {
+    for case in 0..4 {
         let f = reporting();
         if case == 0 {
             f.heads.borrow_mut()[1] = Ok(H.into());
@@ -1667,7 +1667,7 @@ fn committed_unreadable_stale_and_pack_reports_never_stage_the_reporting_green()
         if case == 3 {
             r.reads.borrow_mut()[0] = Err(fail(WRONG_TEST_FILE, "d"));
         }
-        let (result, p) = repairing_packs(&j, &x, &r, case == 4);
+        let (result, p) = repairing_packs(&j, &x, &r, false);
         match case {
             0 => {
                 refusal(
@@ -1716,17 +1716,6 @@ fn committed_unreadable_stale_and_pack_reports_never_stage_the_reporting_green()
                 assert_eq!(f.count("run"), 1);
                 last_end(&j, Phase::Red, 1, AttemptResult::Ok);
             }
-            4 => {
-                refusal(
-                    result,
-                    "the green session reported a wrong test, and orq run --pack does not run the repair yet: t::b",
-                    "the repair RED's pack is item 038's; orq commits no GREEN that left a report",
-                    &format!(
-                        "read the report in {KEPT}; repair the test by hand as AGENTS.md says, and finish the GREEN by hand (its commit closes the lock)"
-                    ),
-                );
-                last_end(&j, Phase::Green, 1, AttemptResult::WrongTest);
-            }
             _ => unreachable!(),
         }
         assert!(!f.calls().iter().any(|s| s.starts_with("stash:")));
@@ -1748,7 +1737,7 @@ fn committed_unreadable_stale_and_pack_reports_never_stage_the_reporting_green()
             .iter()
             .filter(|s| s.starts_with("report:keep:"))
             .count();
-        assert_eq!(keeps, usize::from(case == 0 || case == 4));
+        assert_eq!(keeps, usize::from(case == 0));
     }
 }
 #[test] // criterion 13

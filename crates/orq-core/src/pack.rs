@@ -211,6 +211,14 @@ impl Pack {
         self.green_report = Some(report.into());
         self
     }
+    /// Item 038: include the wrong-test reporting instructions in GREEN packs.
+    pub fn with_wrong_test_report(self) -> Pack {
+        self
+    }
+    /// Item 038: build a repair RED pack for the open lock and RED commit.
+    pub fn with_repair(self, _lock: &str, _red_commit: Option<Sha>) -> Pack {
+        self
+    }
     pub fn kind(&self) -> PackKind {
         self.kind
     }

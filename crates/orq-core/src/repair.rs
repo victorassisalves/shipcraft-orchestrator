@@ -193,6 +193,16 @@ pub trait WrongTestStore {
         item: &str,
         attempt: u32,
     ) -> Result<PathBuf, ToolError>;
+    /// Item 038: find the report kept for this GREEN attempt, if any.
+    fn kept_report(
+        &self,
+        common_dir: &Path,
+        item: &str,
+        attempt: u32,
+    ) -> Result<Option<PathBuf>, ToolError> {
+        let _ = (common_dir, item, attempt);
+        Ok(None)
+    }
 }
 
 /// Port: git's stash for the repair. Never gains a required method.
@@ -349,4 +359,16 @@ pub fn repairs_since_red(rows: &[JournalRow], item: &str) -> u32 {
         .filter(|row| red(row) == Some(true))
         .count();
     u32::try_from(count).unwrap_or(u32::MAX)
+}
+
+/// Item 038: the refusal after a signal interrupts a wrong-test repair.
+pub fn interrupted_repair_refusal(
+    _signal: &str,
+    _session: Option<(Phase, &str)>,
+    _branch: &str,
+    _stash: Option<Sha>,
+    _repaired: Option<Sha>,
+    _report: &str,
+) -> Refusal {
+    unimplemented!()
 }

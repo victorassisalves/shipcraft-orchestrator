@@ -303,18 +303,33 @@ impl ProjectView {
     pub fn items(&self) -> &[ItemStatus] {
         &self.items
     }
-    /// `None` with a problem.
+    /// `None` with a problem. A base that is behind, or that cannot be read, makes the
+    /// project's base stale (item 031).
     pub fn facts(&self) -> Option<ProjectFacts> {
         if self.problem.is_some() {
             return None;
         }
-        Some(
-            self.items
-                .iter()
-                .fold(ProjectFacts::new(&self.name), |facts, item| {
-                    facts.with_item(item.facts())
-                }),
-        )
+        let facts = self
+            .items
+            .iter()
+            .fold(ProjectFacts::new(&self.name), |facts, item| {
+                facts.with_item(item.facts())
+            });
+        if self.base_stale() {
+            Some(facts.with_stale_base())
+        } else {
+            Some(facts)
+        }
+    }
+    fn base_stale(&self) -> bool {
+        matches!(self.base_state, Some(crate::BaseState::Behind(_))) || self.base_error.is_some()
+    }
+    /// The base was compared with a fetched `origin/main`, or its read failed (item 031).
+    fn base_checked(&self) -> bool {
+        matches!(
+            self.base_state,
+            Some(crate::BaseState::Current | crate::BaseState::Behind(_))
+        ) || self.base_error.is_some()
     }
     fn item(&self, id: &str) -> Option<&ItemStatus> {
         self.items.iter().find(|item| item.id == id)
@@ -541,7 +556,6 @@ pub fn gather_project(
     ids: &[&str],
     ports: &StatusPorts<'_>,
 ) -> ProjectView {
-    let _ = ports.base_read;
     let mut view = ProjectView {
         name: project.name().into(),
         path: project.path().unwrap_or(Path::new("")).into(),
@@ -556,6 +570,12 @@ pub fn gather_project(
         Ok(read) => {
             view.items = read.items;
             view.main_branch = read.main_branch;
+            if let Some(base_read) = ports.base_read {
+                match base_read.base_state(crate::BASE_BRANCH) {
+                    Ok(state) => view.base_state = Some(state),
+                    Err(e) => view.base_error = Some(tool(&e)),
+                }
+            }
         }
         Err(problem) => {
             let mut sorted: Vec<&str> = ids.to_vec();
@@ -790,6 +810,14 @@ impl fmt::Display for StatusView {
                 line.push_str(": ");
                 line.push_str(&held.join(", "));
             }
+            if let Some(crate::BaseState::Behind(n)) = project.base_state {
+                line.push_str(&format!(
+                    "; stale base: main is {} behind the last fetched origin/main",
+                    crate::stale_base::commits(n)
+                ));
+            } else if let Some(error) = &project.base_error {
+                line.push_str(&format!("; stale base cannot be read: {}", shown(error)));
+            }
             lines.push(line);
         }
         for kind in [SlotKind::Session, SlotKind::Runner] {
@@ -857,7 +885,15 @@ impl fmt::Display for StatusView {
             }
             lines.push(line);
         }
-        lines.push("stale base: not checked; orq status never fetches".into());
+        if self.projects.iter().any(ProjectView::base_checked) {
+            lines.push(
+                "stale base: checked against the last fetched origin/main; orq status never \
+                 fetches"
+                    .into(),
+            );
+        } else {
+            lines.push("stale base: not checked; orq status never fetches".into());
+        }
         f.write_str(&lines.join("\n"))
     }
 }
@@ -937,7 +973,7 @@ fn status_entry(
                 StatusEntry::waits(entry, "started_already", "waits: started already".into())
             }
             WaitReason::StaleBase => {
-                StatusEntry::waits(entry, "stale_base", "waits: stale base".into())
+                StatusEntry::waits(entry, "stale_base", stale_base_text(project))
             }
             WaitReason::AreaHeld { holder, area } => {
                 let text = if area == "*" {
@@ -1008,6 +1044,28 @@ fn status_entry(
             }
         }
         EntryState::Done => StatusEntry::new(entry, "done", "done".into()),
+    }
+}
+
+/// The text of an entry that waits for its project's base (item 031).
+fn stale_base_text(project: Option<&ProjectView>) -> String {
+    let pull = |project: &ProjectView| {
+        format!(
+            "run git -C {} pull --ff-only",
+            shown(&project.path.display().to_string())
+        )
+    };
+    match project {
+        Some(project) => match (project.base_state, &project.base_error) {
+            (Some(crate::BaseState::Behind(n)), _) => format!(
+                "waits: stale base, main is {} behind the last fetched origin/main; {}",
+                crate::stale_base::commits(n),
+                pull(project)
+            ),
+            (_, Some(error)) => format!("waits: stale base, it cannot be read: {error}"),
+            _ => format!("waits: stale base; {}", pull(project)),
+        },
+        None => "waits: stale base".into(),
     }
 }
 

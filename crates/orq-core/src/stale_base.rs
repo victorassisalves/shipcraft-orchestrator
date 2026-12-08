@@ -12,11 +12,30 @@ pub enum BaseState {
     Behind(u32),
 }
 impl BaseState {
+    /// The JSON's `stale_base`: `not_checked`, `current` or `behind`.
     pub fn name(&self) -> &'static str {
-        "stub"
+        match self {
+            BaseState::NoOrigin | BaseState::NotFetched => "not_checked",
+            BaseState::Current => "current",
+            BaseState::Behind(_) => "behind",
+        }
     }
+    /// Why it is `not_checked`: `no origin remote` or `origin/main was never fetched`.
     pub fn detail(&self) -> Option<&'static str> {
-        None
+        match self {
+            BaseState::NoOrigin => Some("no origin remote"),
+            BaseState::NotFetched => Some("origin/main was never fetched"),
+            BaseState::Current | BaseState::Behind(_) => None,
+        }
+    }
+}
+
+/// `1 commit`, else `<n> commits`.
+pub(crate) fn commits(n: u32) -> String {
+    if n == 1 {
+        "1 commit".into()
+    } else {
+        format!("{n} commits")
     }
 }
 /// Port: read the last fetched base, without writing. Never gains a required method.

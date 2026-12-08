@@ -43,7 +43,7 @@ const STATUS_USAGE: &str = "orq: usage: orq status <file> [--json]";
 /// `orq queue`'s own usage line (item 030); `USAGE` stays as it is.
 const QUEUE_USAGE: &str = "orq: usage: orq queue <file> [--once]";
 /// The branch every item starts from in 0.1 (a later item adds `--base`).
-const BASE: &str = "main";
+const BASE: &str = orq_core::BASE_BRANCH;
 /// How long each agent session (the RED, the GREEN, or a mechanical item's one session) may run in 0.1.
 const SESSION_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 /// The sleep between two reads of the merge wait (item 009 choice 10).
@@ -1102,6 +1102,27 @@ fn gather_queue(
     (projects, sessions, runners)
 }
 
+/// The queue's fetch of one project's base: `GitCli::fetch_base` in its checkout (item 031).
+struct GitBaseFetch;
+impl orq_core::BaseFetch for GitBaseFetch {
+    fn fetch(
+        &self,
+        project: &orq_core::QueueProject,
+        base: &str,
+    ) -> Result<orq_core::BaseState, orq_core::ToolError> {
+        match project.path() {
+            Some(path) => orq_core::RemoteBase::fetch_base(&GitCli::new(path), base),
+            None => Err(orq_core::ToolError::Failed {
+                what: "git fetch".into(),
+                detail: format!(
+                    "the queue file gives no path for project {}",
+                    project.name()
+                ),
+            }),
+        }
+    }
+}
+
 /// `gather_queue`'s project part: every project of the queue file, read without writing and
 /// with no slot probe (items 028 and 030).
 fn gather_projects(spec: &QueueSpec, extra: &[(&str, &str)]) -> Vec<ProjectView> {
@@ -1130,7 +1151,8 @@ fn gather_projects(spec: &QueueSpec, extra: &[(&str, &str)]) -> Vec<ProjectView>
             gather_project(
                 project,
                 &ids,
-                &StatusPorts::new(&git, &journal, &journal, &item_locks, &items),
+                &StatusPorts::new(&git, &journal, &journal, &item_locks, &items)
+                    .with_base_read(&git),
             )
         })
         .collect()
@@ -1233,7 +1255,8 @@ fn queue(args: &[String]) -> ExitCode {
         &children,
         &SystemClock,
         &SystemClock,
-    );
+    )
+    .with_base_fetch(&GitBaseFetch);
     let mut out = |line: &str| {
         let mut stdout = std::io::stdout().lock();
         // A closed stdout is not an error of the queue.
@@ -1352,7 +1375,20 @@ fn status_json(spec: &QueueSpec, view: &StatusView) -> Value {
                 "name": name,
                 "path": project.path().display().to_string(),
                 "problem": project.problem(),
-                "stale_base": "not_checked",
+                "stale_base": match (project.base_state(), project.base_error()) {
+                    (Some(state), _) => state.name(),
+                    (None, Some(_)) => "unknown",
+                    (None, None) => "not_checked",
+                },
+                "stale_base_behind": match project.base_state() {
+                    Some(orq_core::BaseState::Current) => Some(0),
+                    Some(orq_core::BaseState::Behind(n)) => Some(n),
+                    _ => None,
+                },
+                "stale_base_detail": match (project.base_state(), project.base_error()) {
+                    (Some(state), _) => state.detail().map(str::to_owned),
+                    (None, error) => error.map(str::to_owned),
+                },
                 "wip": {"used": view.project_wip_used(name), "allowed": project.wip()},
                 "in_progress": in_progress,
                 "items": project

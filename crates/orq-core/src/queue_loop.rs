@@ -1,7 +1,8 @@
 //! Item 030: the queue loop and its ports (ADR-004).
 use crate::{
-    Clock, ProjectFacts, ProjectView, QueueSource, QueueSpec, QueueStart, Refusal, StartKind,
-    StartedHere, Timestamp, ToolError, WallClock, plan_queue_failing_closed,
+    BASE_BRANCH, BaseFetch, BaseState, Clock, EntryState, ProjectFacts, ProjectView, QueuePlan,
+    QueueProject, QueueSource, QueueSpec, QueueStart, Refusal, StartKind, StartedHere, Timestamp,
+    ToolError, WaitReason, WallClock, plan_queue_failing_closed,
 };
 use std::ffi::OsString;
 use std::fmt;
@@ -110,7 +111,7 @@ pub trait Children {
 pub struct QueueFactsRead {
     facts: Vec<ProjectFacts>,
     problems: Vec<(String, String)>,
-    bases: Vec<(String, Result<crate::BaseState, String>)>,
+    bases: Vec<(String, Result<BaseState, String>)>,
 }
 impl QueueFactsRead {
     pub fn new(facts: Vec<ProjectFacts>) -> Self {
@@ -120,11 +121,11 @@ impl QueueFactsRead {
             bases: vec![],
         }
     }
-    pub fn with_base(mut self, project: &str, base: Result<crate::BaseState, String>) -> Self {
+    pub fn with_base(mut self, project: &str, base: Result<BaseState, String>) -> Self {
         self.bases.push((project.into(), base));
         self
     }
-    pub fn bases(&self) -> &[(String, Result<crate::BaseState, String>)] {
+    pub fn bases(&self) -> &[(String, Result<BaseState, String>)] {
         &self.bases
     }
     pub fn with_problem(mut self, project: &str, problem: &str) -> Self {
@@ -142,14 +143,22 @@ impl QueueFactsRead {
     }
 }
 /// Item 028's `status_view` rule: the facts of each view that has some, and each problem.
+/// Item 031: also each view's base read, in order.
 pub fn queue_facts_of(views: &[ProjectView]) -> QueueFactsRead {
     let facts = views.iter().filter_map(ProjectView::facts).collect();
-    views
+    let read = views
         .iter()
         .filter_map(|view| view.problem().map(|problem| (view.name(), problem)))
         .fold(QueueFactsRead::new(facts), |read, (name, problem)| {
             read.with_problem(name, problem)
-        })
+        });
+    views.iter().fold(read, |read, view| {
+        match (view.base_state(), view.base_error()) {
+            (Some(state), _) => read.with_base(view.name(), Ok(state)),
+            (None, Some(error)) => read.with_base(view.name(), Err(error.into())),
+            (None, None) => read,
+        }
+    })
 }
 /// `orq queue`'s refusal when `marker` is set (item 030).
 pub fn queue_session_refusal(marker: &str) -> Refusal {
@@ -224,7 +233,7 @@ pub struct QueuePorts<'a> {
     children: &'a dyn Children,
     clock: &'a dyn Clock,
     wall: &'a dyn WallClock,
-    base_fetch: Option<&'a dyn crate::BaseFetch>,
+    base_fetch: Option<&'a dyn BaseFetch>,
 }
 impl<'a> QueuePorts<'a> {
     pub fn new(
@@ -247,7 +256,7 @@ impl<'a> QueuePorts<'a> {
             base_fetch: None,
         }
     }
-    pub fn with_base_fetch(mut self, fetch: &'a dyn crate::BaseFetch) -> Self {
+    pub fn with_base_fetch(mut self, fetch: &'a dyn BaseFetch) -> Self {
         self.base_fetch = Some(fetch);
         self
     }
@@ -285,6 +294,8 @@ struct Run<'p, 'o> {
     listing_works: bool,
     gather_works: bool,
     started_in_plan: bool,
+    /// Item 031: the last stale-base line printed per project.
+    kept: Vec<(String, String)>,
 }
 
 impl Run<'_, '_> {
@@ -359,14 +370,22 @@ impl Run<'_, '_> {
             .iter()
             .map(|s| StartedHere::new(s.start.clone(), s.alive))
             .collect();
-        let plan = plan_queue_failing_closed(
+        let unread = read.unread() || !self.listing_works;
+        let mut plan = plan_queue_failing_closed(
             self.spec.entries(),
             self.spec.projects(),
             read.facts(),
             &self.spec.limits(),
             &started_here,
-            read.unread() || !self.listing_works,
+            unread,
         );
+        // Item 031: the stale-base gate.
+        if let Some(fetch) = ports.base_fetch
+            && self.stopping.is_none()
+        {
+            self.base_lines(&read, &plan);
+            plan = self.base_gate(fetch, &read, plan, &started_here, unread);
+        }
         // 4. The starts.
         self.started_in_plan = false;
         for start in plan.starts() {
@@ -434,6 +453,183 @@ impl Run<'_, '_> {
                 }
             }
         }
+    }
+
+    /// Item 031: prints `text` for `project` unless it is the last one printed for it.
+    fn base_line(&mut self, project: &str, text: String) {
+        if self
+            .kept
+            .iter()
+            .any(|(p, kept)| p == project && *kept == text)
+        {
+            return;
+        }
+        self.line(&text);
+        self.forget(project);
+        self.kept.push((project.into(), text));
+    }
+
+    fn forget(&mut self, project: &str) {
+        self.kept.retain(|(p, _)| p != project);
+    }
+
+    fn project_path(&self, project: &str) -> String {
+        self.spec
+            .projects()
+            .iter()
+            .find(|p| p.name() == project)
+            .and_then(QueueProject::path)
+            .map(shown)
+            .unwrap_or_default()
+    }
+
+    fn stale_line(&self, project: &str, n: u32) -> String {
+        format!(
+            "orq queue: project {project} waits for its base: main is {} behind the last fetched origin/main; nothing fresh starts in {project} until git -C {} pull --ff-only",
+            crate::stale_base::commits(n),
+            self.project_path(project)
+        )
+    }
+
+    fn unread_line(project: &str, e: &str) -> String {
+        format!(
+            "orq queue: project {project} waits for its base: {e}; nothing fresh starts in {project} until it can be read"
+        )
+    }
+
+    /// Item 031, step 2a: the lines the gathered bases give.
+    fn base_lines(&mut self, read: &QueueFactsRead, plan: &QueuePlan) {
+        for (project, base) in read.bases() {
+            let waits = plan.entries().iter().any(|planned| {
+                planned.entry().project() == project
+                    && matches!(planned.state(), EntryState::Waits(WaitReason::StaleBase))
+            });
+            match base {
+                Ok(BaseState::Behind(n)) if waits => {
+                    let text = self.stale_line(project, *n);
+                    self.base_line(project, text);
+                }
+                Err(e) if waits => self.base_line(project, Self::unread_line(project, e)),
+                _ if waits => {}
+                Ok(BaseState::Current | BaseState::NoOrigin) => self.forget(project),
+                _ => {}
+            }
+        }
+    }
+
+    /// Item 031, step 3a: fetches the projects of the plan's fresh starts, plans again
+    /// while a fetch holds one, and returns the last plan.
+    fn base_gate(
+        &mut self,
+        fetch: &dyn BaseFetch,
+        read: &QueueFactsRead,
+        mut plan: QueuePlan,
+        started_here: &[StartedHere],
+        unread: bool,
+    ) -> QueuePlan {
+        let base_of = |project: &str| {
+            read.bases()
+                .iter()
+                .find(|(p, _)| p == project)
+                .map(|(_, base)| base.clone())
+        };
+        let mut fetched: Vec<String> = Vec::new();
+        let mut stale: Vec<String> = Vec::new();
+        let mut failed: Vec<(String, String)> = Vec::new();
+        loop {
+            let mut todo: Vec<String> = Vec::new();
+            for start in plan.starts() {
+                let project = start.project();
+                if start.kind() != StartKind::Fresh
+                    || todo.iter().any(|p| p == project)
+                    || fetched.iter().any(|p| p == project)
+                    || base_of(project) == Some(Ok(BaseState::NoOrigin))
+                {
+                    continue;
+                }
+                todo.push(project.to_string());
+            }
+            if todo.is_empty() {
+                break;
+            }
+            let mut added = false;
+            for project in todo {
+                fetched.push(project.clone());
+                let Some(queued) = self
+                    .spec
+                    .projects()
+                    .iter()
+                    .find(|p| p.name() == project)
+                    .cloned()
+                else {
+                    continue;
+                };
+                match fetch.fetch(&queued, BASE_BRANCH) {
+                    Ok(BaseState::Behind(n)) => {
+                        let text = self.stale_line(&project, n);
+                        self.base_line(&project, text);
+                        stale.push(project);
+                        added = true;
+                    }
+                    Ok(BaseState::Current | BaseState::NoOrigin) => self.forget(&project),
+                    Ok(_) => {
+                        let text = Self::unread_line(&project, "origin/main was never fetched");
+                        self.base_line(&project, text);
+                        stale.push(project);
+                        added = true;
+                    }
+                    Err(e) if matches!(&e, ToolError::Failed { what, .. } if what == "git fetch") =>
+                    {
+                        let why = crate::status::tool(&e);
+                        match base_of(&project) {
+                            None | Some(Ok(BaseState::NotFetched)) => {
+                                let text = format!(
+                                    "orq queue: project {project} waits for its base: origin/main was never fetched, and {why}; nothing fresh starts in {project} until a fetch works"
+                                );
+                                self.base_line(&project, text);
+                                stale.push(project);
+                                added = true;
+                            }
+                            _ => failed.push((project, why)),
+                        }
+                    }
+                    Err(e) => {
+                        let text = Self::unread_line(&project, &crate::status::tool(&e));
+                        self.base_line(&project, text);
+                        stale.push(project);
+                        added = true;
+                    }
+                }
+            }
+            if !added {
+                break;
+            }
+            let mut facts = read.facts().to_vec();
+            facts.extend(
+                stale
+                    .iter()
+                    .map(|project| ProjectFacts::new(project).with_stale_base()),
+            );
+            plan = plan_queue_failing_closed(
+                self.spec.entries(),
+                self.spec.projects(),
+                &facts,
+                &self.spec.limits(),
+                started_here,
+                unread,
+            );
+        }
+        if !failed.is_empty() {
+            let parts: Vec<String> = failed
+                .iter()
+                .map(|(project, why)| format!("{project}: {why}"))
+                .collect();
+            self.line(&format!(
+                "orq queue: cannot fetch origin main; the last fetched origin/main decides, and main is not behind it: {}",
+                parts.join("; ")
+            ));
+        }
+        plan
     }
 
     /// Step 4.1: one look at each alive child, in start order; true when one ended.
@@ -633,7 +829,6 @@ pub fn queue_loop(
     ports: &QueuePorts<'_>,
     out: &mut dyn FnMut(&str),
 ) -> Result<QueueEnd, Refusal> {
-    let _ = ports.base_fetch;
     let _guard = take_queue_lock(spec, ports)?;
     let mut run = Run {
         ports,
@@ -651,6 +846,7 @@ pub fn queue_loop(
         listing_works: false,
         gather_works: false,
         started_in_plan: false,
+        kept: Vec::new(),
     };
     run.plan();
     if once {

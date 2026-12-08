@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.9.0...shipcraft-orchestrator-v0.10.0) (2026-12-08)
+
+
+### Features
+
+* item 032, `orq queue` stops on a signal and leaves its children running, and a restarted queue adopts them (0.2 Flow) ([#48](https://github.com/victorassisalves/shipcraft-orchestrator/issues/48)) ([329533d](https://github.com/victorassisalves/shipcraft-orchestrator/commit/329533d7c273d4712c33b38940d54d0a9d0700d8))
+
 ## [0.9.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.8.0...shipcraft-orchestrator-v0.9.0) (2026-12-08)
 
 

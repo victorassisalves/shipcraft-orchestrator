@@ -36,7 +36,7 @@ pub fn duration_text(ms: u64) -> String {
 }
 
 /// Every control character but tab dropped, as orq's other lines drop them.
-fn shown(text: &str) -> String {
+pub(crate) fn shown(text: &str) -> String {
     text.chars()
         .filter(|c| *c == '\t' || !c.is_control())
         .collect()
@@ -276,11 +276,18 @@ impl ItemNumbers {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Numbers {
+    delivery: Option<DeliveryNumbers>,
     path: String,
     skipped: Vec<u64>,
     items: Vec<ItemNumbers>,
 }
 impl Numbers {
+    pub fn delivery(&self) -> Option<&DeliveryNumbers> {
+        self.delivery.as_ref()
+    }
+    pub fn with_delivery(self, _read: Result<Option<DeliveryRead>, ToolError>) -> Numbers {
+        self
+    }
     pub fn path(&self) -> &str {
         &self.path
     }
@@ -342,6 +349,7 @@ impl Numbers {
             }
         }
         Numbers {
+            delivery: None,
             path: read.path().into(),
             skipped: read.skipped().to_vec(),
             items: items

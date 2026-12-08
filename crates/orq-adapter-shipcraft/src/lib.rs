@@ -717,3 +717,12 @@ impl orq_core::ShipcraftRedo for ShipcraftCli {
         }
     }
 }
+
+impl orq_core::ShipcraftReport for ShipcraftCli {
+    fn delivery(&self) -> Result<Option<orq_core::DeliveryRead>, ToolError> {
+        Err(ToolError::Failed {
+            what: "stub".into(),
+            detail: "stub".into(),
+        })
+    }
+}

@@ -95,13 +95,27 @@ impl Recovery<'_> {
         )
     }
 
-    /// W11's Next: a restore that failed after the repair commit `repaired`.
-    fn restore_next(&self, repaired: &str) -> String {
+    /// W11's Next: a restore that failed after the repair commit `repaired`. `recorded`: the
+    /// journal holds that redo commit (item 039), so a later `orq run` opens the PR.
+    fn restore_next(&self, repaired: &str, recorded: bool) -> String {
+        let end = if recorded {
+            "then run orq run again, which opens the PR once that entry is gone from git stash list, or open the PR by hand with shipcraft pr"
+        } else {
+            "then open the PR by hand with shipcraft pr (orq run refuses an item whose GREEN reported a wrong test once its lock closed)"
+        };
         format!(
-            "the repair commit {repaired} is on {}; what the apply restored, if anything, is in the working tree, and git keeps \"{}\" in git stash list after a failed apply; resolve it (git status), drop that entry once its changes are in the tree (git stash drop stash@{{<n>}} with the n git stash list shows for it), finish the GREEN by hand (its commit closes the lock), then open the PR by hand with shipcraft pr (orq run refuses an item whose GREEN reported a wrong test once its lock closed)",
+            "the repair commit {repaired} is on {}; what the apply restored, if anything, is in the working tree, and git keeps \"{}\" in git stash list after a failed apply; resolve it (git status), drop that entry once its changes are in the tree (git stash drop stash@{{<n>}} with the n git stash list shows for it), finish the GREEN by hand (its commit closes the lock), {end}",
             self.branch, self.sub
         )
     }
+}
+
+/// Item 039: `orq-wrong-test.json`, or a path under a directory of that name at the top.
+fn is_report_path(path: &str) -> bool {
+    path == WRONG_TEST_FILE
+        || path
+            .strip_prefix(WRONG_TEST_FILE)
+            .is_some_and(|rest| rest.starts_with('/'))
 }
 
 /// `orq: item <id> green <k> set aside for a wrong-test repair`.
@@ -149,8 +163,9 @@ struct Stop<'s> {
     past: bool,
     /// The redo commit, once the `orq: red repaired` line was printed.
     repaired: Option<String>,
-    /// The session whose final message precedes a refusal: the GREEN's, then the repair RED's.
-    message: (&'static str, SessionEnd),
+    /// The session whose final message precedes a refusal: the GREEN's, then the repair RED's;
+    /// none before the repair RED of a resumed repair (item 039).
+    message: Option<(&'static str, SessionEnd)>,
 }
 impl Stop<'_> {
     /// NEXT, or NEXTC once repaired.
@@ -176,8 +191,9 @@ impl Stop<'_> {
     }
 
     fn message(&self, progress: &mut dyn FnMut(&str)) {
-        let (label, end) = &self.message;
-        final_message(label, end, progress);
+        if let Some((label, end)) = &self.message {
+            final_message(label, end, progress);
+        }
     }
 
     /// An orq refusal with `next`, after the final message.
@@ -256,10 +272,7 @@ impl Repairs for JournalRows<'_> {
                 "run orq run again",
             ));
         };
-        let green = ports.resume.journal.pr.green;
-        let (vcs, history, write) = (green.run.vcs, green.history, green.run.vcs_write);
-        let plan = fix.plan.clone();
-        let (common_dir, timeout) = (fix.common_dir.clone(), fix.timeout);
+        let common_dir = fix.common_dir.clone();
         let id = self.item.clone();
         let k = self.open.as_ref().map_or(1, |open| open.key.attempt());
         let (branch, lock, test) = (at.branch, at.lock, report.test());
@@ -284,7 +297,7 @@ impl Repairs for JournalRows<'_> {
             red: at.red,
             past: false,
             repaired: None,
-            message: ("green", at.end.clone()),
+            message: Some(("green", at.end.clone())),
         };
         let wrote = self.end_wrong_test(test, &report_path);
         if let Err(e) = kept {
@@ -309,7 +322,7 @@ impl Repairs for JournalRows<'_> {
                 progress,
             ));
         }
-        let n = repairs_since_red(&self.history, &id);
+        let n = repaired_reports_since_red(&self.history, &id);
         if n >= 1 {
             let base = at.base;
             return Err(stop.refuse(
@@ -358,18 +371,38 @@ impl Repairs for JournalRows<'_> {
                 return Err(stop.port(e, progress));
             }
         }
-        let saved = stop.recovery.stash;
-
         // 2. The line.
-        match saved {
-            Some(stash) => progress(&format!(
-                "orq: set aside: stash {}; report kept at {p}",
-                stash.as_str()
-            )),
-            None => progress(&format!(
-                "orq: set aside: nothing to stash; report kept at {p}"
-            )),
-        }
+        set_aside_line(stop.recovery.stash, p, progress);
+
+        self.repair_steps(repairs, report, at.root, lock, stop, progress)
+    }
+}
+
+impl JournalRows<'_> {
+    /// Item 037's steps 3 to 10, after the set-aside line: the repair RED's start row and
+    /// session, the redo commit, then the restore of what `stop` says was saved. Item 039: a
+    /// resumed repair starts here too, with no final message before the repair RED's.
+    fn repair_steps(
+        &mut self,
+        repairs: RepairPorts<'_>,
+        report: &WrongTestReport,
+        root: &Path,
+        lock: &str,
+        mut stop: Stop<'_>,
+        progress: &mut dyn FnMut(&str),
+    ) -> Result<(), Refusal> {
+        let Some(fix) = &self.fix else {
+            return Ok(());
+        };
+        let ports = fix.ports;
+        let green = ports.resume.journal.pr.green;
+        let (vcs, history, write) = (green.run.vcs, green.history, green.run.vcs_write);
+        let plan = fix.plan.clone();
+        let timeout = fix.timeout;
+        let id = self.item.clone();
+        let (branch, red) = (stop.recovery.branch, stop.red);
+        let test = report.test();
+        let saved = stop.recovery.stash;
 
         // 3. The repair RED's start row, so the stash id is durable before anything can stop.
         let Some(red_role) = plan.red().cloned() else {
@@ -380,7 +413,7 @@ impl Repairs for JournalRows<'_> {
                 progress,
             ));
         };
-        let red_commit = Sha::parse(at.red);
+        let red_commit = Sha::parse(red);
         self.begin_row(
             Phase::Red,
             &red_role,
@@ -448,7 +481,7 @@ impl Repairs for JournalRows<'_> {
             Some(text) => text,
             None => RepairPrompt::new(&brief, spec, path, lock, red_commit, report).to_string(),
         };
-        let mut request = SessionRequest::new(&red_role, Phase::Red, at.root, &prompt, timeout);
+        let mut request = SessionRequest::new(&red_role, Phase::Red, root, &prompt, timeout);
         if let Some(dir) = &self.session_dir {
             request = request.with_session_dir(dir);
         }
@@ -460,7 +493,7 @@ impl Repairs for JournalRows<'_> {
         self.session(&end);
         let how = session_how(&end, request.timeout());
         progress(&format!("orq: repair red ended: {how}"));
-        stop.message = ("repair red", end);
+        stop.message = Some(("repair red", end));
         let agent = red_role.agent.as_str();
 
         // 6. Still on the branch, with the RED commit under HEAD.
@@ -477,21 +510,14 @@ impl Repairs for JournalRows<'_> {
             ));
         }
         let head = history.head().map_err(|e| stop.port(e, progress))?;
-        let moved = head != at.red;
-        if moved
-            && !history
-                .contains(at.red)
-                .map_err(|e| stop.port(e, progress))?
-        {
+        let moved = head != red;
+        if moved && !history.contains(red).map_err(|e| stop.port(e, progress))? {
             return Err(stop.refuse(
                 &format!(
                     "the repair red session rewrote {branch}: {} is no longer on it",
-                    at.red
+                    red
                 ),
-                &format!(
-                    "a repair adds commits after {} and never rewrites it",
-                    at.red
-                ),
+                &format!("a repair adds commits after {} and never rewrites it", red),
                 &stop.next(),
                 progress,
             ));
@@ -526,7 +552,7 @@ impl Repairs for JournalRows<'_> {
                     &format!("the repair red session changed nothing ({agent}, {how})"),
                     &format!(
                         "no commit after {} and no change in the working tree; its final message above may say why",
-                        at.red
+                        red
                     ),
                     &stop.next(),
                     progress,
@@ -537,7 +563,7 @@ impl Repairs for JournalRows<'_> {
                     &format!("the repair red session left a partial repair ({agent}, {how})"),
                     &format!(
                         "it committed after {} and left {} changed path(s) uncommitted",
-                        at.red,
+                        red,
                         dirty.len()
                     ),
                     &stop.next(),
@@ -549,7 +575,7 @@ impl Repairs for JournalRows<'_> {
             (false, false) => {
                 let stray = dirty.iter().find(|path| {
                     (path.starts_with(".shipcraft/locks/") && path.as_str() != lock)
-                        || path.as_str() == WRONG_TEST_FILE
+                        || is_report_path(path)
                 });
                 if let Some(stray) = stray {
                     let why = format!(
@@ -642,6 +668,10 @@ impl Repairs for JournalRows<'_> {
             safe(&repaired)
         ));
         stop.repaired = Some(safe(&repaired));
+        // Item 039: a stop from here on records the redo commit on the repair RED's end row.
+        if let Some(open) = &mut self.open {
+            open.repaired = Sha::parse(&repaired);
+        }
 
         // 10. The restore, only when something was saved.
         if let Some(stash) = saved {
@@ -659,7 +689,7 @@ impl Repairs for JournalRows<'_> {
                 ));
             }
             if let Err(e) = repairs.stash.stash_restore(&stash) {
-                let next = stop.recovery.restore_next(&safe(&repaired));
+                let next = stop.recovery.restore_next(&safe(&repaired), true);
                 return Err(stop.refuse(
                     &format!("orq could not restore stash {}", stash.as_str()),
                     &restore_why(&e),
@@ -670,6 +700,19 @@ impl Repairs for JournalRows<'_> {
             progress(&format!("orq: restored: stash {}", stash.as_str()));
         }
         Ok(())
+    }
+}
+
+/// Step 2's line: what the set-aside saved, and where the report is.
+fn set_aside_line(saved: Option<Sha>, report: &str, progress: &mut dyn FnMut(&str)) {
+    match saved {
+        Some(stash) => progress(&format!(
+            "orq: set aside: stash {}; report kept at {report}",
+            stash.as_str()
+        )),
+        None => progress(&format!(
+            "orq: set aside: nothing to stash; report kept at {report}"
+        )),
     }
 }
 
@@ -686,19 +729,44 @@ pub(super) enum Guard {
     /// No repair under way, or one the guard leaves to today's resume.
     None,
     /// A repair after its redo commit: the stash to restore once the item's lines are printed,
-    /// with HEAD as the redo commit.
+    /// with HEAD as the redo commit. `recorded`: the journal holds the redo commit (item 039).
     Restore {
         stash: Sha,
         head: String,
         sub: String,
         report: String,
+        recorded: bool,
     },
+    /// Item 039: a repair stopped before its redo commit, resumed from the kept report and the
+    /// recorded stash once the item's lines are printed.
+    Repair(Box<Resumable>),
+}
+
+/// Item 039: what a resumed repair starts from.
+pub(super) struct Resumable {
+    stash: Option<Sha>,
+    report: WrongTestReport,
+    path: String,
+    red: String,
+    sub: String,
+}
+
+/// Item 039 step 1: the last repair RED stopped in a way a restart resumes: interrupted, or
+/// failed before its session.
+fn stopped_early(pending: &PendingRepair) -> bool {
+    pending.set_aside()
+        && match pending.repair_end() {
+            Some(AttemptResult::Interrupted) => true,
+            Some(AttemptResult::Failed) => !pending.repair_had_session(),
+            _ => false,
+        }
 }
 
 /// The resume guard's steps 1, 2 and 4: `R1` when a repair is under way before its redo
 /// commit, against another lock, or after its lock closed. `ResumeAt::Pr` is `pr`; `Green`
 /// is `green` with its lock. Reads nothing unless `rows` has the repair ports and a repair is
-/// pending.
+/// pending. Item 039: a repair stopped before its redo commit resumes, and a closed lock after
+/// a recorded redo commit goes on to the PR.
 pub(super) fn guard(
     rows: &JournalRows<'_>,
     seen: &[JournalRow],
@@ -708,7 +776,10 @@ pub(super) fn guard(
     history: &dyn VcsHistory,
     after: &Stage<'_>,
 ) -> Result<Guard, Refusal> {
-    let Some(repairs) = rows.fix.as_ref().and_then(|fix| fix.ports.repairs) else {
+    let Some(fix) = rows.fix.as_ref() else {
+        return Ok(Guard::None);
+    };
+    let Some(repairs) = fix.ports.repairs else {
         return Ok(Guard::None);
     };
     let id = rows.item.as_str();
@@ -730,6 +801,30 @@ pub(super) fn guard(
 
     // 4. A closed lock after the reporting GREEN.
     if let Some(lock) = pr_lock {
+        // Item 039 step 5: after a recorded redo commit, the PR, once it is on the branch and
+        // the GREEN's work is no longer set aside.
+        if let Some(done) = pending.repaired()
+            && history.contains(done.as_str()).map_err(|e| after.tool(e))?
+        {
+            let Some(stash) = pending.stash() else {
+                return Ok(Guard::None);
+            };
+            let listed = repairs.stash.stash_entries().map_err(|e| after.tool(e))?;
+            if !listed.iter().any(|(id, _)| *id == stash) {
+                return Ok(Guard::None);
+            }
+            let (f, s) = (done.as_str(), stash.as_str());
+            return Err(Refusal::new(
+                "orq",
+                &what,
+                &format!(
+                    "green attempt {k} {reported}, and the repair commit {f} is on {branch}, but stash {s} still holds the GREEN's work; orq opens no PR while the GREEN's work is set aside"
+                ),
+                &format!(
+                    "check whether the commits on {branch} already hold the work in {s} (git stash show --include-untracked -p {s}); if they do, or the GREEN that closed the lock replaces it, drop the entry (git stash drop stash@{{<n>}} with the n git stash list shows for it) and run orq run again, which opens the PR if nothing else stops it; otherwise git stash apply {s}, finish the item by hand on {branch} and open the PR with shipcraft pr"
+                ),
+            ));
+        }
         let lock = pending.lock().or(lock).unwrap_or("of the RED");
         return Err(Refusal::new(
             "orq",
@@ -748,6 +843,7 @@ pub(super) fn guard(
 
     // 1 and 2. HEAD, then the redo commit and the lock.
     let head = history.head().map_err(|e| after.tool(e))?;
+    let mut at_red = None;
     let why = match (pending.red_commit(), pending.lock()) {
         (_, Some(reported_lock)) if reported_lock != lock => Some(format!(
             "green attempt {k} {reported} against lock {}, and the open lock is now {}; a repair keeps {}",
@@ -758,17 +854,44 @@ pub(super) fn guard(
         (None, _) => Some(format!(
             "green attempt {k} {reported}, and no redo commit followed the RED commit; orq does not resume a repair before its redo commit"
         )),
-        (Some(red), _) if Sha::parse(&head) == Some(red) => Some(format!(
-            "green attempt {k} {reported}, and no redo commit followed {}; orq does not resume a repair before its redo commit",
-            red.as_str()
-        )),
+        (Some(red), _) if Sha::parse(&head) == Some(red) => {
+            at_red = Some(red);
+            Some(format!(
+                "green attempt {k} {reported}, and no redo commit followed {}; orq does not resume a repair before its redo commit",
+                red.as_str()
+            ))
+        }
         _ => None,
     };
     let stash = pending.stash();
     if let Some(why) = why {
+        // Item 039 step 1: a repair stopped early, its kept report read, then the list once.
+        let mut listed = None;
+        if let Some(red) = at_red
+            && stopped_early(&pending)
+            && let Some(kept) = kept_report(repairs, &fix.common_dir, id, k)
+        {
+            let entries = repairs.stash.stash_entries();
+            let resumes = match (&entries, stash) {
+                (Ok(list), Some(stash)) => list.iter().any(|(id, _)| *id == stash),
+                (Ok(list), None) => !list.iter().any(|(_, subject)| *subject == sub),
+                (Err(_), _) => false,
+            };
+            if resumes {
+                let (path, report) = kept;
+                return Ok(Guard::Repair(Box::new(Resumable {
+                    stash,
+                    report,
+                    path,
+                    red: red.as_str().to_owned(),
+                    sub,
+                })));
+            }
+            listed = Some(entries);
+        }
         let kept = match stash {
             None => Kept::Unrecorded,
-            Some(stash) => match repairs.stash.stash_entries() {
+            Some(stash) => match listed.unwrap_or_else(|| repairs.stash.stash_entries()) {
                 Ok(listed) if !listed.iter().any(|(id, _)| *id == stash) => Kept::Gone,
                 _ => Kept::Listed,
             },
@@ -788,26 +911,47 @@ pub(super) fn guard(
             head: safe(&head),
             sub,
             report,
+            recorded: pending.repaired().is_some(),
         },
         None => Guard::None,
     })
 }
 
+/// Item 039 step 1a: the report kept for green attempt `k`, found by the store and read; `None`
+/// when either is missing or fails.
+fn kept_report(
+    repairs: RepairPorts<'_>,
+    common_dir: &Path,
+    id: &str,
+    k: u32,
+) -> Option<(String, WrongTestReport)> {
+    let path = repairs.store.kept_report(common_dir, id, k).ok()??;
+    let report = repairs.files.read_kept(&path).ok()??;
+    Some((path.display().to_string(), report))
+}
+
 /// The resume guard's step 3, after the item's lines: orq's entry restored when still listed.
+/// Item 039: a repair stopped before its redo commit is resumed instead.
 pub(super) fn restore_on_resume(
-    rows: &JournalRows<'_>,
+    rows: &mut JournalRows<'_>,
     guard: Guard,
-    branch: &str,
+    checkout: &Checkout,
+    lock: Option<&str>,
     progress: &mut dyn FnMut(&str),
 ) -> Result<(), Refusal> {
-    let Guard::Restore {
-        stash,
-        head,
-        sub,
-        report,
-    } = guard
-    else {
-        return Ok(());
+    let branch = checkout.branch.as_str();
+    let (stash, head, sub, report, recorded) = match guard {
+        Guard::None => return Ok(()),
+        Guard::Repair(resumable) => {
+            return resume_repair(rows, *resumable, checkout, lock, progress);
+        }
+        Guard::Restore {
+            stash,
+            head,
+            sub,
+            report,
+            recorded,
+        } => (stash, head, sub, report, recorded),
     };
     let Some(repairs) = rows.fix.as_ref().and_then(|fix| fix.ports.repairs) else {
         return Ok(());
@@ -835,11 +979,53 @@ pub(super) fn restore_on_resume(
             "orq",
             &format!("orq could not restore stash {s}"),
             &restore_why(&e),
-            &recovery.restore_next(&head),
+            &recovery.restore_next(&head, recorded),
         ));
     }
     progress(&format!("orq: restored: stash {s}"));
     Ok(())
+}
+
+/// Item 039 step 4: the set-aside line again, then item 037's steps 3 to 10 from the kept
+/// report and the recorded stash. No push, no kept report and no `wrong_test` row.
+fn resume_repair(
+    rows: &mut JournalRows<'_>,
+    resumable: Resumable,
+    checkout: &Checkout,
+    lock: Option<&str>,
+    progress: &mut dyn FnMut(&str),
+) -> Result<(), Refusal> {
+    let Some(repairs) = rows.fix.as_ref().and_then(|fix| fix.ports.repairs) else {
+        return Ok(());
+    };
+    let Some(lock) = lock else {
+        return Ok(());
+    };
+    let Resumable {
+        stash,
+        report,
+        path,
+        red,
+        sub,
+    } = resumable;
+    set_aside_line(stash, &path, progress);
+    let stop = Stop {
+        recovery: Recovery {
+            branch: &checkout.branch,
+            sub,
+            report: path,
+            stash,
+            kept: match stash {
+                Some(_) => Kept::Listed,
+                None => Kept::Unrecorded,
+            },
+        },
+        red: &red,
+        past: false,
+        repaired: None,
+        message: None,
+    };
+    rows.repair_steps(repairs, &report, &checkout.root, lock, stop, progress)
 }
 
 /// Item 038: what the report checks before a PR read: `Read` once the top-level report was
@@ -852,13 +1038,15 @@ pub(super) enum ReportGate {
 }
 
 /// Item 038: the report checks run only with the repair ports, on the behavior lane, and with
-/// no repair under way (item 037's guard has that case).
+/// no repair under way (item 037's guard has that case) or one whose redo commit is recorded.
 pub(super) fn report_gate(rows: &JournalRows<'_>, seen: &[JournalRow], lane: Lane) -> ReportGate {
     let on = rows
         .fix
         .as_ref()
         .is_some_and(|fix| fix.ports.repairs.is_some());
-    if on && lane == Lane::Behavior && pending_repair(seen, &rows.item).is_none() {
+    // Item 039: also after a recorded redo commit, whose closed lock goes on to the PR.
+    let pending = pending_repair(seen, &rows.item);
+    if on && lane == Lane::Behavior && pending.is_none_or(|pending| pending.repaired().is_some()) {
         ReportGate::Unread
     } else {
         ReportGate::Off
@@ -919,7 +1107,7 @@ pub(super) fn report_before_rules(
     {
         return Ok(());
     }
-    let named = |paths: &[String]| paths.iter().any(|path| path == WRONG_TEST_FILE);
+    let named = |paths: &[String]| paths.iter().any(|path| is_report_path(path));
     if !named(dirty) && !named(committed) {
         return Ok(());
     }

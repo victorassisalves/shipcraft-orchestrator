@@ -457,39 +457,55 @@ impl orq_core::WrongTestFiles for ItemFiles {
         &self,
         root: &std::path::Path,
     ) -> Result<Option<orq_core::WrongTestReport>, orq_core::ToolError> {
-        use orq_core::WRONG_TEST_FILE;
-        let failed = |detail: &str| orq_core::ToolError::Failed {
-            what: WRONG_TEST_FILE.into(),
-            detail: format!("{WRONG_TEST_FILE} {detail}"),
-        };
-        let path = root.join(WRONG_TEST_FILE);
-        let meta = match std::fs::symlink_metadata(&path) {
-            Ok(meta) => meta,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(e) => return Err(failed(&format!("cannot be read: {e}"))),
-        };
-        if !meta.file_type().is_file() {
-            return Err(failed("is not a regular file"));
-        }
-        if meta.len() > REPORT_BYTES {
-            return Err(failed(&format!("is over {REPORT_BYTES} bytes")));
-        }
-        let bytes = std::fs::read(&path).map_err(|e| failed(&format!("cannot be read: {e}")))?;
-        if bytes.len() as u64 > REPORT_BYTES {
-            return Err(failed(&format!("is over {REPORT_BYTES} bytes")));
-        }
-        let shape = || failed("is not a JSON object with the strings test and reason");
-        let value: serde_json::Value = std::str::from_utf8(&bytes)
-            .ok()
-            .and_then(|text| serde_json::from_str(text).ok())
-            .ok_or_else(shape)?;
-        let object = value.as_object().ok_or_else(shape)?;
-        let field = |key: &str| object.get(key).and_then(serde_json::Value::as_str);
-        let (Some(test), Some(reason)) = (field("test"), field("reason")) else {
-            return Err(shape());
-        };
-        orq_core::WrongTestReport::new(test, reason)
-            .map(Some)
-            .ok_or_else(|| failed("has an empty test or reason, or a test over 1024 bytes"))
+        read_report(&root.join(orq_core::WRONG_TEST_FILE))
     }
+
+    /// Item 039: the report kept at `path`, with `read`'s checks and errors (choice 10).
+    fn read_kept(
+        &self,
+        path: &std::path::Path,
+    ) -> Result<Option<orq_core::WrongTestReport>, orq_core::ToolError> {
+        read_report(path)
+    }
+}
+
+/// A report at `path`: a regular file of at most 65,536 bytes holding a JSON object with the
+/// strings `test` and `reason`; `Ok(None)` when it does not exist. Errors name
+/// `orq-wrong-test.json` wherever the file is.
+fn read_report(
+    path: &std::path::Path,
+) -> Result<Option<orq_core::WrongTestReport>, orq_core::ToolError> {
+    use orq_core::WRONG_TEST_FILE;
+    let failed = |detail: &str| orq_core::ToolError::Failed {
+        what: WRONG_TEST_FILE.into(),
+        detail: format!("{WRONG_TEST_FILE} {detail}"),
+    };
+    let meta = match std::fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(failed(&format!("cannot be read: {e}"))),
+    };
+    if !meta.file_type().is_file() {
+        return Err(failed("is not a regular file"));
+    }
+    if meta.len() > REPORT_BYTES {
+        return Err(failed(&format!("is over {REPORT_BYTES} bytes")));
+    }
+    let bytes = std::fs::read(path).map_err(|e| failed(&format!("cannot be read: {e}")))?;
+    if bytes.len() as u64 > REPORT_BYTES {
+        return Err(failed(&format!("is over {REPORT_BYTES} bytes")));
+    }
+    let shape = || failed("is not a JSON object with the strings test and reason");
+    let value: serde_json::Value = std::str::from_utf8(&bytes)
+        .ok()
+        .and_then(|text| serde_json::from_str(text).ok())
+        .ok_or_else(shape)?;
+    let object = value.as_object().ok_or_else(shape)?;
+    let field = |key: &str| object.get(key).and_then(serde_json::Value::as_str);
+    let (Some(test), Some(reason)) = (field("test"), field("reason")) else {
+        return Err(shape());
+    };
+    orq_core::WrongTestReport::new(test, reason)
+        .map(Some)
+        .ok_or_else(|| failed("has an empty test or reason, or a test over 1024 bytes"))
 }

@@ -278,15 +278,20 @@ fn resume(
     }
 
     // 3. The item's lines.
-    let phase = match &decision {
-        Decision::At(ResumeAt::Red) => "red",
-        Decision::At(ResumeAt::Green { .. } | ResumeAt::Session) => "green",
-        Decision::At(ResumeAt::Pr { .. }) | Decision::Merged { .. } => "pr",
+    let phase = match (&decision, &guard) {
+        // Item 039: a repair stopped before its redo commit resumes at repair.
+        (_, repairs::Guard::Repair(_)) => "repair",
+        (decision, _) => phase_name(decision),
     };
     progress(&format!("orq: item {id}: {}", spec.title()));
     progress(&format!("orq: resuming item {id} at {phase} on {branch}"));
-    // Item 037: after the redo commit, orq's entry is restored before the new GREEN.
-    repairs::restore_on_resume(rows, guard, &branch, progress)?;
+    // Item 037: after the redo commit, orq's entry is restored before the new GREEN; item 039:
+    // before it, the repair resumes.
+    let green_lock = match &decision {
+        Decision::At(ResumeAt::Green { lock }) => Some(lock.clone()),
+        _ => None,
+    };
+    repairs::restore_on_resume(rows, guard, &checkout, green_lock.as_deref(), progress)?;
     let at = match decision {
         Decision::At(at) => at,
         Decision::Merged { lock, done } => {
@@ -302,7 +307,6 @@ fn resume(
             ));
         }
     };
-
     // 4. The tracked item, rebuilt from the decision.
     let mut tracked = Item::tracked(lane, rows.caps());
     tracked.apply(Fact::Started);
@@ -344,6 +348,15 @@ fn resume(
             };
             item_lane(begin, base, timeout, poll, ports, rows, progress)
         }
+    }
+}
+
+/// The phase a resume line names for `decision`.
+fn phase_name(decision: &Decision) -> &'static str {
+    match decision {
+        Decision::At(ResumeAt::Red) => "red",
+        Decision::At(ResumeAt::Green { .. } | ResumeAt::Session) => "green",
+        Decision::At(ResumeAt::Pr { .. }) | Decision::Merged { .. } => "pr",
     }
 }
 

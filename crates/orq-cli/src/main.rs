@@ -1137,7 +1137,33 @@ impl QueueFacts for GatheredFacts {
             .iter()
             .map(|(project, item)| (project.as_str(), item.as_str()))
             .collect();
-        queue_facts_of(&gather_projects(spec, &extra))
+        let mut read = queue_facts_of(&gather_projects(spec, &extra));
+        // A held item lock of a project the file no longer names (for example removed
+        // while its run goes on) still counts toward overall work in progress, but its
+        // facts cannot be gathered: fail closed, as for a project that cannot be read.
+        let mut orphans: Vec<(&str, Vec<&str>)> = Vec::new();
+        for (project, item) in &extra {
+            if spec.projects().iter().any(|p| p.name() == *project) {
+                continue;
+            }
+            match orphans.iter_mut().find(|(p, _)| p == project) {
+                Some((_, items)) => items.push(item),
+                None => orphans.push((project, vec![item])),
+            }
+        }
+        for (project, items) in orphans {
+            let which = match items[..] {
+                [one] => format!("item {one}"),
+                _ => format!("items {}", items.join(", ")),
+            };
+            read = read.with_problem(
+                project,
+                &format!(
+                    "the queue file does not name it, but it holds the item lock of {which}, so its work in progress cannot be gathered"
+                ),
+            );
+        }
+        read
     }
 }
 

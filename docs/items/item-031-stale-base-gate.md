@@ -204,6 +204,7 @@ Each call goes through the adapter's `run`: its program, its ceiling, and its en
 
 `base_state(b)`:
 1. `git remote get-url origin`. Exit 2: `Ok(NoOrigin)`. Exit 0: go on. Another end: `Err(Failed { what: "git remote", detail: <ended> })`.
+1b. `git symbolic-ref --quiet refs/remotes/origin/<b>` (review round 1). Exit 1 (a plain ref, or none): go on. Exit 0: `Err(Failed { what: "git symbolic-ref", detail: "refs/remotes/origin/<b> is a symbolic ref to <its stdout, trimmed>" })`. Another end: `Err(Failed { what: "git symbolic-ref", detail: <ended> })`.
 2. `git rev-parse --verify --quiet refs/remotes/origin/<b>^{commit}`. Exit 1: `Ok(NotFetched)`. Exit 0: go on. Another end: `Err(Failed { what: "git rev-parse", detail: <ended> })`.
 3. `git rev-parse --verify --quiet refs/heads/<b>^{commit}`. Exit 1: `Err(Failed { what: "git rev-parse", detail: "no local branch <b>" })`. Exit 0: go on. Another end: as step 2.
 4. `git rev-list --count refs/heads/<b>..refs/remotes/origin/<b> --`.
@@ -213,11 +214,12 @@ Each call goes through the adapter's `run`: its program, its ceiling, and its en
 
 `fetch_base(b)`:
 1. Step 1 above. Exit 2: `Ok(NoOrigin)`, and no fetch runs. Another end that is not exit 0: as step 1 above.
+1b. Step 1b above, with the same results. When it gives an `Err`, no fetch runs (review round 1: git's fetch follows a symbolic `refs/remotes/origin/<b>`, so one that points to `refs/heads/<b>` would move the local `main`).
 2. `git fetch --refmap= --no-tags --no-prune --no-write-fetch-head --no-recurse-submodules --no-auto-maintenance --quiet origin +refs/heads/<b>:refs/remotes/origin/<b>`. For this call only, the adapter adds `GIT_TERMINAL_PROMPT=0`, `GIT_CONFIG_COUNT=1`, `GIT_CONFIG_KEY_0=credential.interactive` and `GIT_CONFIG_VALUE_0=false` to the child's environment, after the `GIT_*` strip.
    - Exit 0: `self.base_state(b)`, returned unchanged. Its errors keep their own `what` (`git remote`, `git rev-parse` or `git rev-list`).
    - Another end: `Err(Failed { what: "git fetch", detail })`. `detail` is `exit <code>: <the first stderr line that starts with "fatal: ", trimmed>`, or `ended by a signal: <..>`. When no line starts with `fatal: `, it is `ended`'s text.
 
-So only step 2 gives `what: "git fetch"`. No method writes a ref but step 2's `refs/remotes/origin/<b>`. A git that cannot start is the adapter's usual `Missing` or `Failed`.
+So only step 2 gives `what: "git fetch"`, and a symbolic `refs/remotes/origin/<b>` is never a failed fetch: the loop's "any other `Err`" holds the project's fresh items with a `U` line, and the view shows the stale base as unknown. No method writes a ref but step 2's `refs/remotes/origin/<b>`. A git that cannot start is the adapter's usual `Missing` or `Failed`.
 
 ### `gather_project` and the view (`orq-core`)
 
@@ -606,6 +608,22 @@ Fixtures: item 030's merged `queue.rs` fixtures, copied. Its `Fixture` holds `c`
     - Never fetched: fail closed. `project([("901", "a")])`, `git -C <P1> remote add origin <R>/gone.git`, `queue(["901"])`. The run is ok, with stdout exactly `orq queue: project p1 waits for its base: origin/main was never fetched, and GONE; nothing fresh starts in p1 until a fetch works` and `ONCE`. `fetches()` is `[FETCH]`, `R/hold` is empty, and `D/logs` does not exist.
 
 Every binary case removes `ORQ_SESSION` (item 029's test hygiene) and runs `orq` with `LC_ALL=C`, so git's messages are the English ones pinned above. The `git(dir)` of criteria 9 to 11 sets `LC_ALL=C` for the same reason. No case uses the network: every `origin` is a local folder, or a path that does not exist. At the end of every case of `queue_stale_base.rs` in `orq-cli`, `R/calls` does not exist: 0 fake `gh`, `codex` or `claude` calls (spec-05 criterion 28).
+
+### Review round 1 (PR 46): a symbolic `origin/main`
+
+The PR review found that git's fetch follows a symbolic `refs/remotes/origin/main`. With `git symbolic-ref refs/remotes/origin/main refs/heads/main`, the merged fetch moved the local `main` to `origin`'s and dropped a local-only commit, and the read then said `Current`. Step 1b of the adapter fixes it. These changes are a declared behavior change of item 031's own cases, made in a new RED on the same branch:
+
+- Criteria 9 and 10: `READS` gains `symbolic-ref --quiet refs/remotes/origin/main` as its second line (between `remote get-url origin` and the first `rev-parse`), and its `NOENV` count grows from four to five. Criterion 10's `fetch_base` call adds `remote get-url origin`, `symbolic-ref --quiet refs/remotes/origin/main`, `FETCHARGS`, then `READS`, and `NOENV`, `NOENV`, `FETCHENV`, then five `NOENV`. Nothing else in them changes.
+16. `orq-adapter-git`, a symbolic `origin/main` (`remote_base.rs`). `P` as in criterion 9, one commit in `P` (`m` = its `refs/heads/main`), `push2()`, then `sh(P, ["symbolic-ref", "refs/remotes/origin/main", "refs/heads/main"])`, and `r = refs(P)`.
+    - `git(P).base_state("main")` and `git(P).fetch_base("main")` are each exactly `Err(Failed { what: "git symbolic-ref", detail: "refs/remotes/origin/main is a symbolic ref to refs/heads/main" })`.
+    - The `fetch_base` call adds exactly `remote get-url origin` and `symbolic-ref --quiet refs/remotes/origin/main` to `calls()`.
+    - `refs(P)` is `r`, `refs/heads/main` is `m`, and `P/.git/FETCH_HEAD` does not exist.
+17. `orq queue` and `orq status` with a symbolic `origin/main` (`queue_stale_base.rs`, its fixtures). `project([("901", "a")])`, `origin()`, then one empty commit on `P1`'s `main` (`commit --allow-empty -m local`), `m` = `git -C <P1> rev-parse refs/heads/main`, `git -C <P1> switch -c work`, `git -C <P1> symbolic-ref refs/remotes/origin/main refs/heads/main`, `ahead()`, `queue(["901"])`.
+    - The run is ok, with stdout exactly `orq queue: project p1 waits for its base: git symbolic-ref failed: refs/remotes/origin/main is a symbolic ref to refs/heads/main; nothing fresh starts in p1 until it can be read` and `ONCE`.
+    - `fetches()` is empty, `refs/heads/main` is `m`, `R/hold` is empty, and `D/logs` does not exist.
+    - Then `orq status <Q>`'s `now p1 901` line is exactly `now p1 901: waits: stale base, it cannot be read: git symbolic-ref failed: refs/remotes/origin/main is a symbolic ref to refs/heads/main; areas a`.
+
+Size of the round: 2 new cases (16 and 17) and 2 changed cases (9 and 10, through `READS` and criterion 10's call lists). The new cases and the changed ones fail before the round's GREEN.
 
 ### Locked cases the change could affect
 

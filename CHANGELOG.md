@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.5.0...shipcraft-orchestrator-v0.6.0) (2026-12-08)
+
+
+### Features
+
+* item 027, `orq run --queue` holds the item's lock `<file>.orq/items/<project>-<id>.lock` and records the item's areas in it (0.2 Flow) ([#39](https://github.com/victorassisalves/shipcraft-orchestrator/issues/39)) ([7272f8e](https://github.com/victorassisalves/shipcraft-orchestrator/commit/7272f8e1259c9ffcd9c3b6c6f84ddf624ee0c643))
+* item 028, orq status, the read-only queue view (0.2 Flow) ([#41](https://github.com/victorassisalves/shipcraft-orchestrator/issues/41)) ([b11222c](https://github.com/victorassisalves/shipcraft-orchestrator/commit/b11222cf397804389d7e2c4cb7f60e5b65dfd264))
+
 ## [0.5.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.4.0...shipcraft-orchestrator-v0.5.0) (2026-12-07)
 
 

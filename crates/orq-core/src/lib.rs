@@ -1101,12 +1101,6 @@ trait Rows {
     fn repairs(&mut self) -> Option<&mut dyn Repairs> {
         None
     }
-    /// Item 040: whether the journal holds a RED attempt of this item. A RED attempt starts
-    /// only after step 9b, so its tag was checked; `false` for every entry point without a
-    /// journal.
-    fn red_attempted(&self) -> bool {
-        false
-    }
 }
 
 /// Item 037: what the GREEN steps ask of the wrong-test repair.
@@ -1480,25 +1474,28 @@ fn red_steps(
     let id = spec.id();
     let path = spec.path().unwrap_or_default();
 
-    // 9b. The release a shipped fix names is a tag in this clone (item 040). A resumed RED
-    // skips it only when the journal holds an earlier RED attempt of the item, whose run
-    // checked the tag; a branch with no such attempt (item 017's fresh worktree, whose inner
-    // run resumes at red) is checked here, before any session.
-    let checked_before = resumed.is_some() && rows.red_attempted();
-    if let (false, Some(tag)) = (
-        checked_before,
-        spec.shipped_fix().and_then(ShippedFix::release),
-    ) {
+    // 9b. The release a shipped fix names is a tag in this clone (item 040), checked before
+    // every RED session, a resumed one too: the journal outlives branches and worktrees, so
+    // an earlier attempt says nothing about today's tag. On a resumed item's branch, T1's
+    // Next would dirty its tree (item 013's rule (b)), so the resumed Next sends the edit to
+    // the base and starts the branch over, which has no commit yet.
+    if let Some(tag) = spec.shipped_fix().and_then(ShippedFix::release) {
         let tag = tag.as_str();
         if !ports.vcs.tag_exists(tag).map_err(|e| before.tool(e))? {
+            let next = match &resumed {
+                None => format!(
+                    "fetch the project's tags (git fetch --tags), or write in the Fixes release: line of {path} the tag of the release that shipped the defect, or unknown, and commit it on {base}, then run again"
+                ),
+                Some(_) => format!(
+                    "fetch the project's tags (git fetch --tags) and run again, or write in the Fixes release: line of {path} the tag of the release that shipped the defect, or unknown, and commit it on {base}, not on {branch}; then, as {branch} has no commit yet, delete it if it still exists (git switch {base} && git branch -D {branch}, or, in a worktree, git worktree remove it first), then run again"
+                ),
+            };
             return Err(before.refuse(
                 &format!(
                     "item {id} names release {tag} in its Fixes release: line, and this clone has no tag {tag}"
                 ),
                 "the lock records that release, and a release with no tag in this clone is a typo or a tag not fetched yet",
-                &format!(
-                    "fetch the project's tags (git fetch --tags), or write in the Fixes release: line of {path} the tag of the release that shipped the defect, or unknown, and commit it on {base}, then run again"
-                ),
+                &next,
             ));
         }
     }

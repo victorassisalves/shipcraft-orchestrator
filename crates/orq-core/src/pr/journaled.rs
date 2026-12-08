@@ -526,10 +526,6 @@ impl Rows for JournalRows<'_> {
         self.session_dir.as_deref()
     }
 
-    fn red_attempted(&self) -> bool {
-        self.highest.contains_key(&Phase::Red)
-    }
-
     fn fixes(&mut self) -> Option<&mut dyn Fixes> {
         if self.fix.is_some() { Some(self) } else { None }
     }

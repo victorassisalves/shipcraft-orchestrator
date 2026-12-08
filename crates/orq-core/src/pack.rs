@@ -149,6 +149,8 @@ pub struct Pack {
     red: Option<(String, Option<Sha>)>,
     fix: Option<(FixEvidence, u8, u8)>,
     green_report: Option<String>,
+    wrong_test: bool,
+    repair: Option<(String, Option<Sha>)>,
 }
 impl Pack {
     /// `item_path`: the item file, as the caller shows it.
@@ -164,6 +166,8 @@ impl Pack {
             red: None,
             fix: None,
             green_report: None,
+            wrong_test: false,
+            repair: None,
         }
     }
     /// AGENTS.md's text, as read.
@@ -209,6 +213,23 @@ impl Pack {
     /// Red only: the GREEN's report in a wrong-test repair (its report half; Limits).
     pub fn with_green_report(mut self, report: &str) -> Self {
         self.green_report = Some(report.into());
+        self
+    }
+    /// Item 038: a `Green` pack also says how to report a wrong test (item 037's three lines);
+    /// no effect on another kind.
+    pub fn with_wrong_test_report(mut self) -> Pack {
+        if self.kind == PackKind::Green {
+            self.wrong_test = true;
+        }
+        self
+    }
+    /// Item 038: a `Red` pack for a repair RED: its first line, the report block of
+    /// `with_green_report`, and item 037's repair lines for `lock` and `red_commit`
+    /// (`None`: HEAD); no effect on another kind.
+    pub fn with_repair(mut self, lock: &str, red_commit: Option<Sha>) -> Pack {
+        if self.kind == PackKind::Red {
+            self.repair = Some((lock.into(), red_commit));
+        }
         self
     }
     pub fn kind(&self) -> PackKind {
@@ -321,6 +342,13 @@ impl Pack {
         // `write!` into a `String` never fails.
         match self.kind {
             PackKind::Red => {
+                if self.repair.is_some() {
+                    let _ = writeln!(
+                        part,
+                        "This RED session is repairing a locked test that a GREEN session reported wrong."
+                    );
+                    let _ = writeln!(part);
+                }
                 if let Some(report) = &self.green_report {
                     let report: String = report
                         .chars()
@@ -337,6 +365,12 @@ impl Pack {
                         let _ = writeln!(part, "(cut at {COMMENT_BYTES} bytes)");
                     }
                     let _ = writeln!(part, "----- end of the GREEN's report -----");
+                    let _ = writeln!(part);
+                }
+                if let Some((lock, commit)) = &self.repair {
+                    for line in repair_lines(lock, *commit) {
+                        let _ = writeln!(part, "{line}");
+                    }
                     let _ = writeln!(part);
                 }
                 let _ = writeln!(part, "{names}");
@@ -358,6 +392,12 @@ impl Pack {
                                 "Start from the RED commit at HEAD; its lock {lock} is open, and the tests it lists are the contract."
                             );
                         }
+                    }
+                    let _ = writeln!(part);
+                }
+                if self.wrong_test {
+                    for line in WRONG_TEST_LINES {
+                        let _ = writeln!(part, "{line}");
                     }
                     let _ = writeln!(part);
                 }

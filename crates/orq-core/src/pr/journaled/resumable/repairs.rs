@@ -260,7 +260,6 @@ impl Repairs for JournalRows<'_> {
         let (vcs, history, write) = (green.run.vcs, green.history, green.run.vcs_write);
         let plan = fix.plan.clone();
         let (common_dir, timeout) = (fix.common_dir.clone(), fix.timeout);
-        let packs = ports.packs.is_some();
         let id = self.item.clone();
         let k = self.open.as_ref().map_or(1, |open| open.key.attempt());
         let (branch, lock, test) = (at.branch, at.lock, report.test());
@@ -295,18 +294,6 @@ impl Repairs for JournalRows<'_> {
             return Err(stop.port(e, progress));
         }
         let p = report_path.as_str();
-        if packs {
-            return Err(stop.refuse(
-                &format!(
-                    "the green session reported a wrong test, and orq run --pack does not run the repair yet: {test}"
-                ),
-                "the repair RED's pack is item 038's; orq commits no GREEN that left a report",
-                &format!(
-                    "read the report in {p}; repair the test by hand as AGENTS.md says, and finish the GREEN by hand (its commit closes the lock)"
-                ),
-                progress,
-            ));
-        }
         if at.moved {
             return Err(stop.refuse(
                 &format!(
@@ -442,7 +429,25 @@ impl Repairs for JournalRows<'_> {
         let spec = plan.item();
         let path = spec.path().unwrap_or_default();
         progress(&format!("orq: repair red started: {red_role}"));
-        let prompt = RepairPrompt::new(&brief, spec, path, lock, red_commit, report).to_string();
+        // Item 038: with packs, the repair RED's pack, after its start row and the clean tree.
+        let extra = PackExtra::Repair {
+            report: &format!("Test: {test}\n{}", report.reason()),
+            lock,
+            commit: red_commit,
+        };
+        let packed = match self.built_pack(PackKind::Red, spec, path, None, extra, progress) {
+            Ok(packed) => packed,
+            Err(PackStop::Port(e)) => return Err(stop.port(e, progress)),
+            Err(PackStop::Size { what, why }) => {
+                return Err(stop.refuse(&what, &why, &stop.next(), progress));
+            }
+        };
+        // Its version is in its line and its kept file; GREEN 2's row records GREEN 2's pack.
+        self.pending = None;
+        let prompt = match packed {
+            Some(text) => text,
+            None => RepairPrompt::new(&brief, spec, path, lock, red_commit, report).to_string(),
+        };
         let mut request = SessionRequest::new(&red_role, Phase::Red, at.root, &prompt, timeout);
         if let Some(dir) = &self.session_dir {
             request = request.with_session_dir(dir);
@@ -835,4 +840,149 @@ pub(super) fn restore_on_resume(
     }
     progress(&format!("orq: restored: stash {s}"));
     Ok(())
+}
+
+/// Item 038: what the report checks before a PR read: `Read` once the top-level report was
+/// read and found absent, so step 1 does not read it again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ReportGate {
+    Off,
+    Unread,
+    Read,
+}
+
+/// Item 038: the report checks run only with the repair ports, on the behavior lane, and with
+/// no repair under way (item 037's guard has that case).
+pub(super) fn report_gate(rows: &JournalRows<'_>, seen: &[JournalRow], lane: Lane) -> ReportGate {
+    let on = rows
+        .fix
+        .as_ref()
+        .is_some_and(|fix| fix.ports.repairs.is_some());
+    if on && lane == Lane::Behavior && pending_repair(seen, &rows.item).is_none() {
+        ReportGate::Unread
+    } else {
+        ReportGate::Off
+    }
+}
+
+/// Every control character dropped (R2's `<root>`, `<test>`, `<detail>` and `<path>`).
+fn shown(text: &str) -> String {
+    text.chars().filter(|c| !c.is_control()).collect()
+}
+
+/// Reads `<root>/orq-wrong-test.json`: R2 (report) or R2 (unreadable) when it is there.
+fn top_report(
+    rows: &JournalRows<'_>,
+    checkout: &Checkout,
+    gate: &mut ReportGate,
+) -> Result<(), Refusal> {
+    let Some(repairs) = rows.fix.as_ref().and_then(|fix| fix.ports.repairs) else {
+        return Ok(());
+    };
+    *gate = ReportGate::Read;
+    let why = match repairs.files.read(&checkout.root) {
+        Ok(None) => return Ok(()),
+        Ok(Some(report)) => format!(
+            "the file reports {} as a wrong test; orq opens no PR for a GREEN that reported a wrong test",
+            shown(report.test())
+        ),
+        Err(e) => format!(
+            "{}; orq opens no PR for a GREEN that left a report",
+            shown(&error_detail(&e))
+        ),
+    };
+    let (id, branch) = (rows.item.as_str(), checkout.branch.as_str());
+    let root = shown(&checkout.root.display().to_string());
+    Err(Refusal::new(
+        "orq",
+        &format!(
+            "item {id} has {WRONG_TEST_FILE} at the top of {root}, and its lock closed on {branch}"
+        ),
+        &why,
+        &format!(
+            "read {root}/{WRONG_TEST_FILE}; as AGENTS.md says after a GREEN commit, repair the test by hand on {branch}, or open the new RED on a new branch; orq never rewrites {branch}; never set the file aside with git stash: orq would no longer see it and would open the PR; if the locked tests are right after all and no commit holds the file, move it out of the checkout and run orq run again"
+        ),
+    ))
+}
+
+/// Item 038 step 0: with no open lock and a lock among the committed paths, a report among the
+/// dirty or the committed paths is read before item 013's rule (b) and rule (d2).
+pub(super) fn report_before_rules(
+    rows: &JournalRows<'_>,
+    checkout: &Checkout,
+    gate: &mut ReportGate,
+    (dirty, committed, open): (&[String], &[String], &[String]),
+) -> Result<(), Refusal> {
+    if *gate != ReportGate::Unread
+        || !open.is_empty()
+        || !committed.iter().any(|path| is_lock_path(path))
+    {
+        return Ok(());
+    }
+    let named = |paths: &[String]| paths.iter().any(|path| path == WRONG_TEST_FILE);
+    if !named(dirty) && !named(committed) {
+        return Ok(());
+    }
+    top_report(rows, checkout, gate)
+}
+
+/// Item 038 step 1: on the pr path, the top-level report, then the kept report of the item's
+/// last GREEN attempt when its journal row is missing.
+pub(super) fn report_before_pr(
+    rows: &JournalRows<'_>,
+    seen: &[JournalRow],
+    checkout: &Checkout,
+    gate: &mut ReportGate,
+    after: &Stage<'_>,
+) -> Result<(), Refusal> {
+    if *gate == ReportGate::Off {
+        return Ok(());
+    }
+    let Some(fix) = rows.fix.as_ref() else {
+        return Ok(());
+    };
+    let Some(repairs) = fix.ports.repairs else {
+        return Ok(());
+    };
+    if *gate == ReportGate::Unread {
+        top_report(rows, checkout, gate)?;
+    }
+    let id = rows.item.as_str();
+    let green = |key: &AttemptKey| key.item() == id && key.phase() == Phase::Green;
+    let Some(k) = seen
+        .iter()
+        .filter(|row| green(row.key()))
+        .map(|row| row.key().attempt())
+        .max()
+    else {
+        return Ok(());
+    };
+    let recorded = seen.iter().any(|row| {
+        matches!(row, JournalRow::End(end)
+            if green(end.key()) && end.key().attempt() == k
+                && end.result() == AttemptResult::WrongTest)
+    });
+    if recorded {
+        return Ok(());
+    }
+    let Some(path) = repairs
+        .store
+        .kept_report(&fix.common_dir, id, k)
+        .map_err(|e| after.tool(e))?
+    else {
+        return Ok(());
+    };
+    let (path, branch) = (shown(&path.display().to_string()), checkout.branch.as_str());
+    Err(Refusal::new(
+        "orq",
+        &format!(
+            "item {id} has a kept wrong-test report of green attempt {k}, and its lock closed on {branch}"
+        ),
+        &format!(
+            "orq kept it in {path}, and the journal has no wrong_test row for it (a stop or a crash came in between); orq opens no PR for a GREEN that reported a wrong test"
+        ),
+        &format!(
+            "read {path}; as AGENTS.md says after a GREEN commit, repair the test by hand on {branch}, or open the new RED on a new branch; orq never rewrites {branch}; if the locked tests are right after all, delete {path} and run orq run again"
+        ),
+    ))
 }

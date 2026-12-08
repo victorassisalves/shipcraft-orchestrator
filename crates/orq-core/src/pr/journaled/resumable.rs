@@ -185,6 +185,15 @@ fn resume(
         }
     }
 
+    // Item 038 step 0: a report among the branch's changes, before rules (b) and (d2).
+    let mut gate = repairs::report_gate(rows, seen, lane);
+    repairs::report_before_rules(
+        rows,
+        &checkout,
+        &mut gate,
+        (&dirty, &committed, status.open_locks()),
+    )?;
+
     // Item 015 choice 13: a good fix's commit at HEAD resumes at pr without `resume_at`, whose
     // rule (d2) would refuse it. HEAD is read only when such a row exists; a failed read is
     // kept for after `resume_at` (item 034 review round 1).
@@ -263,6 +272,10 @@ fn resume(
         )?,
         _ => repairs::Guard::None,
     };
+    // Item 038 step 1: no PR for a GREEN that left a report, at the top or kept.
+    if let Decision::At(ResumeAt::Pr { .. }) = &decision {
+        repairs::report_before_pr(rows, seen, &checkout, &mut gate, &after)?;
+    }
 
     // 3. The item's lines.
     let phase = match &decision {

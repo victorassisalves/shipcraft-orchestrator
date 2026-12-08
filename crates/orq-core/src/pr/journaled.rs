@@ -342,14 +342,39 @@ impl<'j> JournalRows<'j> {
         fix: Option<(&FixEvidence, u8, u8)>,
         progress: &mut dyn FnMut(&str),
     ) -> Result<Option<String>, Refusal> {
+        let extra = match fix {
+            Some((evidence, round, cap)) => PackExtra::Fix(evidence, round, cap),
+            None => PackExtra::None,
+        };
+        match self.built_pack(kind, spec, path, red, extra, progress) {
+            Ok(built) => Ok(built),
+            Err(PackStop::Port(e)) => Err(port_refusal(e, PACK_NEXT)),
+            Err(PackStop::Size { what, why }) => {
+                Err(Refusal::new("orq", &what, &why, PACK_SIZE_NEXT))
+            }
+        }
+    }
+
+    /// `make_pack`'s steps, with each stop kept apart so a repair can word its own Next.
+    /// With the repair ports, a GREEN pack also says how to report a wrong test (item 038).
+    fn built_pack(
+        &mut self,
+        kind: PackKind,
+        spec: &ItemSpec,
+        path: &str,
+        red: Option<(&str, Option<Sha>)>,
+        extra: PackExtra<'_>,
+        progress: &mut dyn FnMut(&str),
+    ) -> Result<Option<String>, PackStop> {
         let Some(ctx) = &self.fix else {
             return Ok(None);
         };
         let Some((files, store)) = ctx.ports.packs else {
             return Ok(None);
         };
+        let repairs = ctx.ports.repairs.is_some();
         let common_dir = ctx.common_dir.clone();
-        let refuse = |e| port_refusal(e, PACK_NEXT);
+        let refuse = PackStop::Port;
 
         // 2. The files, then the names.
         let rules = files.text("AGENTS.md").map_err(refuse)?;
@@ -381,8 +406,17 @@ impl<'j> JournalRows<'j> {
         if let Some((lock, commit)) = red {
             pack = pack.with_red(lock, commit);
         }
-        if let Some((evidence, round, cap)) = fix {
-            pack = pack.with_fix(evidence, round, cap);
+        if repairs {
+            pack = pack.with_wrong_test_report();
+        }
+        match extra {
+            PackExtra::None => {}
+            PackExtra::Fix(evidence, round, cap) => pack = pack.with_fix(evidence, round, cap),
+            PackExtra::Repair {
+                report,
+                lock,
+                commit,
+            } => pack = pack.with_green_report(report).with_repair(lock, commit),
         }
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
         let pack = pack.with_env_names(&names);
@@ -391,23 +425,19 @@ impl<'j> JournalRows<'j> {
         let text = pack.text();
         let name = kind.name();
         if text.len() > PACK_MAX_BYTES {
-            return Err(Refusal::new(
-                "orq",
-                &format!("the context pack for {name} is too large to pass as an argument"),
-                &format!(
+            return Err(PackStop::Size {
+                what: format!("the context pack for {name} is too large to pass as an argument"),
+                why: format!(
                     "it is {} bytes, over {PACK_MAX_BYTES}; the prompt is the agent's last argument",
                     text.len()
                 ),
-                PACK_SIZE_NEXT,
-            ));
+            });
         }
         if text.contains('\0') {
-            return Err(Refusal::new(
-                "orq",
-                &format!("the context pack for {name} holds a NUL byte"),
-                "a NUL byte cannot pass in an argument; it came from AGENTS.md, the blueprint, the brief or the item's frozen interface",
-                PACK_SIZE_NEXT,
-            ));
+            return Err(PackStop::Size {
+                what: format!("the context pack for {name} holds a NUL byte"),
+                why: "a NUL byte cannot pass in an argument; it came from AGENTS.md, the blueprint, the brief or the item's frozen interface".to_owned(),
+            });
         }
 
         // 5 and 6. Kept, then shown.
@@ -520,6 +550,25 @@ impl Rows for JournalRows<'_> {
     ) -> Result<Option<String>, Refusal> {
         self.make_pack(kind, spec, path, red, None, progress)
     }
+}
+
+/// What a pack adds for its session: a fix round, or a repair RED's report and lines.
+enum PackExtra<'a> {
+    None,
+    Fix(&'a FixEvidence, u8, u8),
+    /// Item 038: the GREEN's report (`Test: <test>` then the reason), the lock and the RED
+    /// commit.
+    Repair {
+        report: &'a str,
+        lock: &'a str,
+        commit: Option<Sha>,
+    },
+}
+
+/// Why a pack stopped: a port error, or item 018's size or NUL check (What and Why).
+enum PackStop {
+    Port(ToolError),
+    Size { what: String, why: String },
 }
 
 /// Item 018: the Next line of a pack that could not be read or kept.

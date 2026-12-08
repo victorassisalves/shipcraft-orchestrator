@@ -771,4 +771,30 @@ impl orq_core::WrongTestStore for JournalFiles {
         moved.map_err(|e| failed(format!("cannot move it to {}: {e}", path.display())))?;
         Ok(path)
     }
+    /// Item 038: the kept report of that attempt, when its path exists (a symbolic link
+    /// counts); nothing is written.
+    fn kept_report(
+        &self,
+        common_dir: &Path,
+        item: &str,
+        attempt: u32,
+    ) -> Result<Option<PathBuf>, ToolError> {
+        let failed = |detail: String| ToolError::Failed {
+            what: orq_core::WRONG_TEST_FILE.into(),
+            detail,
+        };
+        if let Some(detail) = bad_item_id(item) {
+            return Err(failed(detail));
+        }
+        let path = common_dir
+            .join("orq/items")
+            .join(item)
+            .join("wrong-test")
+            .join(format!("green-{attempt}.json"));
+        match fs::symlink_metadata(&path) {
+            Ok(_) => Ok(Some(path)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(failed(format!("cannot read {}: {e}", path.display()))),
+        }
+    }
 }

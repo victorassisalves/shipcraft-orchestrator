@@ -6,10 +6,7 @@ use orq_adapter_item_files::QueueFile;
 use orq_core::QueueSource;
 use serde_json::{Value, json};
 use std::fs::{self, File, OpenOptions};
-use std::os::unix::{
-    fs::PermissionsExt,
-    process::{CommandExt, ExitStatusExt},
-};
+use std::os::unix::{fs::PermissionsExt, process::CommandExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Output};
 use std::time::{Duration, Instant};
@@ -575,10 +572,16 @@ fn two_children_survive_invalid_file_and_queue_group_interrupt_without_starting_
     assert!(alive(n2) && alive(fake_pid));
     assert!(!f.c.root.join("hold/item-903.pid").exists());
     kill_group(q.child.id(), "INT");
-    assert_eq!(q.ended().signal(), Some(2));
+    assert_eq!(q.ended().code(), Some(130));
     assert!(alive(n2) && alive(fake_pid));
     assert!(!f.c.root.join("signals").exists());
-    assert_eq!(q.lines(), ls);
+    let mut stopped = ls;
+    stopped.push(format!(
+        "orq queue: p1 902 keeps running, pid {n2}, log {}",
+        f.log("902").display()
+    ));
+    stopped.push(format!("orq queue: stopped by SIGINT; it starts nothing more and sends no signal to a child; children this orq queue started still running: 1; orq status {} shows what still runs", f.q.display()));
+    assert_eq!(q.lines(), stopped);
     fs::remove_file(f.c.root.join("hold/item-902.hold")).unwrap();
     let deadline = Instant::now() + Duration::from_secs(30);
     while alive(n2) {

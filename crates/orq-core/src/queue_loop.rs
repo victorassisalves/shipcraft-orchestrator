@@ -94,14 +94,25 @@ impl fmt::Display for ChildExit {
 pub enum QueueEnd {
     Idle,
     Once,
+    /// Item 032: stopped by this signal; children keep running.
+    Stopped {
+        signal: i32,
+    },
 }
 impl QueueEnd {
     pub fn exit_code(&self) -> u8 {
         match self {
             QueueEnd::Idle | QueueEnd::Once => 0,
+            QueueEnd::Stopped { .. } => 0,
         }
     }
 }
+/// Port: whether the queue was asked to stop (item 032). Never gains a required method.
+pub trait QueueStop {
+    /// The first SIGINT, SIGTERM or SIGHUP received; None before one. Never blocks.
+    fn stopped(&self) -> Option<i32>;
+}
+
 /// Port: the queue's children (item 030). Never gains a required method.
 pub trait Children {
     fn spawn(&self, request: &ChildRequest) -> Result<u32, ToolError>;
@@ -234,6 +245,7 @@ pub struct QueuePorts<'a> {
     clock: &'a dyn Clock,
     wall: &'a dyn WallClock,
     base_fetch: Option<&'a dyn BaseFetch>,
+    stop: Option<&'a dyn QueueStop>,
 }
 impl<'a> QueuePorts<'a> {
     pub fn new(
@@ -254,7 +266,12 @@ impl<'a> QueuePorts<'a> {
             clock,
             wall,
             base_fetch: None,
+            stop: None,
         }
+    }
+    pub fn with_stop(mut self, stop: &'a dyn QueueStop) -> Self {
+        self.stop = Some(stop);
+        self
     }
     pub fn with_base_fetch(mut self, fetch: &'a dyn BaseFetch) -> Self {
         self.base_fetch = Some(fetch);
@@ -829,6 +846,7 @@ pub fn queue_loop(
     ports: &QueuePorts<'_>,
     out: &mut dyn FnMut(&str),
 ) -> Result<QueueEnd, Refusal> {
+    let _ = ports.stop;
     let _guard = take_queue_lock(spec, ports)?;
     let mut run = Run {
         ports,

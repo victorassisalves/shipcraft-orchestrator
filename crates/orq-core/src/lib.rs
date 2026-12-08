@@ -468,6 +468,9 @@ impl fmt::Display for Plan {
             self.project, self.status.branch
         )?;
         writeln!(f, "orq: lane {lane}")?;
+        if let (Lane::Behavior, Some(fix)) = (self.item.lane, self.item.shipped_fix()) {
+            writeln!(f, "orq: fixes a shipped release: {fix}")?;
+        }
         match &self.red {
             Some(red) => writeln!(f, "orq: red: {red}")?,
             None => writeln!(f, "orq: red: skipped (mechanical lane)")?,
@@ -611,6 +614,8 @@ pub struct PhasePrompt {
     env_names: Vec<String>,
     /// Item 037: a GREEN prompt says how to report a wrong test.
     wrong_test: bool,
+    /// Item 040: a RED prompt names the `shipcraft red --fix` command.
+    shipped_fix: Option<ShippedFix>,
 }
 impl PhasePrompt {
     /// `brief`: the text of `.shipcraft/briefs/<phase>.md`; `item_path`: the item file, as the caller shows it.
@@ -627,6 +632,7 @@ impl PhasePrompt {
                 .map(str::to_owned),
             env_names: Vec::new(),
             wrong_test: false,
+            shipped_fix: item.shipped_fix().cloned(),
         }
     }
     /// Names only: each entry is cut at its first `=`; empty ones are dropped; sorted, each once.
@@ -676,6 +682,10 @@ impl fmt::Display for PhasePrompt {
             for line in WRONG_TEST_LINES {
                 writeln!(f, "{line}")?;
             }
+            writeln!(f)?;
+        }
+        if let (Phase::Red, Some(fix)) = (self.phase, &self.shipped_fix) {
+            writeln!(f, "{}", fix.red_line())?;
             writeln!(f)?;
         }
         let names = if self.env_names.is_empty() {
@@ -1464,6 +1474,23 @@ fn red_steps(
     let id = spec.id();
     let path = spec.path().unwrap_or_default();
 
+    // 9b. The release a shipped fix names is a tag in this clone (item 040); a resumed RED's
+    // tag was checked when its branch was made.
+    if let (None, Some(tag)) = (&resumed, spec.shipped_fix().and_then(ShippedFix::release)) {
+        let tag = tag.as_str();
+        if !ports.vcs.tag_exists(tag).map_err(|e| before.tool(e))? {
+            return Err(before.refuse(
+                &format!(
+                    "item {id} names release {tag} in its Fixes release: line, and this clone has no tag {tag}"
+                ),
+                "the lock records that release, and a release with no tag in this clone is a typo or a tag not fetched yet",
+                &format!(
+                    "fetch the project's tags (git fetch --tags), or write in the Fixes release: line of {path} the tag of the release that shipped the defect, or unknown, and commit it on {base}, then run again"
+                ),
+            ));
+        }
+    }
+
     // 10. The briefs.
     let brief = ports
         .briefs
@@ -1570,8 +1597,16 @@ fn red_steps(
         }
         // 16. A session that left the lock to the handover.
         if locks.is_empty() {
-            let lock = ports.red.red().map_err(|e| after.tool(e))?;
-            progress(&format!("orq: shipcraft red: locked {lock}"));
+            match spec.shipped_fix() {
+                Some(fix) => {
+                    let lock = ports.red.red_fix(fix).map_err(|e| after.tool(e))?;
+                    progress(&format!("orq: {fix}: locked {lock}"));
+                }
+                None => {
+                    let lock = ports.red.red().map_err(|e| after.tool(e))?;
+                    progress(&format!("orq: shipcraft red: locked {lock}"));
+                }
+            }
         }
         // 17. The handover commit; the hooks run.
         let message = format!("test: RED for item {id}");

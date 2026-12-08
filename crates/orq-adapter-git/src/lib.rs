@@ -171,6 +171,22 @@ fn refusal(stderr: &str) -> Option<Refusal> {
     None
 }
 
+impl GitCli {
+    /// `git show-ref --verify --quiet <reference>`: exit 0 `true`, exit 1 `false`.
+    fn show_ref(&self, reference: &str) -> Result<bool, ToolError> {
+        const WHAT: &str = "git show-ref";
+        let output = self.run(WHAT, &["show-ref", "--verify", "--quiet", reference])?;
+        match output.status.code() {
+            Some(0) => Ok(true),
+            Some(1) => Ok(false),
+            _ => Err(ToolError::Failed {
+                what: WHAT.into(),
+                detail: ended(&output),
+            }),
+        }
+    }
+}
+
 impl VcsRead for GitCli {
     fn root(&self) -> Result<PathBuf, ToolError> {
         const WHAT: &str = "git rev-parse";
@@ -235,17 +251,12 @@ impl VcsRead for GitCli {
     }
 
     fn branch_exists(&self, name: &str) -> Result<bool, ToolError> {
-        const WHAT: &str = "git show-ref";
-        let reference = format!("refs/heads/{name}");
-        let output = self.run(WHAT, &["show-ref", "--verify", "--quiet", &reference])?;
-        match output.status.code() {
-            Some(0) => Ok(true),
-            Some(1) => Ok(false),
-            _ => Err(ToolError::Failed {
-                what: WHAT.into(),
-                detail: ended(&output),
-            }),
-        }
+        self.show_ref(&format!("refs/heads/{name}"))
+    }
+
+    /// Item 040: `git show-ref --verify --quiet refs/tags/<name>`.
+    fn tag_exists(&self, name: &str) -> Result<bool, ToolError> {
+        self.show_ref(&format!("refs/tags/{name}"))
     }
 
     fn changed_paths(&self) -> Result<Vec<String>, ToolError> {

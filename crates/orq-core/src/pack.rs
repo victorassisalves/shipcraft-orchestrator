@@ -373,6 +373,10 @@ impl Pack {
                     }
                     let _ = writeln!(part);
                 }
+                if let (None, Some(fix)) = (&self.repair, self.item.shipped_fix()) {
+                    let _ = writeln!(part, "{}", fix.red_line());
+                    let _ = writeln!(part);
+                }
                 let _ = writeln!(part, "{names}");
                 part.push_str("Do this phase only, and start no other session.");
             }

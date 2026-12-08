@@ -221,9 +221,9 @@ impl orq_core::ShipcraftBriefs for ShipcraftCli {
 
 const RED: &str = "shipcraft red";
 
-fn red_failed(detail: impl Into<String>) -> ToolError {
+fn failed(what: &str, detail: impl Into<String>) -> ToolError {
     ToolError::Failed {
-        what: RED.into(),
+        what: what.into(),
         detail: detail.into(),
     }
 }
@@ -237,16 +237,18 @@ fn locked_path(stdout: &str) -> Option<&str> {
     })
 }
 
-impl orq_core::ShipcraftRed for ShipcraftCli {
-    fn red(&self) -> Result<String, ToolError> {
+impl ShipcraftCli {
+    /// `shipcraft red` with `args`, stdin closed, no session marker; its errors name `what`.
+    fn run_red(&self, args: &[String], what: &str) -> Result<String, ToolError> {
         if !self.project.is_dir() {
-            return Err(red_failed(format!(
-                "{} is not a directory",
-                self.project.display()
-            )));
+            return Err(failed(
+                what,
+                format!("{} is not a directory", self.project.display()),
+            ));
         }
         let output = match Command::new(&self.program)
             .arg("red")
+            .args(args)
             .current_dir(&self.project)
             .stdin(std::process::Stdio::null())
             .output()
@@ -258,37 +260,53 @@ impl orq_core::ShipcraftRed for ShipcraftCli {
                 });
             }
             Err(e) => {
-                return Err(red_failed(format!(
-                    "cannot run {}: {e}",
-                    self.program.display()
-                )));
+                return Err(failed(
+                    what,
+                    format!("cannot run {}: {e}", self.program.display()),
+                ));
             }
         };
         let stdout = String::from_utf8_lossy(&output.stdout);
         let stderr = String::from_utf8_lossy(&output.stderr);
         match output.status.code() {
             Some(0) => locked_path(&stdout).map(str::to_owned).ok_or_else(|| {
-                red_failed(format!(
-                    "exited with 0 without a `RED locked at` line; stdout: {}",
-                    stdout.trim_end()
-                ))
+                failed(
+                    what,
+                    format!(
+                        "exited with 0 without a `RED locked at` line; stdout: {}",
+                        stdout.trim_end()
+                    ),
+                )
             }),
             Some(1) => match refusal(&stderr) {
                 Some(refusal) => Err(ToolError::Refused(refusal)),
-                None => Err(red_failed(format!(
-                    "exited with 1 without a refusal; stderr: {}",
-                    stderr.trim_end()
-                ))),
+                None => Err(failed(
+                    what,
+                    format!(
+                        "exited with 1 without a refusal; stderr: {}",
+                        stderr.trim_end()
+                    ),
+                )),
             },
-            Some(code) => Err(red_failed(format!(
-                "exited with {code}; stderr: {}",
-                stderr.trim_end()
-            ))),
-            None => Err(red_failed(format!(
-                "ended by a signal; stderr: {}",
-                stderr.trim_end()
-            ))),
+            Some(code) => Err(failed(
+                what,
+                format!("exited with {code}; stderr: {}", stderr.trim_end()),
+            )),
+            None => Err(failed(
+                what,
+                format!("ended by a signal; stderr: {}", stderr.trim_end()),
+            )),
         }
+    }
+}
+
+impl orq_core::ShipcraftRed for ShipcraftCli {
+    fn red(&self) -> Result<String, ToolError> {
+        self.run_red(&[], RED)
+    }
+    /// Item 040: `shipcraft red` with `fix.red_args()`, each its own argument.
+    fn red_fix(&self, fix: &orq_core::ShippedFix) -> Result<String, ToolError> {
+        self.run_red(&fix.red_args(), "shipcraft red --fix")
     }
 }
 

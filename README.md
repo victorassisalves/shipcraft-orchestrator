@@ -55,7 +55,7 @@ later = []
 
 Every table and key is optional, except `path` for each project; a missing limit takes the default shown. An entry is `"<project> <item id>"`. The queue pulls from `now` only, top to bottom; `next` and `later` are never started. orq never writes the file: move entries by hand.
 
-Each entry's item is the file `docs/items/item-<id>-*.md` in that project. The item file can name its areas with an `Area:` line in its header, before the first `## ` heading, for example `Area: journal, cli`. Two items that share an area of one project do not run together; an item with no `Area:` line holds the whole project.
+Each entry's item is the file `docs/items/item-<id>-*.md` in that project. The item file can name its areas with an `Area:` line in its header, before the first `## ` heading, for example `Area: journal, cli`. Two items that share an area of one project do not run together; an item with no `Area:` line holds the whole project. An item that fixes behavior a release already shipped says so with a `Fixes release:` header line (the release tag, or `unknown`) and an optional `Reported at:` line (a time like `2026-10-31T00:36-03:00`); orq then checks that the tag exists in the clone before any session and locks the RED with `shipcraft red --fix [--reported-at <time>] [--fixes-release <tag>]` (measured with Shipcraft 2.97.0).
 
 Run the queue in a terminal that stays open, under `tmux` or `screen`, or under `nohup`. Without one of them, a closed terminal stops the queue (its children keep running).
 

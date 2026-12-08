@@ -2,7 +2,7 @@
 //! core's `ItemSource` port, and the TOML queue file behind its `QueueSource` port
 //! (item 024).
 
-use orq_core::{Areas, ItemError, ItemSource, ItemSpec, Lane};
+use orq_core::{Areas, ItemError, ItemSource, ItemSpec, Lane, ReleaseTag, ReportedAt, ShippedFix};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
@@ -162,7 +162,85 @@ fn parse(id: &str, text: &str) -> Result<ItemSpec, String> {
     }
     let interface = interface.map(|lines| lines.join("\n").trim().to_owned());
     let areas = areas(text)?;
-    Ok(ItemSpec::new(id, title, lane, interface.as_deref()).with_areas(areas))
+    let shipped_fix = shipped_fix(text, lane)?;
+    let spec = ItemSpec::new(id, title, lane, interface.as_deref()).with_areas(areas);
+    Ok(match shipped_fix {
+        Some(fix) => spec.with_shipped_fix(fix),
+        None => spec,
+    })
+}
+
+/// Item 040: the header's `Fixes release:` and `Reported at:` lines, by the `Area:` rules
+/// for position, fences and the byte order mark. A `Fixes release:` line makes the item a
+/// fix of a shipped release (`unknown`, in any ASCII case, for a release not known).
+fn shipped_fix(text: &str, lane: Lane) -> Result<Option<ShippedFix>, String> {
+    const RELEASE: &str = "Fixes release:";
+    const REPORTED: &str = "Reported at:";
+    // Each: the line, and the value (`None` for `unknown`).
+    let mut release: Option<(usize, Option<ReleaseTag>)> = None;
+    let mut reported: Option<(usize, ReportedAt)> = None;
+    let mut fences = Fences::default();
+    for (index, line) in text.lines().enumerate() {
+        let n = index + 1;
+        let line = if index == 0 {
+            line.strip_prefix('\u{FEFF}').unwrap_or(line)
+        } else {
+            line
+        };
+        if fences.fenced(line) {
+            continue;
+        }
+        if line.starts_with("## ") {
+            break;
+        }
+        if let Some(value) = line.strip_prefix(RELEASE) {
+            if let Some((m, _)) = release {
+                return Err(format!(
+                    "line {n}: a second `{RELEASE}` line (the first is line {m})"
+                ));
+            }
+            let value = value.trim();
+            let tag = if value.eq_ignore_ascii_case("unknown") {
+                None
+            } else {
+                Some(ReleaseTag::parse(value).ok_or_else(|| {
+                    format!(
+                        "line {n}: release `{}` is not `unknown` or 1 to 100 ASCII letters, digits, `.`, `-`, `_` and `+` starting with a letter or digit, with no `..`, not ending in `.` or `.lock`",
+                        value.escape_debug()
+                    )
+                })?)
+            };
+            release = Some((n, tag));
+        } else if let Some(value) = line.strip_prefix(REPORTED) {
+            if let Some((m, _)) = reported {
+                return Err(format!(
+                    "line {n}: a second `{REPORTED}` line (the first is line {m})"
+                ));
+            }
+            let value = value.trim();
+            let time = ReportedAt::parse(value).ok_or_else(|| {
+                format!(
+                    "line {n}: time `{}` is not a time like 2026-10-31T00:36-03:00: a real date, `T`, hours and minutes, optional seconds, then `Z` or an offset like `-03:00`; remove the line when the time is not known",
+                    value.escape_debug()
+                )
+            })?;
+            reported = Some((n, time));
+        }
+    }
+    let Some((n, tag)) = release else {
+        return match reported {
+            Some((m, _)) => Err(format!(
+                "line {m}: a `{REPORTED}` line needs a `{RELEASE}` line (its value may be `unknown`)"
+            )),
+            None => Ok(None),
+        };
+    };
+    if lane == Lane::Mechanical {
+        return Err(format!(
+            "line {n}: a `{RELEASE}` line needs the behavior lane: a fix of a shipped release changes behavior"
+        ));
+    }
+    Ok(Some(ShippedFix::new(tag, reported.map(|(_, time)| time))))
 }
 
 /// Item 023: the header's one `Area:` line, by the `Lane:` rules for position and fences

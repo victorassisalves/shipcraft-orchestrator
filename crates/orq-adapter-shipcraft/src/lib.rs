@@ -15,6 +15,11 @@ pub struct ShipcraftCli {
     temp_dir: Option<PathBuf>,
 }
 impl ShipcraftCli {
+    /// Item 036: set the marker for the pr child only.
+    pub fn with_session_marker(self, _name: &str, _value: &str) -> ShipcraftCli {
+        self
+    }
+
     /// Runs `shipcraft` from PATH; a missing one is `Missing { program: "shipcraft" }`.
     pub fn new(project: &Path) -> ShipcraftCli {
         Self::with_program(project, Path::new("shipcraft"))

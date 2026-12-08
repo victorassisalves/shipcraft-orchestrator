@@ -915,6 +915,11 @@ fn running_text(item: Option<&ItemStatus>) -> String {
     }
 }
 
+/// Item 036: shared wait text for entries in readable projects.
+pub fn wait_reason_text(_reason: &WaitReason) -> Option<String> {
+    None
+}
+
 fn status_entry(
     planned: &PlannedEntry,
     project: Option<&ProjectView>,

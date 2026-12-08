@@ -252,6 +252,11 @@ pub struct QueuePorts<'a> {
     stop: Option<&'a dyn QueueStop>,
 }
 impl<'a> QueuePorts<'a> {
+    /// Item 036: enable entry wait lines.
+    pub fn with_wait_lines(self) -> Self {
+        self
+    }
+
     pub fn new(
         source: &'a dyn QueueSource,
         facts: &'a dyn QueueFacts,

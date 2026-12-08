@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.10.0...shipcraft-orchestrator-v0.11.0) (2026-12-08)
+
+
+### Features
+
+* item 036, the queue's wait lines and `ORQ_SESSION` on `shipcraft pr` (0.2 Flow) ([#52](https://github.com/victorassisalves/shipcraft-orchestrator/issues/52)) ([8d444e1](https://github.com/victorassisalves/shipcraft-orchestrator/commit/8d444e1bfd14fb71ce080e52d812b671a2a96f9d))
+
 ## [0.10.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.9.0...shipcraft-orchestrator-v0.10.0) (2026-12-08)
 
 

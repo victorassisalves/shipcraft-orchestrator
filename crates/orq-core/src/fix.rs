@@ -363,6 +363,8 @@ pub struct FixPorts<'a> {
     pub(crate) shipcraft: &'a dyn ShipcraftFix,
     pub(crate) notes: &'a dyn ReviewNotes,
     pub(crate) range: &'a dyn VcsRange,
+    /// Item 037: the wrong-test repair's ports; `None` keeps every call, line and row.
+    pub(crate) repairs: Option<crate::RepairPorts<'a>>,
 }
 impl<'a> FixPorts<'a> {
     pub fn with_caps(mut self, caps: crate::Caps) -> Self {
@@ -403,6 +405,7 @@ impl<'a> FixPorts<'a> {
             shipcraft,
             notes,
             range,
+            repairs: None,
         }
     }
 }

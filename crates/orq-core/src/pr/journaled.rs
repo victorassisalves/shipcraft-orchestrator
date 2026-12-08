@@ -241,6 +241,18 @@ impl<'j> JournalRows<'j> {
         red: Option<(&str, Option<Sha>)>,
         fix: Option<(FixReason, Sha)>,
     ) -> Result<(), ToolError> {
+        self.begin_row(phase, role, red, fix, None)
+    }
+
+    /// `begin`, with item 037's repair key: `Some(stash)` on a repair RED's start row.
+    fn begin_row(
+        &mut self,
+        phase: Phase,
+        role: &Role,
+        red: Option<(&str, Option<Sha>)>,
+        fix: Option<(FixReason, Sha)>,
+        repair: Option<Option<Sha>>,
+    ) -> Result<(), ToolError> {
         let n = self.highest.get(&phase).copied().unwrap_or(0) + 1;
         let key = AttemptKey::new(&self.item, phase, n);
         let pending = self.pending.take();
@@ -263,6 +275,9 @@ impl<'j> JournalRows<'j> {
         }
         if let Some((reason, head)) = fix {
             row = row.with_fix(reason, head);
+        }
+        if let Some(stash) = repair {
+            row = row.with_repair(stash);
         }
         self.append(JournalRow::Start(row))?;
         self.highest.insert(phase, n);
@@ -294,6 +309,19 @@ impl<'j> JournalRows<'j> {
             row = row.with_fix_commit(commit);
         }
         self.append(JournalRow::End(row))
+    }
+
+    /// Item 037: the open GREEN's end row `wrong_test`, with the reported test and the kept
+    /// report's path.
+    fn end_wrong_test(&mut self, test: &str, report: &str) -> Result<(), ToolError> {
+        let Some(Open { key, end }) = self.open.take() else {
+            return Ok(());
+        };
+        let mut row = AttemptEnd::new(key, self.wall.now(), AttemptResult::WrongTest);
+        if let Some(end) = &end {
+            row = row.with_session(end);
+        }
+        self.append(JournalRow::End(row.with_wrong_test(test, report)))
     }
 
     /// Every session request carries `git_dir` (item 013 choice 8).
@@ -459,6 +487,14 @@ impl Rows for JournalRows<'_> {
 
     fn fixes(&mut self) -> Option<&mut dyn Fixes> {
         if self.fix.is_some() { Some(self) } else { None }
+    }
+
+    fn repairs(&mut self) -> Option<&mut dyn Repairs> {
+        let on = self
+            .fix
+            .as_ref()
+            .is_some_and(|fix| fix.ports.repairs.is_some());
+        if on { Some(self) } else { None }
     }
 
     fn caps(&self) -> Caps {

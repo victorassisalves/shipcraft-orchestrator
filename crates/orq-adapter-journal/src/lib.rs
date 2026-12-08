@@ -20,6 +20,9 @@ use std::time::Duration;
 /// The schema version every row this orq writes carries (item 012 choice 2).
 const VERSION: u64 = 1;
 
+/// The most bytes of a `wrong_test` row's test (item 037 choice 10).
+const WRONG_TEST_BYTES: usize = 1_024;
+
 /// A row's identity: its kind (start or end) and its key (choice 16).
 type Identity = (bool, AttemptKey);
 
@@ -218,6 +221,11 @@ fn row_json(row: &JournalRow) -> Value {
                     .collect();
                 object.insert("guides".into(), Value::Object(guides));
             }
+            // Item 037 choice 10: only a repair RED's start row has the stash.
+            if let (true, Value::Object(object)) = (start.is_repair(), &mut row) {
+                let stash = opt_str(start.stash().as_ref().map(Sha::as_str));
+                object.insert("repair".into(), json!({ "stash": stash }));
+            }
             row
         }
         JournalRow::End(end) => {
@@ -247,6 +255,15 @@ fn row_json(row: &JournalRow) -> Value {
             });
             if let (Some(commit), Value::Object(object)) = (end.fix_commit(), &mut row) {
                 object.insert("fix_commit".into(), json!(commit.as_str()));
+            }
+            // Item 037 choice 10: the reported test and the kept report, never the reason.
+            if let (Some(test), Some(report), Value::Object(object)) =
+                (end.wrong_test(), end.wrong_test_report(), &mut row)
+            {
+                object.insert(
+                    "wrong_test".into(),
+                    json!({ "test": test, "report": report }),
+                );
             }
             row
         }
@@ -319,6 +336,11 @@ fn parse_row(object: &Map<String, Value>) -> Option<JournalRow> {
                 }
                 start = start.with_guides(&pairs);
             }
+            // Item 037: `{"stash": <id> | null}`, or a line this orq does not read.
+            if let Some(repair) = object.get("repair") {
+                let stash = nullable_sha(repair.as_object()?, "stash")?;
+                start = start.with_repair(stash);
+            }
             Some(JournalRow::Start(start))
         }
         "end" => {
@@ -361,6 +383,21 @@ fn parse_row(object: &Map<String, Value>) -> Option<JournalRow> {
                 && let Some(commit) = nullable_sha(object, "fix_commit")?
             {
                 end = end.with_fix_commit(commit);
+            }
+            // Item 037: a non-empty test of at most 1,024 bytes with no control character,
+            // and a non-empty report path; any other shape is a line this orq does not read.
+            if let Some(wrong_test) = object.get("wrong_test") {
+                let wrong_test = wrong_test.as_object()?;
+                let test = string(wrong_test, "test")?;
+                let report = string(wrong_test, "report")?;
+                if test.is_empty()
+                    || test.len() > WRONG_TEST_BYTES
+                    || test.chars().any(char::is_control)
+                    || report.is_empty()
+                {
+                    return None;
+                }
+                end = end.with_wrong_test(&test, &report);
             }
             Some(JournalRow::End(end))
         }
@@ -558,6 +595,20 @@ impl RunLock for JournalFiles {
     }
 }
 
+/// The detail of an item id that cannot name a folder under `orq/items` (item 018), or `None`.
+fn bad_item_id(item: &str) -> Option<String> {
+    let bad = item.is_empty()
+        || item == "."
+        || item == ".."
+        || item
+            .chars()
+            .any(|c| c == '/' || c == '\\' || c.is_control());
+    bad.then(|| {
+        let shown: String = item.chars().filter(|c| !c.is_control()).collect();
+        format!("item id {shown} cannot name a folder")
+    })
+}
+
 /// Item 018: a pack failure of this adapter.
 fn pack_error(detail: String) -> ToolError {
     ToolError::Failed {
@@ -575,15 +626,8 @@ impl orq_core::PackStore for JournalFiles {
         item: &str,
         pack: &orq_core::Pack,
     ) -> Result<PathBuf, ToolError> {
-        if item.is_empty()
-            || item == "."
-            || item == ".."
-            || item
-                .chars()
-                .any(|c| c == '/' || c == '\\' || c.is_control())
-        {
-            let shown: String = item.chars().filter(|c| !c.is_control()).collect();
-            return Err(pack_error(format!("item id {shown} cannot name a folder")));
+        if let Some(detail) = bad_item_id(item) {
+            return Err(pack_error(detail));
         }
         let folder = common_dir.join("orq/items").join(item).join("packs");
         let version = pack.version();
@@ -696,13 +740,35 @@ impl JournalFiles {
 }
 
 impl orq_core::WrongTestStore for JournalFiles {
+    /// Item 037: moves the report into the item folder (a rename, else a copy then a
+    /// removal), replacing a file there.
     fn keep_report(
         &self,
-        _root: &std::path::Path,
-        _common_dir: &std::path::Path,
-        _item: &str,
-        _attempt: u32,
-    ) -> Result<std::path::PathBuf, orq_core::ToolError> {
-        unimplemented!()
+        root: &Path,
+        common_dir: &Path,
+        item: &str,
+        attempt: u32,
+    ) -> Result<PathBuf, ToolError> {
+        let failed = |detail: String| ToolError::Failed {
+            what: orq_core::WRONG_TEST_FILE.into(),
+            detail,
+        };
+        if let Some(detail) = bad_item_id(item) {
+            return Err(failed(detail));
+        }
+        let source = root.join(orq_core::WRONG_TEST_FILE);
+        let folder = common_dir.join("orq/items").join(item).join("wrong-test");
+        let path = folder.join(format!("green-{attempt}.json"));
+        let moved = fs::create_dir_all(&folder).and_then(|()| {
+            fs::rename(&source, &path).or_else(|renamed| {
+                if fs::symlink_metadata(&source).is_err() {
+                    return Err(renamed);
+                }
+                fs::copy(&source, &path)?;
+                fs::remove_file(&source)
+            })
+        });
+        moved.map_err(|e| failed(format!("cannot move it to {}: {e}", path.display())))?;
+        Ok(path)
     }
 }

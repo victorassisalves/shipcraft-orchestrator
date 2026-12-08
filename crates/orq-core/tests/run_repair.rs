@@ -1730,11 +1730,19 @@ fn committed_unreadable_stale_and_pack_reports_never_stage_the_reporting_green()
             _ => unreachable!(),
         }
         assert!(!f.calls().iter().any(|s| s.starts_with("stash:")));
-        no_after(
-            &f,
-            if case == 2 || case == 3 { 0 } else { 1 },
-            &["stage_all", "commit:"],
-        );
+        if case == 2 || case == 3 {
+            let calls = f.calls();
+            let red_commit = at(&calls, "commit:test: RED for item 002", 0);
+            for name in ["stage_all", "commit:"] {
+                assert!(
+                    !calls[red_commit + 1..].iter().any(|s| s.starts_with(name)),
+                    "unexpected {name}: {:?}",
+                    &calls[red_commit + 1..]
+                );
+            }
+        } else {
+            no_after(&f, 1, &["stage_all", "commit:"]);
+        }
         let keeps = f
             .calls()
             .iter()

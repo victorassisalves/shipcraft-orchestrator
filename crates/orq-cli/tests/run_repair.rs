@@ -43,7 +43,7 @@ exit 0
     )
 }
 fn green_file() -> &'static str {
-    "mkdir -p 'crates/demo/src'\nprintf 'GREEN code\\n' > 'crates/demo/src/green.rs'\n"
+    "mkdir -p 'crates/demo/src'\nprintf 'green body 9431\\n' > 'crates/demo/src/green.rs'\n"
 }
 fn prepare(c: &Case, kind: &str) {
     c.init();
@@ -364,7 +364,7 @@ fn cli_runs_repair_without_green_code_and_restores_only_its_own_stash() {
     );
     assert_eq!(
         c.git(&["show", "HEAD~1:crates/demo/src/green.rs"]),
-        "GREEN code"
+        "green body 9431"
     );
     for commit in c.git(&["rev-list", "main..HEAD"]).lines() {
         let files = c.git(&["ls-tree", "-r", "--name-only", commit]);
@@ -381,7 +381,7 @@ fn cli_runs_repair_without_green_code_and_restores_only_its_own_stash() {
     );
     let prompt = fs::read_to_string(c.root.join("repair.prompt")).unwrap();
     assert!(prompt.contains("Test: demo::red_case"));
-    assert!(!prompt.contains("GREEN code"));
+    assert!(!prompt.contains("green body 9431"));
     assert_eq!(
         fs::read_to_string(c.root.join("codex.runs")).unwrap(),
         "run\nrun\nrun\nrun\n"

@@ -693,6 +693,38 @@ impl GitCli {
         }
     }
 
+    /// `git for-each-ref --format=%(refname) %(symref) refs/heads`: `Failed` naming the first
+    /// local branch that is a symbolic ref and its target; `Ok(())` when none is.
+    fn no_symbolic_local_branch(&self) -> Result<(), ToolError> {
+        let what = "git for-each-ref";
+        let output = self.run(
+            what,
+            &[
+                "for-each-ref",
+                "--format=%(refname) %(symref)",
+                "refs/heads",
+            ],
+        )?;
+        if !output.status.success() {
+            return Err(ToolError::Failed {
+                what: what.into(),
+                detail: ended(&output),
+            });
+        }
+        let text = String::from_utf8_lossy(&output.stdout);
+        let symbolic = text.lines().find_map(|line| {
+            let (refname, symref) = line.split_once(' ')?;
+            (!symref.is_empty()).then(|| (refname.to_owned(), symref.to_owned()))
+        });
+        match symbolic {
+            Some((refname, symref)) => Err(ToolError::Failed {
+                what: what.into(),
+                detail: format!("{refname} is a symbolic ref to {symref}"),
+            }),
+            None => Ok(()),
+        }
+    }
+
     /// `git rev-parse --verify --quiet <name>^{commit}`: `Ok(false)` on exit 1.
     fn ref_exists(&self, name: &str) -> Result<bool, ToolError> {
         let what = "git rev-parse";
@@ -733,6 +765,7 @@ impl orq_core::BaseRead for GitCli {
             return Ok(BaseState::NoOrigin);
         }
         self.remote_base_not_symbolic(base)?;
+        self.no_symbolic_local_branch()?;
         let remote = format!("refs/remotes/origin/{base}");
         let local = format!("refs/heads/{base}");
         if !self.ref_exists(&remote)? {
@@ -777,6 +810,7 @@ impl orq_core::RemoteBase for GitCli {
             return Ok(orq_core::BaseState::NoOrigin);
         }
         self.remote_base_not_symbolic(base)?;
+        self.no_symbolic_local_branch()?;
         let what = "git fetch";
         let refspec = format!("+refs/heads/{base}:refs/remotes/origin/{base}");
         let output = self.run_with(

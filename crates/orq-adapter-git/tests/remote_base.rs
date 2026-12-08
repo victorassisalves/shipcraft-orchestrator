@@ -113,6 +113,10 @@ exec {} "$@"
                 "user.email=t@example.invalid",
                 "-c",
                 "commit.gpgsign=false",
+                "-c",
+                "maintenance.auto=false",
+                "-c",
+                "gc.auto=0",
             ])
             .args(args)
             .output()
@@ -161,6 +165,7 @@ exec {} "$@"
             &[
                 "fetch",
                 "--no-write-fetch-head",
+                "--no-auto-maintenance",
                 "origin",
                 "+refs/heads/main:refs/remotes/origin/main",
             ],

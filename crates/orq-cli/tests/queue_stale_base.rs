@@ -208,6 +208,7 @@ impl Fixture {
             &[
                 "fetch",
                 "--no-write-fetch-head",
+                "--no-auto-maintenance",
                 "origin",
                 "+refs/heads/main:refs/remotes/origin/main",
             ],

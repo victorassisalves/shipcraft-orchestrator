@@ -365,6 +365,7 @@ pub struct ItemSpec {
     interface: Option<String>,
     path: Option<String>,
     areas: Areas,
+    shipped_fix: Option<ShippedFix>,
 }
 impl ItemSpec {
     pub fn new(id: &str, title: &str, lane: Lane, interface: Option<&str>) -> ItemSpec {
@@ -375,7 +376,15 @@ impl ItemSpec {
             interface: interface.map(|text| text.trim().to_owned()),
             path: None,
             areas: Areas::whole(),
+            shipped_fix: None,
         }
+    }
+    pub fn with_shipped_fix(mut self, fix: ShippedFix) -> ItemSpec {
+        self.shipped_fix = Some(fix);
+        self
+    }
+    pub fn shipped_fix(&self) -> Option<&ShippedFix> {
+        self.shipped_fix.as_ref()
     }
     pub fn id(&self) -> &str {
         &self.id
@@ -886,6 +895,13 @@ pub trait VcsRead {
     fn changed_since(&self, base: &str) -> Result<Vec<String>, ToolError>;
     /// Whether `path` is a file in HEAD's tree.
     fn is_committed(&self, path: &str) -> Result<bool, ToolError>;
+    fn tag_exists(&self, name: &str) -> Result<bool, ToolError> {
+        let _ = name;
+        Err(ToolError::Failed {
+            what: "git show-ref".into(),
+            detail: "this VcsRead port does not read tags".into(),
+        })
+    }
 }
 
 /// Port: what orq changes in version control. Never gains a required method.
@@ -909,6 +925,13 @@ pub trait ShipcraftBriefs {
 pub trait ShipcraftRed {
     /// Runs `shipcraft red` in the project and returns the lock path it prints.
     fn red(&self) -> Result<String, ToolError>;
+    fn red_fix(&self, fix: &ShippedFix) -> Result<String, ToolError> {
+        let _ = fix;
+        Err(ToolError::Failed {
+            what: "shipcraft red --fix".into(),
+            detail: "this ShipcraftRed port does not run shipcraft red --fix".into(),
+        })
+    }
 }
 
 /// The ports `run_red` uses. Never grows.
@@ -2221,3 +2244,6 @@ pub use queue_source::*;
 
 mod repair;
 pub use repair::*;
+
+mod shipped_fix;
+pub use shipped_fix::*;

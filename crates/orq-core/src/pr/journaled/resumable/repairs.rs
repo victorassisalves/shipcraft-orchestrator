@@ -112,10 +112,14 @@ impl Recovery<'_> {
 
 /// Item 039: `orq-wrong-test.json`, or a path under a directory of that name at the top.
 fn is_report_path(path: &str) -> bool {
-    path == WRONG_TEST_FILE
-        || path
-            .strip_prefix(WRONG_TEST_FILE)
-            .is_some_and(|rest| rest.starts_with('/'))
+    // Item 042: the first component, ASCII case ignored and `ſ` (U+017F) read as `s`, as a
+    // case-folding file system finds the report.
+    let first = path.split('/').next().unwrap_or(path);
+    first.chars().count() == WRONG_TEST_FILE.chars().count()
+        && first
+            .chars()
+            .zip(WRONG_TEST_FILE.chars())
+            .all(|(got, want)| got.eq_ignore_ascii_case(&want) || (got == '\u{17F}' && want == 's'))
 }
 
 /// `orq: item <id> green <k> set aside for a wrong-test repair`.

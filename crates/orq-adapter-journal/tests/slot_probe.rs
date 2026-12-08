@@ -33,15 +33,21 @@ impl Drop for Case {
         fs::remove_dir_all(&self.root).unwrap();
     }
 }
-fn hold(p: &Path) -> File {
+struct UnlockedOnDrop(File);
+impl Drop for UnlockedOnDrop {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+fn hold(p: &Path) -> UnlockedOnDrop {
     let f = OpenOptions::new().read(true).write(true).open(p).unwrap();
     f.try_lock().unwrap();
-    f
+    UnlockedOnDrop(f)
 }
-fn read_lock(p: &Path) -> File {
+fn read_lock(p: &Path) -> UnlockedOnDrop {
     let f = File::open(p).unwrap();
     f.try_lock_shared().unwrap();
-    f
+    UnlockedOnDrop(f)
 }
 #[derive(Debug, PartialEq, Eq)]
 struct Stamp {

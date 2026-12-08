@@ -65,24 +65,34 @@ impl SlotFiles {
             Err(TryLockError::WouldBlock) => return Ok(None),
             Err(TryLockError::Error(e)) => return Err(cannot_take(e)),
         }
-        // From here on, every return but the free one drops `file`, which closes it and
-        // frees its lock without a write.
+        // Item 042: every answer but "free" unlocks the file before it drops it, so a copy of
+        // the open file in a child that another thread starts cannot keep the lock alive.
+        let free = self.read_holder(&shown, &file);
+        if let Ok(true) = free {
+            return Ok(Some(file));
+        }
+        let _ = file.unlock();
+        free.map(|_| None)
+    }
+
+    /// Reads the holder text of a slot file whose lock `judge` holds: `Ok(true)` when the
+    /// slot is free, `Ok(false)` when it is taken, `Err(detail)` when it cannot be judged.
+    fn read_holder(&self, shown: &impl std::fmt::Display, file: &File) -> Result<bool, String> {
         let mut text = Vec::new();
-        (&file)
-            .take(MAX_TEXT + 1)
+        file.take(MAX_TEXT + 1)
             .read_to_end(&mut text)
             .map_err(|e| format!("cannot read {shown}: {e}"))?;
         if text.is_empty() {
-            return Ok(Some(file));
+            return Ok(true);
         }
         // Item 025's rule for a take: a text whose last byte is not `\n` is not a holder line
         // orq wrote, whatever it parses to (item 035). The probe keeps item 028's reading.
         if text.last() != Some(&b'\n') {
             return Err(format!("cannot read {shown}: {NOT}"));
         }
-        match self.left(&shown, &text)? {
-            Left::Free => Ok(Some(file)),
-            Left::Group(..) | Left::Session(..) => Ok(None),
+        match self.left(shown, &text)? {
+            Left::Free => Ok(true),
+            Left::Group(..) | Left::Session(..) => Ok(false),
         }
     }
 

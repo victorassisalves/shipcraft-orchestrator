@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.8.0...shipcraft-orchestrator-v0.9.0) (2026-12-08)
+
+
+### Features
+
+* item 031, the stale-base gate, `orq queue` fetches `origin`'s `main` before a fresh start (0.2 Flow) ([#46](https://github.com/victorassisalves/shipcraft-orchestrator/issues/46)) ([1a530ff](https://github.com/victorassisalves/shipcraft-orchestrator/commit/1a530ff81aa0e6413da3e1b1f8f0c449a687eb0b))
+
 ## [0.8.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.7.0...shipcraft-orchestrator-v0.8.0) (2026-12-08)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.15.0...shipcraft-orchestrator-v0.16.0) (2026-12-08)
+
+
+### Features
+
+* item 041, `orq report` shows Shipcraft's delivery numbers per item, joined by lock (0.1 Pilot) ([#62](https://github.com/victorassisalves/shipcraft-orchestrator/issues/62)) ([d9771b2](https://github.com/victorassisalves/shipcraft-orchestrator/commit/d9771b22192013e0d9b3b0f754a9a913060f5ca8))
+
 ## [0.15.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.14.0...shipcraft-orchestrator-v0.15.0) (2026-12-08)
 
 

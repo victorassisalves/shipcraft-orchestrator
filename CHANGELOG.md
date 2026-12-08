@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.7.0...shipcraft-orchestrator-v0.8.0) (2026-12-08)
+
+
+### Features
+
+* item 035, the item lock reads the worktree's start commit, the run lock waits out readers, and a slot take keeps item 025's text rule (0.2 Flow) ([#44](https://github.com/victorassisalves/shipcraft-orchestrator/issues/44)) ([640af57](https://github.com/victorassisalves/shipcraft-orchestrator/commit/640af5749645ac867d9157ae641f9dc9b8e5cdac))
+
 ## [0.7.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.6.0...shipcraft-orchestrator-v0.7.0) (2026-12-08)
 
 

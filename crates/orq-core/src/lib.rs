@@ -1101,6 +1101,12 @@ trait Rows {
     fn repairs(&mut self) -> Option<&mut dyn Repairs> {
         None
     }
+    /// Item 040: whether the journal holds a RED attempt of this item. A RED attempt starts
+    /// only after step 9b, so its tag was checked; `false` for every entry point without a
+    /// journal.
+    fn red_attempted(&self) -> bool {
+        false
+    }
 }
 
 /// Item 037: what the GREEN steps ask of the wrong-test repair.
@@ -1474,9 +1480,15 @@ fn red_steps(
     let id = spec.id();
     let path = spec.path().unwrap_or_default();
 
-    // 9b. The release a shipped fix names is a tag in this clone (item 040); a resumed RED's
-    // tag was checked when its branch was made.
-    if let (None, Some(tag)) = (&resumed, spec.shipped_fix().and_then(ShippedFix::release)) {
+    // 9b. The release a shipped fix names is a tag in this clone (item 040). A resumed RED
+    // skips it only when the journal holds an earlier RED attempt of the item, whose run
+    // checked the tag; a branch with no such attempt (item 017's fresh worktree, whose inner
+    // run resumes at red) is checked here, before any session.
+    let checked_before = resumed.is_some() && rows.red_attempted();
+    if let (false, Some(tag)) = (
+        checked_before,
+        spec.shipped_fix().and_then(ShippedFix::release),
+    ) {
         let tag = tag.as_str();
         if !ports.vcs.tag_exists(tag).map_err(|e| before.tool(e))? {
             return Err(before.refuse(

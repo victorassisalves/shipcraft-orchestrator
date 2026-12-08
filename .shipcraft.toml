@@ -34,7 +34,7 @@ timeout = 1200
 
 [pr]
 # product lines above which the PR body and the PR summary suggest a split; a line, never a refusal
-warn_lines = 500
+warn_lines = 1000
 
 [report]
 # Release tags come from release-please with the component name.

@@ -451,3 +451,53 @@ fn failed_first_fetch_holds_fresh_until_a_fetch_works() {
     f.no_children();
     assert!(!f.d.join("logs").exists());
 }
+
+#[test] // 17
+fn symbolic_remote_main_holds_fresh_without_fetching_and_status_reports_read_error() {
+    let f = Fixture::new("031-queue-symbolic-main");
+    f.project(&[("901", "a")]);
+    let o = f.origin();
+    f.c.git_ok(&f.p, &["commit", "--allow-empty", "-m", "local"]);
+    let m = f.c.git_ok(&f.p, &["rev-parse", "refs/heads/main"]);
+    f.c.git_ok(&f.p, &["switch", "-c", "work"]);
+    f.c.git_ok(
+        &f.p,
+        &[
+            "symbolic-ref",
+            "refs/remotes/origin/main",
+            "refs/heads/main",
+        ],
+    );
+    f.ahead(&o);
+    f.queue(&["901"]);
+    let out = f.run(true);
+    ok(&out);
+    assert_eq!(
+        output_lines(&out),
+        [
+            "orq queue: project p1 waits for its base: git symbolic-ref failed: refs/remotes/origin/main is a symbolic ref to refs/heads/main; nothing fresh starts in p1 until it can be read",
+            ONCE
+        ]
+    );
+    assert!(f.fetches().is_empty());
+    assert_eq!(f.c.git_ok(&f.p, &["rev-parse", "refs/heads/main"]), m);
+    f.no_children();
+    assert!(!f.d.join("logs").exists());
+    let status =
+        f.c.clean_command(Path::new(BIN), f.q.parent().unwrap())
+            .env_remove("ORQ_SESSION")
+            .env("LC_ALL", "C")
+            .env("PATH", f.c.child_path())
+            .args(["status", f.q.to_str().unwrap()])
+            .output()
+            .unwrap();
+    ok(&status);
+    assert_eq!(
+        text(&status.stdout)
+            .lines()
+            .find(|l| l.starts_with("now p1 901:")),
+        Some(
+            "now p1 901: waits: stale base, it cannot be read: git symbolic-ref failed: refs/remotes/origin/main is a symbolic ref to refs/heads/main; areas a"
+        )
+    );
+}

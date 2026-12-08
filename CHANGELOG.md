@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.6.0...shipcraft-orchestrator-v0.7.0) (2026-12-08)
+
+
+### Features
+
+* item 030, `orq queue <file> [--once]`, the queue loop, part a (0.2 Flow) ([#42](https://github.com/victorassisalves/shipcraft-orchestrator/issues/42)) ([254745e](https://github.com/victorassisalves/shipcraft-orchestrator/commit/254745e9508f4a2c1f236956691411721768a777))
+
 ## [0.6.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.5.0...shipcraft-orchestrator-v0.6.0) (2026-12-08)
 
 

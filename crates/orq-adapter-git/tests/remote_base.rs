@@ -55,9 +55,10 @@ fn snap(root: &Path) -> Vec<Stamp> {
 }
 
 const FETCH: &str = "fetch --refmap= --no-tags --no-prune --no-write-fetch-head --no-recurse-submodules --no-auto-maintenance --quiet origin +refs/heads/main:refs/remotes/origin/main";
-const READS: [&str; 5] = [
+const READS: [&str; 6] = [
     "remote get-url origin",
     "symbolic-ref --quiet refs/remotes/origin/main",
+    "for-each-ref --format=%(refname) %(symref) refs/heads",
     "rev-parse --verify --quiet refs/remotes/origin/main^{commit}",
     "rev-parse --verify --quiet refs/heads/main^{commit}",
     "rev-list --count refs/heads/main..refs/remotes/origin/main --",
@@ -195,7 +196,7 @@ fn base_state_reads_no_origin_unfetched_current_ahead_and_diverged_without_write
     let before = snap(&f.p);
     assert_eq!(f.git(&f.p).base_state("main"), Ok(BaseState::Current));
     assert_eq!(f.lines("calls"), READS);
-    assert_eq!(f.lines("envs"), [NOENV; 5]);
+    assert_eq!(f.lines("envs"), [NOENV; 6]);
     assert_eq!(snap(&f.p), before);
     f.sh(&f.p, &["commit", "--allow-empty", "-m", "local"]);
     assert_eq!(f.git(&f.p).base_state("main"), Ok(BaseState::Current));
@@ -261,6 +262,7 @@ fn fetch_updates_only_remote_main_even_with_local_branch_refmap_and_tag_config()
     let want: Vec<&str> = [
         "remote get-url origin",
         "symbolic-ref --quiet refs/remotes/origin/main",
+        "for-each-ref --format=%(refname) %(symref) refs/heads",
         FETCH,
     ]
     .into_iter()
@@ -272,7 +274,9 @@ fn fetch_updates_only_remote_main_even_with_local_branch_refmap_and_tag_config()
         [
             NOENV,
             NOENV,
+            NOENV,
             "0 1 credential.interactive false",
+            NOENV,
             NOENV,
             NOENV,
             NOENV,
@@ -352,6 +356,42 @@ fn symbolic_remote_main_rejects_reads_and_fetches_without_moving_local_main() {
         [
             "remote get-url origin",
             "symbolic-ref --quiet refs/remotes/origin/main"
+        ]
+    );
+    assert_eq!(f.refs(&f.p), before);
+    assert_eq!(f.sh(&f.p, &["rev-parse", "refs/heads/main"]), m);
+    assert!(!f.p.join(".git/FETCH_HEAD").exists());
+}
+
+#[test] // 18
+fn symbolic_local_main_rejects_reads_and_fetches_without_moving_local_branches() {
+    let f = Fixture::new("031-symbolic-local-main");
+    f.sh(&f.p, &["commit", "--allow-empty", "-m", "local"]);
+    f.push2();
+    f.sh(&f.p, &["switch", "-c", "work"]);
+    f.sh(
+        &f.p,
+        &[
+            "symbolic-ref",
+            "refs/heads/main",
+            "refs/remotes/origin/main",
+        ],
+    );
+    let m = f.sh(&f.p, &["rev-parse", "refs/heads/main"]);
+    let before = f.refs(&f.p);
+    let error = ToolError::Failed {
+        what: "git for-each-ref".into(),
+        detail: "refs/heads/main is a symbolic ref to refs/remotes/origin/main".into(),
+    };
+    assert_eq!(f.git(&f.p).base_state("main"), Err(error.clone()));
+    f.clear_log();
+    assert_eq!(f.git(&f.p).fetch_base("main"), Err(error));
+    assert_eq!(
+        f.lines("calls"),
+        [
+            "remote get-url origin",
+            "symbolic-ref --quiet refs/remotes/origin/main",
+            "for-each-ref --format=%(refname) %(symref) refs/heads"
         ]
     );
     assert_eq!(f.refs(&f.p), before);

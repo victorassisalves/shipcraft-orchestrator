@@ -501,3 +501,35 @@ fn symbolic_remote_main_holds_fresh_without_fetching_and_status_reports_read_err
         )
     );
 }
+
+#[test] // 19
+fn symbolic_local_main_holds_fresh_without_fetching_or_moving_main() {
+    let f = Fixture::new("031-queue-symbolic-local-main");
+    f.project(&[("901", "a")]);
+    let o = f.origin();
+    f.c.git_ok(&f.p, &["switch", "-c", "work"]);
+    f.c.git_ok(
+        &f.p,
+        &[
+            "symbolic-ref",
+            "refs/heads/main",
+            "refs/remotes/origin/main",
+        ],
+    );
+    let m = f.c.git_ok(&f.p, &["rev-parse", "refs/heads/main"]);
+    f.ahead(&o);
+    f.queue(&["901"]);
+    let out = f.run(true);
+    ok(&out);
+    assert_eq!(
+        output_lines(&out),
+        [
+            "orq queue: project p1 waits for its base: git for-each-ref failed: refs/heads/main is a symbolic ref to refs/remotes/origin/main; nothing fresh starts in p1 until it can be read",
+            ONCE
+        ]
+    );
+    assert!(f.fetches().is_empty());
+    assert_eq!(f.c.git_ok(&f.p, &["rev-parse", "refs/heads/main"]), m);
+    f.no_children();
+    assert!(!f.d.join("logs").exists());
+}

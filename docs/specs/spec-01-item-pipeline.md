@@ -14,6 +14,7 @@ One command takes one item of one project from spec to merge.
 - A CI failure or a Blocking finding returns the item to a fix session with the log or the notes. Past the round cap, the item becomes waiting for a person.
 - A Shipcraft refusal stops the phase and is shown verbatim.
 - A wrong test reported by GREEN follows Shipcraft's repair: a new RED session with the report and never the GREEN code.
+- An item that fixes behavior a release already shipped (a `Fixes release:` line in its item file) has its RED locked with `shipcraft red --fix`, with `--reported-at` and `--fixes-release` when known; orq checks the values and the tag before any session, and the RED prompt names the exact command.
 
 ## Acceptance criteria
 

@@ -864,6 +864,11 @@ impl orq_core::VcsStash for GitCli {
     }
 
     fn stash_push(&self, message: &str) -> Result<(), ToolError> {
+        // Item 037, choice 6: the stash never holds the report. A GREEN may have staged
+        // it before orq moved it away; its index entry goes back to HEAD's (none), and
+        // the other staged work stays staged.
+        let report = format!(":(top,literal){}", orq_core::WRONG_TEST_FILE);
+        self.stdout("git reset", &["reset", "-q", "--", &report])?;
         self.stdout(
             "git stash push",
             &["stash", "push", "--include-untracked", "-m", message],

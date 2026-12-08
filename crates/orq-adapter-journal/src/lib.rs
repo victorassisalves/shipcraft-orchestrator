@@ -597,3 +597,45 @@ pub use slots::SlotFiles;
 
 mod item_locks;
 pub use item_locks::ItemLockFiles;
+/// Item 028: the run lock read without taking it. It opens the file read-only, creates
+/// nothing, and tries a shared lock once, only on a non-empty text, dropping it at once.
+impl orq_core::RunLockProbe for JournalFiles {
+    fn probe_run_lock(&self, git_dir: &Path) -> Result<Option<RunHolder>, ToolError> {
+        let path = git_dir.join("orq").join("run.lock");
+        let shown = path.display().to_string();
+        let cannot_read = |e: std::io::Error| lock_error(format!("cannot read {shown}: {e}"));
+        let not_regular = || lock_error(format!("cannot read {shown}: not a regular file"));
+        match fs::symlink_metadata(&path) {
+            Ok(meta) if !meta.file_type().is_file() => return Err(not_regular()),
+            Ok(_) => {}
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(cannot_read(e)),
+        }
+        let file = match File::open(&path) {
+            Ok(file) => file,
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(cannot_read(e)),
+        };
+        match file.metadata() {
+            Ok(meta) if !meta.file_type().is_file() => return Err(not_regular()),
+            Ok(_) => {}
+            Err(e) => return Err(cannot_read(e)),
+        }
+        let mut text = Vec::new();
+        (&file)
+            .take(4097)
+            .read_to_end(&mut text)
+            .map_err(cannot_read)?;
+        if text.is_empty() {
+            return Ok(None);
+        }
+        match file.try_lock_shared() {
+            Ok(()) => {
+                let _ = file.unlock();
+                Ok(None)
+            }
+            Err(TryLockError::WouldBlock) => Ok(Some(holder(&path, &text))),
+            Err(TryLockError::Error(e)) => Err(cannot_read(e)),
+        }
+    }
+}

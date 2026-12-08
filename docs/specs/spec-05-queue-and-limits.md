@@ -62,7 +62,7 @@ Tags: spec, v0.2
 - A second `orq queue` on the same file is refused in three lines that name the first one's pid.
 - On SIGINT, SIGTERM or SIGHUP, the queue stops starting items and does not signal its children. It prints one line for each child that keeps running, with its pid and log, then exits with 128 + n. A queue started later counts those children through their item locks and worktrees.
 - `orq status <file> [--json]` is the read-only view (spec-04). For each Now, Next and Later entry it prints one of: running, can start, waits (with the reason and the holder), waits for a person (with the reason), or done. It also prints each limit as used and allowed.
-  - It takes no lock, writes no file and does not fetch: the stale-base check uses the last fetched `origin/main`, and the view says so.
+  - `orq status` takes no lock a run waits for: it may hold a shared lock for one read; until item 031 it does not check the stale base and says so. It writes no file and does not fetch: the stale-base check uses the last fetched `origin/main`, and the view says so.
   - Its JSON carries a schema version.
 - orq never merges (ADR-009). No session receives a write command of orq: `orq queue` refuses to run when `ORQ_SESSION` is set, and every agent session gets that variable. Refusals are three lines: what, why, and next.
 
@@ -94,7 +94,7 @@ All criteria use fake `shipcraft`, `gh`, `git` remotes, `codex` and `claude`, as
 22. A Now item moved to Later while its child runs: the child is not stopped, and no Later item starts.
 23. SIGINT to the queue with 2 live children: 0 signals reach the children, the queue exits 130 and prints 2 keep-running lines, and a new queue starts no duplicate.
 24. A second `orq queue` on the same file, and a second `orq run --queue` of an item whose lock is held: each is refused in three lines that name the holder's pid.
-25. `orq status` twice on the same facts: identical output, 0 files written, 0 fetches. Its `--json` validates against its schema.
+25. `orq status` twice on the same facts: identical output, 0 files written, 0 fetches. Its `--json` passes the check of its schema table (item 028).
 26. A queue file inside a project or a `<project>.orq` folder is refused in three lines.
 27. `orq queue` with `ORQ_SESSION` set is refused in three lines, and every fake agent session sees `ORQ_SESSION` in its environment.
 28. Across every binary case of this spec, 0 recorded fake `gh` or `shipcraft` calls merge anything (ADR-009).

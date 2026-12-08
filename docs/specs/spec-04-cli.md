@@ -16,7 +16,7 @@ Working name of the command: `orq`. The name is an open question.
   #!/bin/sh
   exec /usr/bin/osascript -e 'on run argv' -e 'display notification (item 1 of argv & " " & item 2 of argv) with title "orq"' -e 'end run' "$1" "$2"
   ```
-- `orq status [--json]`: items, state, phase attempt, what each is waiting for.
+- `orq status <file> [--json]`: each Now, Next and Later entry of the queue file with its state (running, can start, waits with the reason and the holder, waits for a person with the reason, done), its areas and its last attempt, and each limit as used and allowed; it takes no lock a run waits for, writes no file and never fetches (item 028).
 - `orq pending [--json]`: what needs a person, with the evidence.
 - `orq answer <pending> <choice>`: resolves a pending decision.
 - `orq report <project> [<item>] [--json]`: attempts, the fix rounds orq started, attempt time, tokens and known cost per item, from the journal (item 019); Shipcraft's delivery numbers beside them come in a later item.
@@ -27,7 +27,7 @@ Working name of the command: `orq`. The name is an open question.
 
 ## Acceptance criteria
 
-- `orq status --json` validates against its schema.
+- `orq status <file> --json` passes the check of its schema table (item 028).
 - `orq run` on a project without Shipcraft is refused with the reason.
 - `orq doctor` names a missing agent and how to install it.
 - `orq report --json` gives the fix rounds orq started per item, and `human_minutes: null` with the reason (item 019); human minutes stay open (roadmap).

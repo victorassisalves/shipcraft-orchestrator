@@ -16,6 +16,11 @@ use orq_core::{
     WallClock, WorktreePorts, interrupted_fix_refusal, interrupted_pr_refusal, interrupted_refusal,
     take_item_lock,
 };
+use orq_core::{
+    ItemHolder, ItemStatus, JournalRow, Phase, ProjectView, QueueEntry, STATUS_SCHEMA,
+    STATUS_VERSION, SlotKind, SlotProbe, SlotState, StatusPorts, StatusView, gather_project,
+    status_view,
+};
 use serde_json::{Map, Value, json};
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 use signal_hook::iterator::Signals;
@@ -30,6 +35,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 const USAGE: &str = "orq: usage: orq run <project> <item> [--dry-run] | orq --version";
 /// `orq report`'s own usage line (item 019); `USAGE` stays as it is.
 const REPORT_USAGE: &str = "orq: usage: orq report <project> [<item>] [--json]";
+/// `orq status`'s own usage line (item 028); `USAGE` stays as it is.
+const STATUS_USAGE: &str = "orq: usage: orq status <file> [--json]";
 /// The branch every item starts from in 0.1 (a later item adds `--base`).
 const BASE: &str = "main";
 /// How long each agent session (the RED, the GREEN, or a mechanical item's one session) may run in 0.1.
@@ -1015,6 +1022,246 @@ fn main() -> ExitCode {
         }
         Some("run") => run(&args[1..]),
         Some("report") => report(&args[1..]),
+        Some("status") => status(&args[1..]),
         _ => usage(),
     }
+}
+
+/// `orq status <file> [--json]` (item 028): reads the queue file and each project's facts
+/// without writing, takes no lock a run waits for, never fetches and installs no signal handler.
+fn status(args: &[String]) -> ExitCode {
+    let mut json = false;
+    let mut positional = Vec::new();
+    for arg in args {
+        if arg == "--json" {
+            json = true;
+        } else if arg.starts_with('-') {
+            return status_usage();
+        } else {
+            positional.push(arg.as_str());
+        }
+    }
+    let [file] = positional[..] else {
+        return status_usage();
+    };
+    let spec = match QueueFile::new().read(Path::new(file)) {
+        Ok(spec) => spec,
+        Err(refused) => {
+            eprintln!("{}", refused.refusal());
+            return ExitCode::from(1);
+        }
+    };
+    let (projects, sessions, runners) = gather_queue(&spec, &[]);
+    let view = status_view(&spec, &projects, &sessions, &runners);
+    let text = if json {
+        serde_json::to_string_pretty(&status_json(&spec, &view)).unwrap_or_default()
+    } else {
+        view.to_string()
+    };
+    let mut stdout = std::io::stdout().lock();
+    // A closed pipe (`orq status | head`) is not an error of the view.
+    let _ = writeln!(stdout, "{text}");
+    let _ = stdout.flush();
+    ExitCode::SUCCESS
+}
+
+fn status_usage() -> ExitCode {
+    eprintln!("{STATUS_USAGE}");
+    ExitCode::from(2)
+}
+
+/// Gathers every project of the queue file and probes its slots, all without writing
+/// (item 028). `extra` adds `(project, item)` ids to gather beyond the entries (item 030).
+fn gather_queue(
+    spec: &QueueSpec,
+    extra: &[(&str, &str)],
+) -> (Vec<ProjectView>, Vec<SlotState>, Vec<SlotState>) {
+    let folder = spec.folder();
+    let item_locks = ItemLockFiles::new(&folder);
+    let journal = JournalFiles::new();
+    let projects = spec
+        .projects()
+        .iter()
+        .map(|project| {
+            let name = project.name();
+            let ids: Vec<&str> = spec
+                .entries()
+                .iter()
+                .filter(|entry| entry.project() == name)
+                .map(QueueEntry::item)
+                .chain(
+                    extra
+                        .iter()
+                        .filter(|(p, _)| *p == name)
+                        .map(|(_, item)| *item),
+                )
+                .collect();
+            let path = project.path().unwrap_or(Path::new(""));
+            let git = GitCli::new(path);
+            let items = ItemFiles::new(path);
+            gather_project(
+                project,
+                &ids,
+                &StatusPorts::new(&git, &journal, &journal, &item_locks, &items),
+            )
+        })
+        .collect();
+    let slots = SlotFiles::new(&folder, Arc::new(AgentCli::new()));
+    let limits = spec.limits();
+    let sessions = (1..=limits.sessions())
+        .map(|k| slots.probe_slot(SlotKind::Session, k))
+        .collect();
+    let runners = (1..=limits.runners())
+        .map(|k| slots.probe_slot(SlotKind::Runner, k))
+        .collect();
+    (projects, sessions, runners)
+}
+
+/// `*` when whole, else the names joined by `,` (the view's text).
+fn areas_json(areas: &Areas) -> String {
+    if areas.is_whole() {
+        "*".into()
+    } else {
+        areas.names().join(",")
+    }
+}
+
+fn row_json(row: &JournalRow) -> Value {
+    match row {
+        JournalRow::Start(start) => json!({
+            "kind": "start",
+            "phase": start.key().phase().name(),
+            "attempt": start.key().attempt(),
+            "at": start.at().to_string(),
+            "result": Value::Null,
+        }),
+        JournalRow::End(end) => json!({
+            "kind": "end",
+            "phase": end.key().phase().name(),
+            "attempt": end.key().attempt(),
+            "at": end.at().to_string(),
+            "result": end.result().name(),
+        }),
+        _ => Value::Null,
+    }
+}
+
+fn item_status_json(folder: &Path, project: &str, item: &ItemStatus) -> Value {
+    let item_lock = item.item_lock().map(|state| {
+        let path = folder
+            .join("items")
+            .join(format!("{project}-{}.lock", item.id()));
+        let holder = state.holder();
+        json!({
+            "path": path.display().to_string(),
+            "held": state.held(),
+            "pid": holder.map(ItemHolder::pid),
+            "since": holder.map(|h| h.since().to_string()),
+            "areas": holder.map(|h| areas_json(h.areas())),
+        })
+    });
+    let run_lock = item.run_lock().map(|h| {
+        json!({
+            "path": h.path(),
+            "pid": h.pid(),
+            "item": h.item(),
+            "since": h.since().map(|since| since.to_string()),
+        })
+    });
+    json!({
+        "id": item.id(),
+        "areas": areas_json(item.areas()),
+        "held_areas": item.held_areas().map(areas_json),
+        "item_file_error": item.item_file_error(),
+        "worktree": item.worktree().map(|p| p.display().to_string()),
+        "old_layout": item.old_layout(),
+        "branches": item.branches(),
+        "item_lock": item_lock,
+        "item_lock_error": item.item_lock_error(),
+        "run_lock": run_lock,
+        "run_lock_error": item.run_lock_error(),
+        "last_row": item.rows().last().map_or(Value::Null, row_json),
+    })
+}
+
+fn slot_json(index: usize, slot: &SlotState) -> Value {
+    json!({
+        "index": index + 1,
+        "state": slot.name(),
+        "pid": slot.pid(),
+        "alive": slot.alive(),
+        "session_dir": slot.session_dir(),
+        "detail": slot.detail(),
+        "path": slot.path().map(|p| p.display().to_string()),
+    })
+}
+
+/// `orq status --json`'s document, version 1 (item 028, "The JSON document").
+fn status_json(spec: &QueueSpec, view: &StatusView) -> Value {
+    let folder = spec.folder();
+    let limits = view.limits();
+    let projects: Vec<Value> = view
+        .projects()
+        .iter()
+        .map(|project| {
+            let name = project.name();
+            let in_progress: Vec<&str> = view
+                .in_progress()
+                .iter()
+                .filter(|(p, _)| p == name)
+                .map(|(_, id)| id.as_str())
+                .collect();
+            json!({
+                "name": name,
+                "path": project.path().display().to_string(),
+                "problem": project.problem(),
+                "stale_base": "not_checked",
+                "wip": {"used": view.project_wip_used(name), "allowed": project.wip()},
+                "in_progress": in_progress,
+                "items": project
+                    .items()
+                    .iter()
+                    .map(|item| item_status_json(&folder, name, item))
+                    .collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    let slots = |kind: SlotKind| -> Vec<Value> {
+        view.slots(kind)
+            .iter()
+            .enumerate()
+            .map(|(index, slot)| slot_json(index, slot))
+            .collect()
+    };
+    let entries: Vec<Value> = view
+        .entries()
+        .iter()
+        .map(|entry| {
+            json!({
+                "list": entry.list(),
+                "project": entry.entry().project(),
+                "item": entry.entry().item(),
+                "state": entry.word(),
+                "start": entry.start(),
+                "reason": entry.reason(),
+                "phase": entry.phase().map(Phase::name),
+                "holder": entry.holder(),
+                "area": entry.area(),
+                "text": entry.text(),
+            })
+        })
+        .collect();
+    json!({
+        "schema": STATUS_SCHEMA,
+        "version": STATUS_VERSION,
+        "file": view.file().display().to_string(),
+        "limits": {
+            "wip": {"used": view.wip_used(), "allowed": limits.wip()},
+            "sessions": {"used": view.slots_used(SlotKind::Session), "allowed": limits.sessions()},
+            "runners": {"used": view.slots_used(SlotKind::Runner), "allowed": limits.runners()},
+        },
+        "projects": projects,
+        "slots": {"sessions": slots(SlotKind::Session), "runners": slots(SlotKind::Runner)},
+        "entries": entries,
+    })
 }

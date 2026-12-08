@@ -22,7 +22,8 @@ use orq_core::{
     status_view,
 };
 use orq_core::{
-    QueueFacts, QueueFactsRead, QueuePorts, queue_facts_of, queue_loop, queue_session_refusal,
+    QueueFacts, QueueFactsRead, QueuePorts, QueueStop, queue_facts_of, queue_loop,
+    queue_session_refusal,
 };
 use serde_json::{Map, Value, json};
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
@@ -31,7 +32,7 @@ use std::io::Write;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::process::ExitCode;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -1197,10 +1198,55 @@ impl QueueFacts for GatheredFacts {
     }
 }
 
+/// `orq queue`'s first stop signal (item 032): set by the handler, 0 before one.
+static QUEUE_FIRST: AtomicUsize = AtomicUsize::new(0);
+/// Armed by the first stop signal: a second one exits at once with 128 + its number.
+static QUEUE_ARMED: AtomicBool = AtomicBool::new(false);
+
+/// The `QueueStop` port over [`QUEUE_FIRST`] (item 032).
+struct SignalStop;
+impl QueueStop for SignalStop {
+    fn stopped(&self) -> Option<i32> {
+        match QUEUE_FIRST.load(Ordering::SeqCst) {
+            0 => None,
+            n => i32::try_from(n).ok(),
+        }
+    }
+}
+
+/// True when SIGHUP was inherited as ignored, as under `nohup` (item 032 choice 8): a shell
+/// that sends itself SIGHUP then lives and exits 0.
+fn hangup_ignored() -> bool {
+    std::process::Command::new("/bin/sh")
+        .args(["-c", "kill -HUP $$"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+/// Item 032: the flags over `WATCHED` (SIGHUP left out when it was ignored). The first
+/// signal stores its number and arms; a second exits at once with 128 + its number.
+fn watch_queue_signals() -> std::io::Result<()> {
+    let ignored = hangup_ignored();
+    for signal in WATCHED {
+        if signal == SIGHUP && ignored {
+            continue;
+        }
+        let number = usize::try_from(signal).map_err(std::io::Error::other)?;
+        signal_hook::flag::register_conditional_shutdown(signal, 128 + signal, &QUEUE_ARMED)?;
+        signal_hook::flag::register_usize(signal, &QUEUE_FIRST, number)?;
+        signal_hook::flag::register(signal, &QUEUE_ARMED)?;
+    }
+    Ok(())
+}
+
 /// `orq queue <file> [--once]` (item 030): holds the queue lock, plans from the facts
 /// `orq status` gathers and starts each item it can as an `orq run --worktree --queue`
-/// child. No signal handler is installed: a signal ends it at once, and its children, in
-/// their own process groups, keep running.
+/// child. On SIGINT, SIGTERM or SIGHUP (item 032) it starts nothing more, prints a line per
+/// child that keeps running and exits 128 + n; its children, in their own process groups,
+/// get no signal.
 fn queue(args: &[String]) -> ExitCode {
     let mut once = false;
     let mut positional = Vec::new();
@@ -1256,7 +1302,20 @@ fn queue(args: &[String]) -> ExitCode {
         &SystemClock,
         &SystemClock,
     )
-    .with_base_fetch(&GitBaseFetch);
+    .with_base_fetch(&GitBaseFetch)
+    .with_stop(&SignalStop);
+    if let Err(e) = watch_queue_signals() {
+        eprintln!(
+            "{}",
+            Refusal::new(
+                "orq",
+                "orq queue cannot install its signal handlers",
+                &e.to_string(),
+                "report the detail; orq queue does not start without them",
+            )
+        );
+        return ExitCode::from(1);
+    }
     let mut out = |line: &str| {
         let mut stdout = std::io::stdout().lock();
         // A closed stdout is not an error of the queue.

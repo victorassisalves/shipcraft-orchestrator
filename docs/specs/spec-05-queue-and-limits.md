@@ -60,7 +60,7 @@ Tags: spec, v0.2
 - It exits 0 when it has no live child, no item lock under `<file>.orq/items/` is held, and nothing can start, for example when its only remaining reason is a stale base.
 - `--once` plans once, starts what it can, waits for the children it started, and exits without planning again.
 - A second `orq queue` on the same file is refused in three lines that name the first one's pid.
-- On SIGINT, SIGTERM or SIGHUP, the queue stops starting items and does not signal its children. It prints one line for each child that keeps running, with its pid and log, then exits with 128 + n. A queue started later counts those children through their item locks and worktrees.
+- On SIGINT, SIGTERM or SIGHUP, the queue stops starting items and does not signal its children. It prints one line for each child that keeps running, with its pid and log, then exits with 128 + n. A queue started later counts those children through their item locks and worktrees. The lines are `orq queue: <project> <item> keeps running, pid <pid>, log <log>` and `orq queue: stopped by <signal>; ...`. A second signal ends the queue at once. Under `nohup` the queue ignores SIGHUP (item 032).
 - `orq status <file> [--json]` is the read-only view (spec-04). For each Now, Next and Later entry it prints one of: running, can start, waits (with the reason and the holder), waits for a person (with the reason), or done. It also prints each limit as used and allowed.
   - `orq status` holds a shared lock only for one read; a run that meets it tries again every 50 ms for at most 1 s, and is refused only when readers hold it at every try (a stopped `orq status`, item 035); it checks the stale base against the last fetched `origin/main` and says so (item 031). It writes no file and does not fetch: the stale-base check uses the last fetched `origin/main`, and the view says so.
   - Its JSON carries a schema version.
@@ -82,7 +82,7 @@ All criteria use fake `shipcraft`, `gh`, `git` remotes, `codex` and `claude`, as
 10. A worktree whose last row is `interrupted` and whose locks are free: exactly 1 child resumes it. After two `interrupted` ends of that phase in a row: 0 children start.
 11. A worktree whose last row is an `ok` end of `green` or `fix` and whose locks are free: 0 starts, and it waits for a person.
 12. A child spawned that has not made its worktree yet: it counts toward the limits and its areas. With limit 2 and 3 Now items, still exactly 2 children.
-13. SIGKILL the queue right after a spawn, before the worktree exists, then restart it: 0 duplicate children and no extra work in progress.
+13. SIGKILL the queue right after a spawn, before the worktree exists, then restart it: 0 duplicate children once the child holds its item lock, and no extra work in progress. A second child started in the moments before that is refused by item 027's lock before any worktree, journal row or session (item 032).
 14. SIGKILL the queue and its children between the RED commit and the GREEN, then restart: the item ends with exactly 1 RED commit and 1 GREEN commit.
 15. Session limit 1, two `orq run --queue` with fake agents: the two sessions never overlap (by their recorded start and end times), and the waiting run prints its wait line exactly once.
 16. Session limit 1: a fake agent session and a fake `shipcraft pr` are never alive at once.
@@ -110,7 +110,7 @@ All criteria use fake `shipcraft`, `gh`, `git` remotes, `codex` and `claude`, as
 
 ## Open questions
 
-- Ctrl-C on the queue. Should it stop only new starts, as specified, or forward the signal to the children, which leaves `interrupted` rows that the next queue resumes as new paid sessions?
-- Do children in their own process groups survive a closed terminal on macOS? This is measured in the loop item. If they do not, the spec tells people to run `orq queue` under `nohup` or `tmux`. Children survive it (item 030, fact 5); `orq queue` itself should run in a terminal that stays open, or under `nohup` or `tmux`.
+- Ctrl-C on the queue. Should it stop only new starts, as specified, or forward the signal to the children, which leaves `interrupted` rows that the next queue resumes as new paid sessions? Settled as specified: only new starts stop, and no signal is forwarded (item 032).
+- Do children in their own process groups survive a closed terminal on macOS? This is measured in the loop item. If they do not, the spec tells people to run `orq queue` under `nohup` or `tmux`. Children survive it (item 030 fact 5, item 032 fact 6). Without `nohup`, `orq queue` stops on the hangup as on SIGINT (exit 129), and its lines are lost; `orq status <file>` shows the children. To keep the queue running past a closed terminal, run it under `nohup`, `tmux` or `screen` (item 032).
 - Should the overall default stay at 2, or be 1 while the pilot runs?
 - After a reboot during the merge wait, the last row is `ok`, so the item waits for a person. Should the inbox spec record why an item stopped, so that the queue can resume the merge wait by itself?

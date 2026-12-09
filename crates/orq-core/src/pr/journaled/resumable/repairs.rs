@@ -284,6 +284,14 @@ impl Repairs for JournalRows<'_> {
 
         // 9a, after the read: the line, the report kept, then the GREEN's end row.
         progress(&format!("orq: green reported a wrong test: {test}"));
+        // Item 043: each listed spelling of the report, found before the move; a path that
+        // cannot be compared is unstaged too (fail closed).
+        let unstage: Vec<String> = at
+            .listed
+            .iter()
+            .filter(|path| repairs.files.is_report_file(at.root, path).unwrap_or(true))
+            .cloned()
+            .collect();
         let kept = repairs.store.keep_report(at.root, &common_dir, &id, k);
         let report_path = match &kept {
             Ok(path) => path.display().to_string(),
@@ -346,7 +354,7 @@ impl Repairs for JournalRows<'_> {
             .stash
             .stash_entries()
             .map_err(|e| stop.port(e, progress))?;
-        let pushed = repairs.stash.stash_push(&message);
+        let pushed = repairs.stash.stash_push_unstaging(&message, &unstage);
         let after = repairs.stash.stash_entries();
         let sub = stop.recovery.sub.clone();
         let own = |after: &[(Sha, String)]| {
@@ -577,10 +585,20 @@ impl JournalRows<'_> {
             // The session committed the repair; orq runs nothing.
             (true, true) => {}
             (false, false) => {
-                let stray = dirty.iter().find(|path| {
-                    (path.starts_with(".shipcraft/locks/") && path.as_str() != lock)
+                // Item 043: the name rule, or else the file system's identity (W0 on error).
+                let mut stray = None;
+                for path in &dirty {
+                    let is_stray = (path.starts_with(".shipcraft/locks/") && path.as_str() != lock)
                         || is_report_path(path)
-                });
+                        || repairs
+                            .files
+                            .is_report_file(root, path)
+                            .map_err(|e| stop.port(e, progress))?;
+                    if is_stray {
+                        stray = Some(path);
+                        break;
+                    }
+                }
                 if let Some(stray) = stray {
                     let why = format!(
                         "the repair left {}; a repair rewrites only {lock} and the tests",
@@ -1111,7 +1129,20 @@ pub(super) fn report_before_rules(
     {
         return Ok(());
     }
-    let named = |paths: &[String]| paths.iter().any(|path| is_report_path(path));
+    let Some(repairs) = rows.fix.as_ref().and_then(|fix| fix.ports.repairs) else {
+        return Ok(());
+    };
+    // Item 043: the name rule, or else the file system's identity; an error lets the read
+    // decide.
+    let named = |paths: &[String]| {
+        paths.iter().any(|path| {
+            is_report_path(path)
+                || repairs
+                    .files
+                    .is_report_file(&checkout.root, path)
+                    .unwrap_or(true)
+        })
+    };
     if !named(dirty) && !named(committed) {
         return Ok(());
     }

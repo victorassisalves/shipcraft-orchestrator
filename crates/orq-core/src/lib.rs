@@ -1131,6 +1131,8 @@ pub(crate) struct ReportAt<'r> {
     pub(crate) end: &'r SessionEnd,
     /// The GREEN committed after the RED commit.
     pub(crate) moved: bool,
+    /// Item 043: the paths step 9 listed after the GREEN.
+    pub(crate) listed: &'r [String],
 }
 
 /// Item 037: a session's final message as progress lines, after `orq: <label> final message:`.
@@ -1890,7 +1892,7 @@ fn green_after_red(
             end: &end,
         };
         let repairs = rows.repairs().map(|repairs| &*repairs);
-        let (report, moved) = match facts.check(repairs, &root, progress) {
+        let (report, moved, listed) = match facts.check(repairs, &root, progress) {
             Ok(None) => break,
             Ok(Some(reported)) => reported,
             Err(refusal) => {
@@ -1910,6 +1912,7 @@ fn green_after_red(
             how: &how,
             end: &end,
             moved,
+            listed: &listed,
         };
         match rows.repairs() {
             Some(repairs) => repairs.repair(&report, &at, progress)?,
@@ -1957,14 +1960,14 @@ struct GreenFacts<'f> {
     end: &'f SessionEnd,
 }
 impl GreenFacts<'_> {
-    /// `Ok(Some((report, moved)))` when the session left a wrong-test report (item 037's step
+    /// `Ok(Some((report, moved, listed)))` when the session left a wrong-test report (item 037's step
     /// 9a, read only through `repairs`): nothing is staged, and the caller runs the repair.
     fn check(
         &self,
         repairs: Option<&dyn Repairs>,
         root: &Path,
         progress: &mut dyn FnMut(&str),
-    ) -> Result<Option<(WrongTestReport, bool)>, Refusal> {
+    ) -> Result<Option<(WrongTestReport, bool, Vec<String>)>, Refusal> {
         let (vcs, history, after) = (self.ports.run.vcs, self.ports.history, self.after);
         let (branch, agent, how) = (self.branch, self.agent, self.how);
 
@@ -1999,7 +2002,7 @@ impl GreenFacts<'_> {
         if let Some(repairs) = repairs {
             match repairs.read(root) {
                 Ok(None) => {}
-                Ok(Some(report)) => return Ok(Some((report, moved))),
+                Ok(Some(report)) => return Ok(Some((report, moved, dirty))),
                 Err(e) => {
                     return Err(Refusal::new(
                         "orq",

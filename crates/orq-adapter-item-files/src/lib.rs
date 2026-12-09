@@ -545,6 +545,34 @@ impl orq_core::WrongTestFiles for ItemFiles {
     ) -> Result<Option<orq_core::WrongTestReport>, orq_core::ToolError> {
         read_report(path)
     }
+
+    /// Item 043: the first component of `path` and `<root>/orq-wrong-test.json` are the same
+    /// file (device and inode, links not followed); `Ok(false)` when either is missing.
+    fn is_report_file(
+        &self,
+        root: &std::path::Path,
+        path: &str,
+    ) -> Result<bool, orq_core::ToolError> {
+        use orq_core::WRONG_TEST_FILE;
+        use std::os::unix::fs::MetadataExt;
+        let first = path.split('/').next().unwrap_or(path);
+        let failed = |e: std::io::Error| orq_core::ToolError::Failed {
+            what: WRONG_TEST_FILE.into(),
+            detail: format!("{WRONG_TEST_FILE} cannot be compared with {first}: {e}"),
+        };
+        let lstat = |at: &std::path::Path| match std::fs::symlink_metadata(at) {
+            Ok(meta) => Ok(Some(meta)),
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(failed(e)),
+        };
+        let Some(report) = lstat(&root.join(WRONG_TEST_FILE))? else {
+            return Ok(false);
+        };
+        let Some(other) = lstat(&root.join(first))? else {
+            return Ok(false);
+        };
+        Ok(report.dev() == other.dev() && report.ino() == other.ino())
+    }
 }
 
 /// A report at `path`: a regular file of at most 65,536 bytes holding a JSON object with the

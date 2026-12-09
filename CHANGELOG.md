@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.21.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.20.0...shipcraft-orchestrator-v0.21.0) (2026-12-09)
+
+
+### Features
+
+* item 046, claude sessions run their commands in Claude Code's sandbox, with no network and a temporary folder of their own (0.2 Flow) ([#72](https://github.com/victorassisalves/shipcraft-orchestrator/issues/72)) ([c6760c1](https://github.com/victorassisalves/shipcraft-orchestrator/commit/c6760c1e9118eb41d4dfa522d3ed470c0b12dfae))
+
 ## [0.20.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.19.0...shipcraft-orchestrator-v0.20.0) (2026-12-09)
 
 

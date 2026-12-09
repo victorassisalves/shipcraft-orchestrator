@@ -5,7 +5,7 @@
     ".shipcraft.toml": "sha256:1e8a7afbe66051ccdfb744d5c8a8140da6e492a3e6970002c81bd8a33a087612",
     "crates/orq-adapter-agent/tests/argv.rs": "sha256:74a9dbbab00b95b54be8ae9941ad6019369aa61dc8d7776aa3333aa8321dedc2",
     "crates/orq-adapter-agent/tests/children.rs": "sha256:24aedca9958c2b0a3956acab5dafa831bf155436089e100b60bd13da8305793d",
-    "crates/orq-adapter-agent/tests/draft_runner.rs": "sha256:93730b37708d8959619459264ac658d2bd0a8bf43baa43405a24145be5e457d7",
+    "crates/orq-adapter-agent/tests/draft_runner.rs": "sha256:926d04d5b51177cc1b1de8a409b591ffce056adbb9966467a49b8ffef63eb303",
     "crates/orq-adapter-agent/tests/fixtures/blank-line.txt": "sha256:01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
     "crates/orq-adapter-agent/tests/fixtures/claude-boundary-result.json": "sha256:6efd9f67669b16a07ba88c0074f7417f0ffb1fb939b24aa3b77d041549239974",
     "crates/orq-adapter-agent/tests/fixtures/claude-error-blank.json": "sha256:8e1739c015f543b506bb275277c088a1382b8c5b5f56410aab420596eaeef02e",
@@ -1211,5 +1211,5 @@
   "kind": "feature",
   "reported_at": null,
   "fixes_release": null,
-  "seal": "b93ff78b84ad3ae745751ec4f58d896f27c54090900e5ee6f8fd8740796f17d6"
+  "seal": "1238c57d4d78e1864c157c13681c83d7b77b24b96c7b0f3f542f204035786165"
 }

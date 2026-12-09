@@ -25,7 +25,7 @@ fn req(c: &Case) -> SessionRequest {
         &role("claude", None, None),
         Phase::Green,
         &c.project,
-        "p",
+        "draft prompt",
         30,
     )
 }

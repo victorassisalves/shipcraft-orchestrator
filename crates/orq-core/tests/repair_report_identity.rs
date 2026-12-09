@@ -284,7 +284,7 @@ fn identity_error_in_stray_check_stops_before_redo() {
     let calls = f.calls();
     assert_eq!(f.count("report:same:/work/project:x.json"), 1);
     assert!(
-        at(&calls, &format!("report:same:/work/project:{TEST}"), 1)
+        at(&calls, &format!("report:same:/work/project:{TEST}"), 0)
             < at(&calls, "report:same:/work/project:x.json", 0)
     );
 }

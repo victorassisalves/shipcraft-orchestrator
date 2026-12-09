@@ -349,6 +349,26 @@ pub enum ToolError {
     Failed { what: String, detail: String },
 }
 
+/// Item 048: what `shipcraft check` printed about the open lock.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum LockCheck {
+    /// `shipcraft: all locked cases pass; lock <lock> closes in this commit.`: Shipcraft
+    /// staged `<lock>` closed.
+    Closes { lock: String },
+    /// `shipcraft: locked cases still fail; lock <lock> stays open.`
+    StaysOpen { lock: String },
+    /// `shipcraft: no open lock; commit allowed.`
+    NoOpenLock,
+}
+
+/// Port: `shipcraft check` with no argument (item 048): the subcommand, not
+/// `.shipcraft.toml`'s `check` command. Never gains a required method.
+pub trait ShipcraftCheck {
+    /// Runs `shipcraft check` in the project and reads its verdict line.
+    fn check(&self) -> Result<LockCheck, ToolError>;
+}
+
 /// Port: what orq reads from Shipcraft. Never gains a required method.
 pub trait ShipcraftRead {
     /// `Ok(None)` when the project has no `.shipcraft.toml`. Never runs the program.
@@ -1234,6 +1254,12 @@ fn is_lock_path(path: &str) -> bool {
         .is_some_and(|name| !name.is_empty() && !name.contains('/'))
 }
 
+/// Item 048: a lock path's file name without `.json` (`.shipcraft/locks/<id>.json` gives `<id>`).
+pub(crate) fn lock_id(lock: &str) -> &str {
+    let name = lock.rsplit('/').next().unwrap_or(lock);
+    name.strip_suffix(".json").unwrap_or(name)
+}
+
 /// How a session ended, for the progress line and the refusals.
 fn session_how(end: &SessionEnd, timeout: Duration) -> String {
     if end.timed_out() {
@@ -1701,14 +1727,29 @@ pub trait VcsHistory {
     fn changed_by_head(&self) -> Result<Vec<String>, ToolError>;
 }
 
-/// The ports `run_green` uses: `run_red`'s ports and the history. Never grows.
+/// The ports `run_green` uses: `run_red`'s ports, the history and, with `with_check`,
+/// item 048's check (opt-in). Never gains a required part.
 pub struct GreenPorts<'a> {
     run: &'a RunPorts<'a>,
     history: &'a dyn VcsHistory,
+    check: Option<&'a dyn ShipcraftCheck>,
 }
 impl<'a> GreenPorts<'a> {
     pub fn new(run: &'a RunPorts<'a>, history: &'a dyn VcsHistory) -> GreenPorts<'a> {
-        Self { run, history }
+        Self {
+            run,
+            history,
+            check: None,
+        }
+    }
+    /// Item 048: when a GREEN session that exited 0 within its time committed and left
+    /// only the RED's lock open, orq runs `check` and commits the close it stages.
+    /// Without it, nothing changes.
+    pub fn with_check(self, check: &'a dyn ShipcraftCheck) -> GreenPorts<'a> {
+        Self {
+            check: Some(check),
+            ..self
+        }
     }
 }
 
@@ -2062,7 +2103,7 @@ impl GreenFacts<'_> {
         }
 
         // 11. The lock-closed fact.
-        self.lock_closed(orq_commits).map(|()| None)
+        self.lock_closed(orq_commits, true, progress).map(|()| None)
     }
 
     /// Row (c): no commit after the RED commit and a clean tree.
@@ -2087,7 +2128,14 @@ impl GreenFacts<'_> {
 
     /// Choice 7, in its order: a clean tree after orq's commit, the lock in HEAD's tree, no
     /// open lock for `shipcraft status`, and HEAD's own commit the one that closed the lock.
-    fn lock_closed(&self, orq_committed: bool) -> Result<(), Refusal> {
+    /// With `check` (item 048), a lock the session's own commit left open is checked once
+    /// outside the session and, when Shipcraft closes it, committed.
+    fn lock_closed(
+        &self,
+        orq_committed: bool,
+        check: bool,
+        progress: &mut dyn FnMut(&str),
+    ) -> Result<(), Refusal> {
         let (vcs, after, branch, lock) = (self.ports.run.vcs, self.after, self.branch, self.lock);
         if orq_committed && !vcs.changed_paths().map_err(|e| after.tool(e))?.is_empty() {
             return Err(after.refuse(
@@ -2114,8 +2162,8 @@ impl GreenFacts<'_> {
             let what = format!("lock {lock} is still open after the green commit");
             let why =
                 "Shipcraft's commit hook keeps a lock open while one of its locked cases fails";
-            return Err(if orq_committed {
-                Refusal::new(
+            if orq_committed {
+                return Err(Refusal::new(
                     "orq",
                     &what,
                     why,
@@ -2123,10 +2171,36 @@ impl GreenFacts<'_> {
                         "HEAD is orq's commit feat: GREEN for item {} with the green session's files; if the session reported a wrong test, undo that commit with git reset --soft HEAD~1 and repair the test as AGENTS.md says, otherwise fix the code on {branch} and commit again",
                         self.id
                     ),
-                )
-            } else {
-                after.refuse(&what, why, "")
+                ));
+            }
+            let port = self.ports.check.filter(|_| {
+                check && open.len() == 1 && !self.end.timed_out() && self.end.exit_code() == Some(0)
             });
+            let Some(port) = port else {
+                return Err(after.refuse(&what, why, ""));
+            };
+            let detail = match port.check() {
+                Ok(LockCheck::Closes { lock: closes }) if closes == lock => {
+                    self.close_lock(progress)?;
+                    return self.lock_closed(false, false, progress);
+                }
+                Ok(LockCheck::Closes { lock }) => {
+                    format!("all locked cases pass; lock {lock} closes in this commit")
+                }
+                Ok(LockCheck::StaysOpen { lock }) => {
+                    format!("locked cases still fail; lock {lock} stays open")
+                }
+                Ok(LockCheck::NoOpenLock) => "no open lock; commit allowed".to_owned(),
+                Err(e) => error_detail(&e),
+            };
+            return Err(after.refuse(
+                &what,
+                &format!(
+                    "{why}; shipcraft check outside the session: {}",
+                    resume::clean(&detail)
+                ),
+                "",
+            ));
         }
         if !open.is_empty() {
             return Err(after.refuse(
@@ -2147,6 +2221,35 @@ impl GreenFacts<'_> {
                 "",
             ));
         }
+        Ok(())
+    }
+
+    /// Item 048: commits the closed lock `shipcraft check` staged, when git lists only it.
+    fn close_lock(&self, progress: &mut dyn FnMut(&str)) -> Result<(), Refusal> {
+        let (vcs, after, branch, lock) = (self.ports.run.vcs, self.after, self.branch, self.lock);
+        let changed = vcs.changed_paths().map_err(|e| after.tool(e))?;
+        if changed.len() != 1 || changed[0] != lock {
+            let first = changed
+                .first()
+                .map(|path| format!(", the first {}", resume::clean(path)))
+                .unwrap_or_default();
+            return Err(after.refuse(
+                &format!("shipcraft check did not leave only lock {lock} changed on {branch}"),
+                &format!(
+                    "orq commits only the closed lock that shipcraft check staged; git lists {} changed path(s){first}",
+                    changed.len()
+                ),
+                "",
+            ));
+        }
+        let message = format!("chore(shipcraft): close lock {}", lock_id(lock));
+        self.ports
+            .run
+            .vcs_write
+            .commit(&message)
+            .map_err(|e| after.tool(e))?;
+        progress(&format!("orq: shipcraft check: lock {lock} closes"));
+        progress(&format!("orq: commit: {message}"));
         Ok(())
     }
 }

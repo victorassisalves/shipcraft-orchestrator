@@ -495,7 +495,7 @@ fn run_item(
         &git,
         session_runner,
     );
-    let green = GreenPorts::new(&ports, &git);
+    let green = GreenPorts::new(&ports, &git).with_check(&shipcraft);
     let pr = PrPorts::new(&green, pr_runner, &gh, &SystemClock);
     let journaled = JournalPorts::new(&pr, &git, journal, journal, &SystemClock);
     let resume = ResumePorts::new(&journaled, agents);

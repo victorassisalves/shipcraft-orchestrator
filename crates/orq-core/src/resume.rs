@@ -299,7 +299,8 @@ impl Refuse<'_> {
                 "commits follow the commit that added lock {lock} while it is open (a GREEN that committed part of its work, a GREEN commit whose lock close was interrupted, or a RED committed in more than one commit); a new GREEN starts only from the RED commit, and orq never rewrites a branch"
             ),
             &format!(
-                "if the locked tests pass at HEAD, run shipcraft close on {branch} (it closes a lock whose close was interrupted), then run orq run again for the PR; otherwise finish the GREEN by hand on {branch} (the commit where the locked tests pass closes the lock) and run orq run again; or {}",
+                "if no shipcraft check from an earlier orq run is still running and the locked tests pass at HEAD, run shipcraft check on {branch} and, when it prints that lock {lock} closes in this commit, commit it with git commit -m 'chore(shipcraft): close lock {}' (Shipcraft's hook runs the locked tests again), then run orq run again for the PR; otherwise finish the GREEN by hand on {branch} (the commit where the locked tests pass closes the lock) and run orq run again; or {}",
+                lock_id(&lock),
                 self.start_over()
             ),
         )

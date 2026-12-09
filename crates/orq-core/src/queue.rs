@@ -200,7 +200,7 @@ impl ItemFacts {
     pub fn with_rows(mut self, rows: &[JournalRow]) -> Self {
         self.rows = rows
             .iter()
-            .filter(|row| row.key().item() == self.id)
+            .filter(|row| row.key().item() == self.id && row.key().phase() != Phase::Draft)
             .cloned()
             .collect();
         self

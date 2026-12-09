@@ -1275,6 +1275,11 @@ impl DraftCli {
 }
 
 impl orq_core::DraftRunner for DraftCli {
+    /// Item 050: `SessionProbe::running` of its own `AgentCli`.
+    fn live_at(&self, session_dir: &Path) -> Result<Option<orq_core::LiveSession>, ToolError> {
+        SessionProbe::running(&*self.agents, session_dir)
+    }
+
     fn start(&self, request: &SessionRequest) -> Result<(), ToolError> {
         let mut state = self.lock();
         if state.stopped {

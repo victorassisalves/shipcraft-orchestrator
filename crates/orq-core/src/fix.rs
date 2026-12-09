@@ -365,10 +365,14 @@ pub struct FixPorts<'a> {
     pub(crate) range: &'a dyn VcsRange,
     /// Item 037: the wrong-test repair's ports; `None` keeps every call, line and row.
     pub(crate) repairs: Option<crate::RepairPorts<'a>>,
+    /// Item 050: the draft's rows and the store of its readings; `None` writes no draft row.
+    pub(crate) draft_rows: Option<&'a dyn crate::ReadingsStore>,
 }
 impl<'a> FixPorts<'a> {
-    /// Item 050: opt in to draft journal rows and kept readings.
-    pub fn with_draft_rows(self, _store: &'a dyn crate::ReadingsStore) -> FixPorts<'a> {
+    /// Item 050: the draft's rows in the journal, and its readings kept by `store`.
+    /// Without it, nothing changes.
+    pub fn with_draft_rows(mut self, store: &'a dyn crate::ReadingsStore) -> FixPorts<'a> {
+        self.draft_rows = Some(store);
         self
     }
     pub fn with_caps(mut self, caps: crate::Caps) -> Self {
@@ -410,6 +414,7 @@ impl<'a> FixPorts<'a> {
             notes,
             range,
             repairs: None,
+            draft_rows: None,
         }
     }
 }

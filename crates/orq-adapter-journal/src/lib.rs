@@ -265,6 +265,20 @@ fn row_json(row: &JournalRow) -> Value {
                     json!({ "test": test, "report": report }),
                 );
             }
+            // Item 050: only a draft's end row has the join's facts.
+            if let (Some(join), Value::Object(object)) = (end.join(), &mut row) {
+                object.insert(
+                    "join".into(),
+                    json!({
+                        "outcome": join.outcome().name(),
+                        "laid": join.laid(),
+                        "conflicts": join.conflicts(),
+                        "left_out": join.left_out(),
+                        "reason": opt_str(join.reason()),
+                        "readings": opt_str(join.readings()),
+                    }),
+                );
+            }
             row
         }
         // `identity` refuses any other kind before this is reached.
@@ -399,10 +413,32 @@ fn parse_row(object: &Map<String, Value>) -> Option<JournalRow> {
                 }
                 end = end.with_wrong_test(&test, &report);
             }
+            // Item 050: the six keys, present and well typed, or a line this orq does not read.
+            if let Some(join) = object.get("join") {
+                end = end.with_join(parse_join(join.as_object()?)?);
+            }
             Some(JournalRow::End(end))
         }
         _ => None,
     }
+}
+
+/// Item 050: an end row's `join`; other keys in it are ignored.
+fn parse_join(join: &Map<String, Value>) -> Option<orq_core::DraftJoin> {
+    let outcome = orq_core::JoinOutcome::parse(join.get("outcome")?.as_str()?)?;
+    let count = |key: &str| u32::try_from(join.get(key)?.as_u64()?).ok();
+    let mut parsed = orq_core::DraftJoin::new(outcome).with_counts(
+        count("laid")?,
+        count("conflicts")?,
+        count("left_out")?,
+    );
+    if let Some(reason) = nullable_str(join, "reason")? {
+        parsed = parsed.with_reason(&reason);
+    }
+    if let Some(readings) = nullable_str(join, "readings")? {
+        parsed = parsed.with_readings(&readings);
+    }
+    Some(parsed)
 }
 
 /// The rows kept, the skipped line numbers and the identities seen.
@@ -800,16 +836,47 @@ impl orq_core::WrongTestStore for JournalFiles {
 }
 
 impl orq_core::ReadingsStore for JournalFiles {
+    /// Item 050: writes a part file beside the name, then renames it over the name, as the
+    /// pack store does (item 018); a rename replaces a symlink there, never writes through it.
     fn keep_readings(
         &self,
-        _common_dir: &Path,
-        _item: &str,
-        _attempt: u32,
-        _text: &str,
+        common_dir: &Path,
+        item: &str,
+        attempt: u32,
+        text: &str,
     ) -> Result<PathBuf, ToolError> {
-        Err(ToolError::Failed {
-            what: "orq-readings.md".into(),
-            detail: "not implemented".into(),
-        })
+        let failed = |detail: String| ToolError::Failed {
+            what: orq_core::READINGS_FILE.into(),
+            detail,
+        };
+        if let Some(detail) = bad_item_id(item) {
+            return Err(failed(detail));
+        }
+        let folder = common_dir.join("orq/items").join(item).join("draft");
+        let name = format!("readings-{attempt}.md");
+        let path = folder.join(&name);
+        let cannot = |e: std::io::Error| failed(format!("cannot write {}: {e}", path.display()));
+        fs::create_dir_all(&folder).map_err(cannot)?;
+        let part = folder.join(format!(".{name}.{}.part", std::process::id()));
+        let written = (|| {
+            // A part file left by an earlier signal is replaced, never followed.
+            if fs::symlink_metadata(&part).is_ok() {
+                fs::remove_file(&part)?;
+            }
+            let mut file = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&part)?;
+            file.write_all(text.as_bytes())?;
+            file.sync_all()?;
+            fs::rename(&part, &path)
+        })();
+        if let Err(e) = written {
+            if fs::symlink_metadata(&part).is_ok() {
+                let _ = fs::remove_file(&part);
+            }
+            return Err(cannot(e));
+        }
+        Ok(path)
     }
 }

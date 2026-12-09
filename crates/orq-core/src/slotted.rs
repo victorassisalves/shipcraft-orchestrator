@@ -2,6 +2,7 @@ use crate::{
     AgentRunner, Clock, QueueLimits, SessionEnd, SessionRequest, ShipcraftPr, SlotGuard, SlotKind,
     Slots, ToolError, VcsDirs,
 };
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -196,27 +197,75 @@ impl ShipcraftPr for SlottedPr<'_> {
     }
 }
 
-/// Item 050: a draft runner decorated with queue session slots.
+/// Item 050: a `DraftRunner` that holds a session slot for the draft. It takes one slot
+/// only when a second is free for the RED, and never waits.
 pub struct SlottedDraft<'a> {
     inner: &'a dyn crate::DraftRunner,
-    _ports: &'a SlotPorts<'a>,
+    ports: &'a SlotPorts<'a>,
+    guard: RefCell<Option<SlotGuard>>,
 }
 impl<'a> SlottedDraft<'a> {
     pub fn new(inner: &'a dyn crate::DraftRunner, ports: &'a SlotPorts<'a>) -> SlottedDraft<'a> {
         Self {
             inner,
-            _ports: ports,
+            ports,
+            guard: RefCell::new(None),
+        }
+    }
+
+    /// The busy detail, with a slot notice when the slot could not be judged.
+    fn busy(&self, notice: Option<String>) -> ToolError {
+        let mut detail = format!(
+            "a draft takes a session slot only when a second one is free for the RED, and {} (limit {}) has fewer free",
+            no_control(&self.ports.queue.display().to_string()),
+            self.ports.limits.sessions()
+        );
+        if let Some(notice) = notice {
+            detail.push_str("; slot notice: ");
+            detail.push_str(&no_control(&notice));
+        }
+        ToolError::Failed {
+            what: "slot".into(),
+            detail,
+        }
+    }
+
+    /// One take of a session slot, `Err` for anything but a free one.
+    fn take(&self, dir: &Path) -> Result<SlotGuard, ToolError> {
+        match self.ports.try_take(SlotKind::Session, dir)? {
+            Ok(guard) => Ok(guard),
+            Err(busy) => Err(self.busy(busy.detail)),
         }
     }
 }
 impl crate::DraftRunner for SlottedDraft<'_> {
+    fn live_at(&self, session_dir: &Path) -> Result<Option<crate::LiveSession>, ToolError> {
+        self.inner.live_at(session_dir)
+    }
     fn start(&self, request: &SessionRequest) -> Result<(), ToolError> {
-        self.inner.start(request)
+        let Some(dir) = request.session_dir() else {
+            return Err(ToolError::Failed {
+                what: "slot".into(),
+                detail: "a draft needs its session dir to hold a slot".into(),
+            });
+        };
+        if self.ports.limits.sessions() < 2 {
+            return Err(self.busy(None));
+        }
+        let first = self.take(dir)?;
+        let second = self.take(dir)?;
+        drop(second);
+        self.inner.start(request)?;
+        *self.guard.borrow_mut() = Some(first);
+        Ok(())
     }
     fn wait(&self) -> Result<SessionEnd, ToolError> {
-        self.inner.wait()
+        let result = self.inner.wait();
+        drop(self.guard.borrow_mut().take());
+        result
     }
     fn stop(&self) {
-        self.inner.stop()
+        self.inner.stop();
+        drop(self.guard.borrow_mut().take());
     }
 }

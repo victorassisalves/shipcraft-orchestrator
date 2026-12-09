@@ -534,9 +534,10 @@ fn read_project(
             {
                 item.run_lock = Some(holder.clone());
             }
+            // Item 050: a draft's rows are never the item's state.
             item.rows = rows
                 .iter()
-                .filter(|row| row.key().item() == id)
+                .filter(|row| row.key().item() == id && row.key().phase() != Phase::Draft)
                 .cloned()
                 .collect();
             item.held_areas = if item.item_lock_error.is_some() || item.run_lock_error.is_some() {

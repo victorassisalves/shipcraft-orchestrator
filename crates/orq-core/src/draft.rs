@@ -1,7 +1,7 @@
 //! Item 049: a draft GREEN beside the RED, in its own worktree, and the block's join.
 use crate::{
-    GreenPorts, Phase, PhasePrompt, Refusal, Role, SessionEnd, SessionRequest, ToolError,
-    error_detail, session_how,
+    AttemptResult, DraftJoin, GreenPorts, JoinOutcome, Phase, PhasePrompt, Refusal, Role,
+    SessionEnd, SessionRequest, ToolError, error_detail, session_how,
 };
 use std::{
     fmt,
@@ -30,8 +30,9 @@ pub(crate) const DRAFT_FIRST_LINE: &str = "You are a draft GREEN session. Follow
 
 /// Port: the draft session, beside the RED (item 049). Never gains a required method.
 pub trait DraftRunner {
-    /// Item 050: whether the session in this directory is still live.
-    fn live_at(&self, _session_dir: &Path) -> Result<Option<crate::LiveSession>, ToolError> {
+    /// Item 050: whether a session whose session file is in `session_dir` still runs.
+    fn live_at(&self, session_dir: &Path) -> Result<Option<crate::LiveSession>, ToolError> {
+        let _ = session_dir;
         Ok(None)
     }
     /// Hands the session to a runner and returns without waiting for it; `Err` when it cannot.
@@ -46,8 +47,9 @@ pub trait DraftRunner {
 /// Port: the draft's own checkout and the block's join (item 049). Never gains a required
 /// method. Paths are as `VcsRead::changed_paths` lists them.
 pub trait DraftTree {
-    /// Item 050: the worktree-local git directory.
-    fn git_dir_at(&self, _path: &Path) -> Result<Option<PathBuf>, ToolError> {
+    /// Item 050: the git dir of the worktree at `path`; `Ok(None)`: none to give.
+    fn git_dir_at(&self, path: &Path) -> Result<Option<PathBuf>, ToolError> {
+        let _ = path;
         Ok(None)
     }
     fn main_checkout(&self) -> Result<PathBuf, ToolError>;
@@ -279,12 +281,13 @@ pub(crate) struct DraftAsk<'r> {
 }
 
 impl DraftPorts<'_> {
-    /// The draft's start (Behavior's steps 1 to 7); `None` when no draft runs.
+    /// The draft's start (Behavior's steps 1 to 7); `Err` is the `not started` line's
+    /// detail, already printed, when no draft runs.
     pub(crate) fn start(
         &self,
         ask: &DraftAsk<'_>,
         progress: &mut dyn FnMut(&str),
-    ) -> Option<Started> {
+    ) -> Result<Started, String> {
         match self.try_start(ask, progress) {
             Ok(started) => {
                 progress(&format!(
@@ -292,14 +295,11 @@ impl DraftPorts<'_> {
                     ask.role,
                     no_controls(&started.dir.display().to_string())
                 ));
-                Some(started)
+                Ok(started)
             }
-            Err(e) => {
-                progress(&format!(
-                    "orq: draft: not started: {}; the GREEN starts after the RED, as without --draft",
-                    error_detail(&e)
-                ));
-                None
+            Err(detail) => {
+                not_started(&detail, progress);
+                Err(detail)
             }
         }
     }
@@ -308,23 +308,52 @@ impl DraftPorts<'_> {
         &self,
         ask: &DraftAsk<'_>,
         progress: &mut dyn FnMut(&str),
-    ) -> Result<Started, ToolError> {
-        let main = self.tree.main_checkout()?;
+    ) -> Result<Started, String> {
+        let main = self.tree.main_checkout().map_err(|e| error_detail(&e))?;
         let mut name = main.file_name().unwrap_or_default().to_os_string();
         name.push(".orq");
         let dir = main.with_file_name(name).join(format!("draft-{}", ask.id));
-        self.tree.add_detached(&dir)?;
+        if let Err(e) = self.tree.add_detached(&dir) {
+            return Err(self.probe(&dir, &e));
+        }
         let start = self.tree.head_at(&dir).and_then(|start| {
-            let request =
+            // Item 050: the draft's session file goes in its worktree's own git dir.
+            let session_dir = self.tree.git_dir_at(&dir)?;
+            let mut request =
                 SessionRequest::new(ask.role, Phase::Green, &dir, &ask.prompt, ask.timeout);
+            if let Some(session_dir) = &session_dir {
+                request = request.with_session_dir(session_dir);
+            }
             self.runner.start(&request).map(|()| start)
         });
         match start {
             Ok(start) => Ok(Started { dir, start }),
             Err(e) => {
                 self.remove(&dir, progress);
-                Err(e)
+                Err(error_detail(&e))
             }
+        }
+    }
+
+    /// Item 050: the detail of a failed `add_detached`, with what the session file of an
+    /// earlier draft at `dir` says. Never stops that session.
+    fn probe(&self, dir: &Path, error: &ToolError) -> String {
+        let detail = error_detail(error);
+        let Ok(Some(session_dir)) = self.tree.git_dir_at(dir) else {
+            return detail;
+        };
+        match self.runner.live_at(&session_dir) {
+            Ok(Some(live)) => {
+                let pgid = live.pgid();
+                format!(
+                    "{detail}; a draft session of an earlier orq run may still run in it (process group {pgid}): check it with pgrep -l -g {pgid}"
+                )
+            }
+            Ok(None) => detail,
+            Err(e) => format!(
+                "{detail}; its session file cannot be read: {}",
+                error_detail(&e)
+            ),
         }
     }
 
@@ -344,27 +373,42 @@ impl DraftPorts<'_> {
     pub(crate) fn stop(&self, started: &Started, progress: &mut dyn FnMut(&str)) {
         self.runner.stop();
         progress("orq: draft: stopped");
-        kept(&started.dir, "the run stopped before the join", progress);
+        kept(&started.dir, STOPPED, progress);
     }
 
     /// The join (Behavior's steps 1 to 7). `Err` only when the apply failed.
+    /// Item 050: also gives the draft's end row's facts.
     pub(crate) fn join(
         &self,
         started: &Started,
         at: &JoinAt<'_>,
         progress: &mut dyn FnMut(&str),
-    ) -> Result<Joined, Refusal> {
+    ) -> (Result<Joined, Refusal>, DraftEnd) {
         progress("orq: draft: waiting for the draft session");
-        let laid = match self.ready(started, at, progress) {
+        let mut seen = Seen::default();
+        let laid = match self.ready(started, at, progress, &mut seen) {
             Ok(laid) => laid,
             Err(reason) => {
                 progress(&format!(
                     "orq: join: skipped: {reason}; the GREEN starts from the RED commit alone"
                 ));
                 kept(&started.dir, "the join was skipped", progress);
-                return Ok(Joined::Skipped);
+                let join = DraftJoin::new(JoinOutcome::Skipped).with_reason(&reason);
+                return (Ok(Joined::Skipped), seen.end(join));
             }
         };
+        let (result, join) = self.lay(started, at, laid, progress);
+        (result, seen.end(join))
+    }
+
+    /// The join's apply and its line, with the join's facts whatever the answer.
+    fn lay(
+        &self,
+        started: &Started,
+        at: &JoinAt<'_>,
+        laid: Ready,
+        progress: &mut dyn FnMut(&str),
+    ) -> (Result<Joined, Refusal>, DraftJoin) {
         let Ready {
             staged,
             protected,
@@ -377,13 +421,16 @@ impl DraftPorts<'_> {
                 excludes.push(path.clone());
             }
         }
-        let conflicts = self
+        let conflicts = match self
             .tree
             .lay_over(&started.dir, &started.start, at.root, &excludes)
-            .map_err(|e| {
+        {
+            Ok(conflicts) => conflicts,
+            Err(e) => {
                 let f = no_controls(&started.dir.display().to_string());
                 let branch = at.branch;
-                Refusal::new(
+                let join = DraftJoin::new(JoinOutcome::ApplyFailed).with_reason(&error_detail(&e));
+                let refusal = Refusal::new(
                     "orq",
                     &format!(
                         "orq could not lay the draft's changes over the RED commit on {branch}"
@@ -396,8 +443,10 @@ impl DraftPorts<'_> {
                     &format!(
                         "check git status on {branch} and set aside or drop what the join left there, then run orq run again, which resumes at the GREEN; the draft stays at {f}: remove it with git worktree remove --force {f} when you no longer need it"
                     ),
-                )
-            })?;
+                );
+                return (Err(refusal), join);
+            }
+        };
         progress(&format!(
             "orq: join: {} path(s) laid over the RED commit, {} left marked as a conflict, {} left out",
             kept_paths.len(),
@@ -412,7 +461,12 @@ impl DraftPorts<'_> {
             at.red_report,
         )
         .to_string();
-        Ok(Joined::Laid { note, left })
+        let join = DraftJoin::new(JoinOutcome::Laid).with_counts(
+            count(kept_paths.len()),
+            count(conflicts.len()),
+            count(left.len()),
+        );
+        (Ok(Joined::Laid { note, left }), join)
     }
 
     /// The join's conditions and reads, in order; `Err` is the skip's reason.
@@ -421,6 +475,7 @@ impl DraftPorts<'_> {
         started: &Started,
         at: &JoinAt<'_>,
         progress: &mut dyn FnMut(&str),
+        seen: &mut Seen,
     ) -> Result<Ready, String> {
         let (dir, start, root) = (&started.dir, started.start.as_str(), at.root);
         let f = no_controls(&dir.display().to_string());
@@ -431,6 +486,7 @@ impl DraftPorts<'_> {
                 error_detail(&e)
             )
         })?;
+        seen.session = Some(end.clone());
         let how = session_how(&end, at.timeout);
         progress(&format!("orq: draft ended: {how}"));
         if end.timed_out() || end.exit_code() != Some(0) {
@@ -469,6 +525,7 @@ impl DraftPorts<'_> {
             ));
         }
         let readings = self.tree.readings(dir).map_err(draft)?;
+        seen.readings.clone_from(&readings);
         let mut protected = self.locks.lock_files(at.lock).map_err(|e| {
             format!(
                 "orq cannot read lock {}: {}",
@@ -529,3 +586,70 @@ struct Ready {
     protected: Vec<String>,
     readings: Option<String>,
 }
+
+/// Item 050: what the join saw of the draft, for its end row.
+#[derive(Default)]
+struct Seen {
+    /// The session's end, after a successful `wait`.
+    session: Option<SessionEnd>,
+    /// The draft's readings, once read.
+    readings: Option<String>,
+}
+impl Seen {
+    fn end(self, join: DraftJoin) -> DraftEnd {
+        let result = match &self.session {
+            Some(end) if !end.timed_out() && end.exit_code() == Some(0) => AttemptResult::Ok,
+            _ => AttemptResult::Failed,
+        };
+        DraftEnd {
+            result,
+            session: self.session,
+            join,
+            readings: self.readings,
+        }
+    }
+}
+
+/// A count of paths, as the end row holds it.
+fn count(n: usize) -> u32 {
+    u32::try_from(n).unwrap_or(u32::MAX)
+}
+
+/// The `not started` line.
+pub(crate) fn not_started(detail: &str, progress: &mut dyn FnMut(&str)) {
+    progress(&format!(
+        "orq: draft: not started: {detail}; the GREEN starts after the RED, as without --draft"
+    ));
+}
+
+/// Item 050: the facts of a draft's end row in this run.
+pub(crate) struct DraftEnd {
+    pub(crate) result: AttemptResult,
+    pub(crate) session: Option<SessionEnd>,
+    pub(crate) join: DraftJoin,
+    /// The readings the join read, to keep before the row.
+    pub(crate) readings: Option<String>,
+}
+impl DraftEnd {
+    /// A draft that did not start: `failed`, with the `not started` line's detail.
+    pub(crate) fn not_started(detail: &str) -> DraftEnd {
+        DraftEnd {
+            result: AttemptResult::Failed,
+            session: None,
+            join: DraftJoin::new(JoinOutcome::NotStarted).with_reason(detail),
+            readings: None,
+        }
+    }
+    /// A draft stopped by a refusal before the join.
+    pub(crate) fn stopped() -> DraftEnd {
+        DraftEnd {
+            result: AttemptResult::Interrupted,
+            session: None,
+            join: DraftJoin::new(JoinOutcome::Stopped).with_reason(STOPPED),
+            readings: None,
+        }
+    }
+}
+
+/// The reason of a draft stopped before the join.
+const STOPPED: &str = "the run stopped before the join";

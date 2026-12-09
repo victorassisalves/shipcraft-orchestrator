@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.23.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.22.0...shipcraft-orchestrator-v0.23.0) (2026-12-09)
+
+
+### Features
+
+* item 048, when a GREEN's own commit leaves its lock open, orq runs shipcraft check outside the session and commits the close (0.2 Flow) ([#76](https://github.com/victorassisalves/shipcraft-orchestrator/issues/76)) ([840ce44](https://github.com/victorassisalves/shipcraft-orchestrator/commit/840ce4456a7981f127de0196ce9e27d75a82800b))
+
 ## [0.22.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.21.0...shipcraft-orchestrator-v0.22.0) (2026-12-09)
 
 

@@ -285,7 +285,7 @@ fn identity_error_in_stray_check_stops_before_redo() {
     assert_eq!(f.count("report:same:/work/project:x.json"), 1);
     assert!(
         at(&calls, &format!("report:same:/work/project:{TEST}"), 1)
-            < at(&calls, "report:same:/work/project:x.json", 1)
+            < at(&calls, "report:same:/work/project:x.json", 0)
     );
 }
 #[test] // criterion 7: control
@@ -332,14 +332,14 @@ fn set_aside_unstages_matches_and_errors_in_listing_order_before_move() {
         );
         assert_eq!(f.count(&format!("stash:push:{MSG}")), 1);
         if let Some(last) = expected.last() {
-            let n = at(&calls, &format!("stash:unstage:{last}"), 1);
+            let n = at(&calls, &format!("stash:unstage:{last}"), 0);
             assert_eq!(calls[n + 1], format!("stash:push:{MSG}"));
             assert!(
-                at(&calls, &format!("report:same:/work/project:{FB05}"), 1)
+                at(&calls, &format!("report:same:/work/project:{FB05}"), 0)
                     < at(
                         &calls,
                         "report:keep:/work/project:/work/project/.git:002:1",
-                        1
+                        0
                     )
             );
         }

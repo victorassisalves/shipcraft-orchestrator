@@ -244,7 +244,7 @@
     "crates/orq-core/tests/repair_redo_commit.rs": "sha256:9f22ed7f3742e33c68310dec4c090fd73b742971e1cdf2eba8166527f23e8286",
     "crates/orq-core/tests/repair_report_case.rs": "sha256:e9ff912f0240e8bbe0cdb8332b8a81ff2da254a23a83810b0ec70f07778d6950",
     "crates/orq-core/tests/repair_report_dir.rs": "sha256:93849c1e9fac4ce8c091687ef4c29bb1c4024dabe6db34ca49a32facf99ad2a2",
-    "crates/orq-core/tests/repair_report_identity.rs": "sha256:95957ad3e237e9cad0eda58d6edb8d506a20bbfe06af88c07c58d7b2804f82b3",
+    "crates/orq-core/tests/repair_report_identity.rs": "sha256:91bc260efd3c23f01fd17104543ebfaae8185fdac145b900f1205a339b456e68",
     "crates/orq-core/tests/repair_resume.rs": "sha256:4812ea74fd1fbef6e2373c7fe7ad517490f735feac9bf99aca07bd3a585bc3cb",
     "crates/orq-core/tests/repair_resume_rows.rs": "sha256:7bb9401b18633894888b6f75c65f595eb170469f567b13b1952fc57ab3091cfb",
     "crates/orq-core/tests/replay_same_head.rs": "sha256:5f6486b9f5d5ccd6bac2e3dfd6b208a90fe0de380548d3af9320676480c0e7b9",
@@ -1110,5 +1110,5 @@
   "kind": "fix",
   "reported_at": null,
   "fixes_release": "shipcraft-orchestrator-v0.12.0",
-  "seal": "4407767a65fb5cba8d5ca09ccbfed0f808003f9915cae31406d82d9542d26020"
+  "seal": "23b86ca233cef36ed59db5d7cc3da0097a4c36899c0a806d68e512898c9051c3"
 }

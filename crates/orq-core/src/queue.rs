@@ -406,6 +406,7 @@ fn is_ok_end_after_red(row: &JournalRow) -> Option<Phase> {
     match row {
         JournalRow::Start(_) => None,
         JournalRow::End(end) => match (end.result(), end.key().phase()) {
+            (_, Phase::Draft) => None,
             (AttemptResult::Ok, Phase::Green) => Some(Phase::Green),
             (AttemptResult::Ok, Phase::Fix) => Some(Phase::Fix),
             (AttemptResult::Ok, Phase::Red)
@@ -464,6 +465,7 @@ fn resume_refusal(rows: &[JournalRow]) -> Option<PersonReason> {
     match last {
         JournalRow::Start(_) => counted(),
         JournalRow::End(end) => match (end.result(), phase) {
+            (_, Phase::Draft) => None,
             (AttemptResult::Ok, Phase::Red) => None,
             (AttemptResult::Interrupted, Phase::Red | Phase::Green | Phase::Fix) => counted(),
             (AttemptResult::Ok, Phase::Green | Phase::Fix) => Some(PersonReason::OkEnd(phase)),

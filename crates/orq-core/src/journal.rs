@@ -496,3 +496,77 @@ impl SessionEnd {
         self.session_id.as_deref()
     }
 }
+
+/// Item 050: what became of a draft in one run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum JoinOutcome {
+    Laid,
+    Skipped,
+    NotStarted,
+    Stopped,
+    ApplyFailed,
+}
+impl JoinOutcome {
+    pub fn name(self) -> &'static str {
+        "laid"
+    }
+    pub fn parse(_name: &str) -> Option<JoinOutcome> {
+        None
+    }
+}
+/// Item 050: the facts on a draft's end row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DraftJoin {
+    outcome: JoinOutcome,
+}
+impl DraftJoin {
+    pub fn new(outcome: JoinOutcome) -> DraftJoin {
+        Self { outcome }
+    }
+    pub fn with_counts(self, _laid: u32, _conflicts: u32, _left_out: u32) -> DraftJoin {
+        self
+    }
+    pub fn with_reason(self, _reason: &str) -> DraftJoin {
+        self
+    }
+    pub fn with_readings(self, _path: &str) -> DraftJoin {
+        self
+    }
+    pub fn outcome(&self) -> JoinOutcome {
+        self.outcome
+    }
+    pub fn laid(&self) -> u32 {
+        0
+    }
+    pub fn conflicts(&self) -> u32 {
+        0
+    }
+    pub fn left_out(&self) -> u32 {
+        0
+    }
+    pub fn reason(&self) -> Option<&str> {
+        None
+    }
+    pub fn readings(&self) -> Option<&str> {
+        None
+    }
+}
+impl AttemptEnd {
+    pub fn with_join(self, _join: DraftJoin) -> AttemptEnd {
+        self
+    }
+    pub fn join(&self) -> Option<&DraftJoin> {
+        None
+    }
+}
+/// Port: keeps a draft's readings (item 050).
+pub trait ReadingsStore {
+    fn keep_readings(
+        &self,
+        common_dir: &Path,
+        item: &str,
+        attempt: u32,
+        text: &str,
+    ) -> Result<PathBuf, ToolError>;
+}

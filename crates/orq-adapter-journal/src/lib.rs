@@ -798,3 +798,18 @@ impl orq_core::WrongTestStore for JournalFiles {
         }
     }
 }
+
+impl orq_core::ReadingsStore for JournalFiles {
+    fn keep_readings(
+        &self,
+        _common_dir: &Path,
+        _item: &str,
+        _attempt: u32,
+        _text: &str,
+    ) -> Result<PathBuf, ToolError> {
+        Err(ToolError::Failed {
+            what: "orq-readings.md".into(),
+            detail: "not implemented".into(),
+        })
+    }
+}

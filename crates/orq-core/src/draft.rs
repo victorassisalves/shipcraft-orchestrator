@@ -30,6 +30,10 @@ pub(crate) const DRAFT_FIRST_LINE: &str = "You are a draft GREEN session. Follow
 
 /// Port: the draft session, beside the RED (item 049). Never gains a required method.
 pub trait DraftRunner {
+    /// Item 050: whether the session in this directory is still live.
+    fn live_at(&self, _session_dir: &Path) -> Result<Option<crate::LiveSession>, ToolError> {
+        Ok(None)
+    }
     /// Hands the session to a runner and returns without waiting for it; `Err` when it cannot.
     /// A session that then fails to start ends `wait` with that `Err`.
     fn start(&self, request: &SessionRequest) -> Result<(), ToolError>;
@@ -42,6 +46,10 @@ pub trait DraftRunner {
 /// Port: the draft's own checkout and the block's join (item 049). Never gains a required
 /// method. Paths are as `VcsRead::changed_paths` lists them.
 pub trait DraftTree {
+    /// Item 050: the worktree-local git directory.
+    fn git_dir_at(&self, _path: &Path) -> Result<Option<PathBuf>, ToolError> {
+        Ok(None)
+    }
     fn main_checkout(&self) -> Result<PathBuf, ToolError>;
     fn add_detached(&self, path: &Path) -> Result<(), ToolError>;
     fn head_at(&self, path: &Path) -> Result<String, ToolError>;

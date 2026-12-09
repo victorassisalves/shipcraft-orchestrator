@@ -610,6 +610,8 @@ pub enum Phase {
     Red,
     Green,
     Fix,
+    /// Item 050: a journal-only phase; the draft session request keeps Green.
+    Draft,
 }
 impl Phase {
     /// Red and green name their brief; fix uses green's.
@@ -618,6 +620,7 @@ impl Phase {
             Phase::Red => "red",
             Phase::Green => "green",
             Phase::Fix => "fix",
+            Phase::Draft => "draft",
         }
     }
 }
@@ -641,6 +644,7 @@ pub struct PhasePrompt {
 }
 impl PhasePrompt {
     /// `brief`: the text of `.shipcraft/briefs/<phase>.md`; `item_path`: the item file, as the caller shows it.
+    /// never `Phase::Draft` (item 050: a journal-only phase)
     pub fn new(phase: Phase, brief: &str, item: &ItemSpec, item_path: &str) -> PhasePrompt {
         Self {
             phase,
@@ -751,6 +755,7 @@ pub struct SessionRequest {
 }
 impl SessionRequest {
     /// Permission mode `Auto`. The accessors return exactly what was given.
+    /// never `Phase::Draft` (item 050: a journal-only phase)
     pub fn new(
         role: &Role,
         phase: Phase,

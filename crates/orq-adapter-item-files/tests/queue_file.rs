@@ -449,6 +449,8 @@ fn flags_refuse_unknown_missing_values_controls_and_duplicate_names() {
         "--queue=x",
         "--dry-run",
         "--pack=1",
+        "--draft=1",
+        "--Draft",
         "--ci-cap",
         "--ci-cap=",
         "--ci-capx=1",
@@ -469,7 +471,7 @@ fn flags_refuse_unknown_missing_values_controls_and_duplicate_names() {
             &t,
             &format!("[run]\nflags = [\"{flag}\"]\n"),
             &format!(
-                "run.flags has `{shown}`; the only flags are --pack, and --ci-cap=, --review-cap= or --notify= with a value"
+                "run.flags has `{shown}`; the only flags are --pack and --draft, and --ci-cap=, --review-cap= or --notify= with a value"
             ),
         );
     }
@@ -482,6 +484,11 @@ fn flags_refuse_unknown_missing_values_controls_and_duplicate_names() {
         &t,
         "[run]\nflags = [\"--pack\", \"--pack\"]\n",
         "run.flags has --pack twice",
+    );
+    check_invalid(
+        &t,
+        "[run]\nflags = [\"--draft\", \"--pack\", \"--draft\"]\n",
+        "run.flags has --draft twice",
     );
 }
 
@@ -692,7 +699,7 @@ fn first_fault_follows_schema_projects_location_limits_flags_then_entries() {
     check_invalid(
         &t,
         "[run]\nflags = [\"--x\"]\n[queue]\nnow = [\"x\"]\n",
-        "run.flags has `--x`; the only flags are --pack, and --ci-cap=, --review-cap= or --notify= with a value",
+        "run.flags has `--x`; the only flags are --pack and --draft, and --ci-cap=, --review-cap= or --notify= with a value",
     );
 }
 

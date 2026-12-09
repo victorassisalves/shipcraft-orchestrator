@@ -367,6 +367,10 @@ pub struct FixPorts<'a> {
     pub(crate) repairs: Option<crate::RepairPorts<'a>>,
 }
 impl<'a> FixPorts<'a> {
+    /// Item 050: opt in to draft journal rows and kept readings.
+    pub fn with_draft_rows(self, _store: &'a dyn crate::ReadingsStore) -> FixPorts<'a> {
+        self
+    }
     pub fn with_caps(mut self, caps: crate::Caps) -> Self {
         self.caps = caps;
         self

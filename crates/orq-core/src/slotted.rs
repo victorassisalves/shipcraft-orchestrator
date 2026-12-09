@@ -195,3 +195,28 @@ impl ShipcraftPr for SlottedPr<'_> {
         }
     }
 }
+
+/// Item 050: a draft runner decorated with queue session slots.
+pub struct SlottedDraft<'a> {
+    inner: &'a dyn crate::DraftRunner,
+    _ports: &'a SlotPorts<'a>,
+}
+impl<'a> SlottedDraft<'a> {
+    pub fn new(inner: &'a dyn crate::DraftRunner, ports: &'a SlotPorts<'a>) -> SlottedDraft<'a> {
+        Self {
+            inner,
+            _ports: ports,
+        }
+    }
+}
+impl crate::DraftRunner for SlottedDraft<'_> {
+    fn start(&self, request: &SessionRequest) -> Result<(), ToolError> {
+        self.inner.start(request)
+    }
+    fn wait(&self) -> Result<SessionEnd, ToolError> {
+        self.inner.wait()
+    }
+    fn stop(&self) {
+        self.inner.stop()
+    }
+}

@@ -105,8 +105,8 @@ impl AgentCli {
     }
 
     /// `codex` and `claude` from the PATH of the child's environment (`Missing { program: "codex" }`
-    /// or `"claude"`); the child gets orq's environment minus every `SHIPCRAFT_*` variable,
-    /// with `ORQ_SESSION` set as `with_item` says.
+    /// or `"claude"`); the child gets the variables of orq's environment that `session_keeps`
+    /// keeps for its agent (item 044), with `ORQ_SESSION` set as `with_item` says.
     pub fn new() -> AgentCli {
         Self {
             codex: PathBuf::from("codex"),
@@ -144,10 +144,14 @@ impl AgentCli {
         self
     }
 
-    fn child_environment(&self) -> Vec<(OsString, OsString)> {
+    /// The child's environment. orq's own environment is filtered by `session_keeps`
+    /// (item 044); an explicit one from `with_environment` is kept exactly.
+    fn child_environment(&self, agent: Agent) -> Vec<(OsString, OsString)> {
         let base = match &self.environment {
             Some(vars) => vars.clone(),
-            None => std::env::vars_os().collect(),
+            None => std::env::vars_os()
+                .filter(|(name, _)| session_keeps(agent.name(), name))
+                .collect(),
         };
         let marker = match self.item.as_deref() {
             Some(item) if !item.is_empty() => item,
@@ -293,7 +297,7 @@ impl AgentCli {
             .args(&args)
             .current_dir(&dir)
             .env_clear()
-            .envs(self.child_environment())
+            .envs(self.child_environment(agent))
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -350,6 +354,10 @@ impl AgentCli {
         // Once stopped, `stop_session` empties the file when the whole group is gone.
         if let Some(path) = session_file.as_ref().filter(|_| !self.is_stopped()) {
             empty_session_file(path);
+        }
+        if let Some(line) = rejected_flag(agent, &session) {
+            drop(output_dir);
+            return Err(flag_rejected(agent, &line));
         }
 
         let end = match agent {
@@ -474,6 +482,48 @@ impl SessionProbe for AgentCli {
     }
 }
 
+/// Item 044: codex's entries after `-o <file>`. They hold whatever the user's or a project's
+/// `config.toml` says: no user config or rules, no network or extra writable roots for the
+/// model's commands, only the allowlist's names in their environment, no account features.
+const CODEX_CUTS: [&str; 22] = [
+    "--ignore-user-config",
+    "--ignore-rules",
+    "-c",
+    "sandbox_workspace_write.network_access=false",
+    "-c",
+    "sandbox_workspace_write.writable_roots=[]",
+    "-c",
+    r#"shell_environment_policy.include_only=["PATH","HOME","USER","LOGNAME","SHELL","TMPDIR","TERM","LANG","TZ","XDG_CONFIG_HOME","GIT_CEILING_DIRECTORIES","GIT_TERMINAL_PROMPT","CARGO_HOME","RUSTUP_HOME","RUSTUP_TOOLCHAIN","LC_*","ORQ_*"]"#,
+    "--disable",
+    "apps",
+    "--disable",
+    "plugins",
+    "--disable",
+    "remote_plugin",
+    "--disable",
+    "browser_use",
+    "--disable",
+    "browser_use_external",
+    "--disable",
+    "in_app_browser",
+    "--disable",
+    "computer_use",
+];
+
+/// Item 044: the settings every claude session gets, written by hand so the keys keep this order.
+const CLAUDE_SETTINGS: &str = r#"{"permissions":{"deny":["Bash(git push:*)","Bash(gh:*)","Bash(shipcraft pr:*)","Bash(shipcraft merge:*)","Bash(shipcraft red:*)","Bash(orq:*)","WebFetch","WebSearch","SendMessage","ListAgents","RemoteTrigger","CronCreate","PushNotification"]},"disableAllHooks":true,"disableClaudeAiConnectors":true}"#;
+
+/// Item 044: claude's entries after the model and effort: project settings only, no MCP
+/// server, no Chrome bridge, and `CLAUDE_SETTINGS`.
+const CLAUDE_CUTS: [&str; 6] = [
+    "--setting-sources",
+    "project",
+    "--strict-mcp-config",
+    "--no-chrome",
+    "--settings",
+    CLAUDE_SETTINGS,
+];
+
 /// The argv after the program name.
 fn arguments(
     agent: Agent,
@@ -504,6 +554,9 @@ fn arguments(
             if let Some(output) = output {
                 push(output.file().as_os_str());
             }
+            for arg in CODEX_CUTS {
+                push(arg.as_ref());
+            }
         }
         Agent::Claude => {
             for arg in ["-p", "--permission-mode", "auto", "--output-format", "json"] {
@@ -516,6 +569,9 @@ fn arguments(
             if let Some(effort) = option(&role.effort) {
                 push("--effort".as_ref());
                 push(effort.as_ref());
+            }
+            for arg in CLAUDE_CUTS {
+                push(arg.as_ref());
             }
         }
     }
@@ -847,3 +903,106 @@ fn read_claude(session: &Session) -> SessionEnd {
 
 mod children;
 pub use children::ChildProcesses;
+
+/// The names every session keeps, compared exactly (item 044 choice 7).
+const KEPT_NAMES: [&str; 15] = [
+    "PATH",
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "SHELL",
+    "TMPDIR",
+    "TERM",
+    "LANG",
+    "TZ",
+    "XDG_CONFIG_HOME",
+    "GIT_CEILING_DIRECTORIES",
+    "GIT_TERMINAL_PROMPT",
+    "CARGO_HOME",
+    "RUSTUP_HOME",
+    "RUSTUP_TOOLCHAIN",
+];
+/// The prefixes every session keeps.
+const KEPT_PREFIXES: [&str; 2] = ["LC_", "ORQ_"];
+/// The login variables only codex keeps.
+const CODEX_LOGIN: [&str; 2] = ["CODEX_HOME", "OPENAI_API_KEY"];
+/// The login variables only claude keeps.
+const CLAUDE_LOGIN: [&str; 5] = [
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "ANTHROPIC_BASE_URL",
+    "CLAUDE_CODE_OAUTH_TOKEN",
+    "CLAUDE_CONFIG_DIR",
+];
+
+/// Item 044: whether a session of `agent` ("codex" or "claude"; any other name keeps only
+/// the common names) keeps the variable `name` of orq's own environment.
+pub fn session_keeps(agent: &str, name: &std::ffi::OsStr) -> bool {
+    let Some(name) = name.to_str() else {
+        return false;
+    };
+    let login: &[&str] = match agent {
+        "codex" => &CODEX_LOGIN,
+        "claude" => &CLAUDE_LOGIN,
+        _ => &[],
+    };
+    KEPT_NAMES.contains(&name)
+        || KEPT_PREFIXES.iter().any(|prefix| name.starts_with(prefix))
+        || login.contains(&name)
+}
+
+/// The names in a stderr line that show the agent rejected one of orq's flags (item 044
+/// choice 9). The `-c` keys are not among them: codex ignores an unknown key.
+fn flag_names(agent: Agent) -> &'static [&'static str] {
+    match agent {
+        Agent::Codex => &[
+            "--ignore-user-config",
+            "--ignore-rules",
+            "--disable",
+            "Unknown feature flag",
+        ],
+        Agent::Claude => &[
+            "--setting-sources",
+            "--strict-mcp-config",
+            "--no-chrome",
+            "--settings",
+        ],
+    }
+}
+
+/// The first stderr line naming one of the agent's flags, when the session did not time out,
+/// exited with a code other than 0, and printed nothing but whitespace on stdout: the agent
+/// rejected a flag orq gives it, and no session ran.
+fn rejected_flag(agent: Agent, session: &Session) -> Option<String> {
+    let code = session.status.and_then(|status| status.code());
+    if session.timed_out || code.is_none_or(|code| code == 0) || !session.stdout.trim().is_empty() {
+        return None;
+    }
+    let names = flag_names(agent);
+    session
+        .stderr
+        .lines()
+        .find(|line| names.iter().any(|name| line.contains(name)))
+        .map(|line| {
+            line.chars()
+                .filter(|c| !c.is_control())
+                .collect::<String>()
+                .trim()
+                .to_owned()
+        })
+}
+
+/// The port failure for a rejected flag (item 044).
+fn flag_rejected(agent: Agent, line: &str) -> ToolError {
+    let help = match agent {
+        Agent::Codex => "codex exec --help",
+        Agent::Claude => "claude --help",
+    };
+    let name = agent.name();
+    ToolError::Failed {
+        what: format!("{name} session flags"),
+        detail: format!(
+            "{name} rejected a flag orq gives it: {line}; check that {help} lists that flag, and update {name} if it does not"
+        ),
+    }
+}

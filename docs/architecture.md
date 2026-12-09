@@ -22,7 +22,7 @@ The core reaches the outside world only through ports: version control and hosti
 - The core has no crates.io dependency unless the blueprint's `external` list names it.
 - Every crate is in exactly one layer. A new crate is added to the blueprint in the PR that creates it.
 - An entry point adds no behavior. If two entry points would need the same logic, it belongs in the core.
-- Sessions the pipeline starts never receive the control interface (command line with write commands, MCP server).
+- Sessions the pipeline starts never receive the control interface (command line with write commands, MCP server); enforced for the agent sessions by the agent adapter's argv since item 044.
 - State changes only on a durable fact. An agent's message is not a fact.
 
 ## Changing the blueprint

@@ -1,0 +1,4 @@
+
+Error: sandbox required but unavailable: sandbox is enabled but dependencies are missing
+  Refusing to start without a working sandbox (see sandbox.failIfUnavailable).
+

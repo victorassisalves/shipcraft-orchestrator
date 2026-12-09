@@ -25,7 +25,8 @@ merge = "squash"
 # RED and review by Codex, GREEN by Claude, so the author never judges its own work.
 # Change a model through a trial, with the metric and the revert written here.
 red = { agent = "codex", model = "gpt-6.1-sol", effort = "medium" }
-green = "claude"
+# model and effort named because item 044 stops sessions from reading ~/.claude/settings.json; the same values as before
+green = { agent = "claude", model = "opus", effort = "medium" }
 review = { agent = "codex", model = "gpt-6.1-sol", effort = "medium" }
 
 [review]

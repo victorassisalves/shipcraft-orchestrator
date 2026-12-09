@@ -8,8 +8,8 @@ The orchestrator needs no skipped permissions and no worktree to run a RED and a
 
 | Phase | Agent and mode | Writes files | Runs `shipcraft red` | Commits | What orq does |
 |---|---|---|---|---|---|
-| RED | `codex exec -s workspace-write` | yes | yes, when it chooses to | no | runs `shipcraft red` when no lock was written, then `git add` and `git commit` the files the session changed and the lock, outside the sandbox |
-| GREEN | `claude -p --permission-mode auto` | yes | not needed | yes; the hook closes the lock | reads the facts |
+| RED | `codex exec -s workspace-write` plus, since item 044, `--ignore-user-config --ignore-rules -c sandbox_workspace_write.network_access=false -c sandbox_workspace_write.writable_roots=[] -c shell_environment_policy.include_only=[…] --disable apps --disable plugins --disable remote_plugin --disable browser_use --disable browser_use_external --disable in_app_browser --disable computer_use` | yes | yes, when it chooses to | no | runs `shipcraft red` when no lock was written, then `git add` and `git commit` the files the session changed and the lock, outside the sandbox |
+| GREEN | `claude -p --permission-mode auto` plus, since item 044, `--setting-sources project --strict-mcp-config --no-chrome --settings <json>` | yes | not needed | yes; the hook closes the lock | reads the facts |
 
 This is the handover path AGENTS.md already describes for a sandboxed session: the session finishes its files and stops, and someone outside the sandbox runs the remaining steps. orq becomes that someone. Shipcraft's commit hook still checks the RED commit and the GREEN commit, so nothing skips verification (HR-2).
 
@@ -21,16 +21,17 @@ This is the handover path AGENTS.md already describes for a sandboxed session: t
 
 ## How to start each session
 
-- Codex RED: `codex exec -m <model> -c model_reasoning_effort=<effort> -s workspace-write -C <dir> --json -o <last-message-file> <prompt> < /dev/null`.
+- Codex RED: `codex exec -m <model> -c model_reasoning_effort=<effort> -s workspace-write -C <dir> --json -o <last-message-file> --ignore-user-config --ignore-rules -c sandbox_workspace_write.network_access=false -c sandbox_workspace_write.writable_roots=[] -c shell_environment_policy.include_only=[<the allowlist's names without the login variables>] --disable apps --disable plugins --disable remote_plugin --disable browser_use --disable browser_use_external --disable in_app_browser --disable computer_use <prompt> < /dev/null` (the entries after `-o <file>` since item 044).
   - Standard input must be closed (`/dev/null`). With it open, codex prints `Reading additional input from stdin...` and waits forever: a RED hung for 10 minutes and an unknown model for 15 before they were killed.
   - Events are JSON lines on stdout: `thread.started`, `turn.started`, `item.started` and `item.completed` (agent messages, command executions, file changes, errors), then `turn.completed` with `usage` (input, cached input, output and reasoning tokens) or `turn.failed` with `error.message`.
   - `-o` writes the last agent message; on a timeout it is never written.
   - An unknown model fails in 3 s with exit 1 and a `turn.failed` event.
   - Killing codex does not kill the commands it started: after a timeout, `sleep 120` kept running. orq must run each session in its own process group and kill the group.
-- Claude GREEN: `claude -p --permission-mode auto --output-format json [--model <model>] [--effort <effort>] [--max-budget-usd <n>] <prompt> < /dev/null`.
+- Claude GREEN: `claude -p --permission-mode auto --output-format json [--model <model>] [--effort <effort>] --setting-sources project --strict-mcp-config --no-chrome --settings <json> <prompt> < /dev/null` (the four options after the effort since item 044; the JSON denies pushing, `gh`, `shipcraft pr`, `shipcraft merge`, `shipcraft red`, `orq`, web tools and the tools that reach other sessions, and sets `disableAllHooks` and `disableClaudeAiConnectors`; orq does not pass `--max-budget-usd`).
   - stdout is one JSON object: `type` `result`, `subtype` `success`, `is_error`, `num_turns`, `duration_ms`, `total_cost_usd`, `usage`, `session_id` and `result` (the last message).
   - An unknown model exits 1 with `is_error` true, `terminal_reason` `api_error` and zero usage; stderr names `unrecognized_model`.
   - `[roles] green = "claude"` sets no model and no effort, so the session uses Claude Code's defaults; orq passes neither flag.
+- The environment (item 044): a session started from orq's own environment inherits an allowlist only: `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TMPDIR`, `TERM`, `LANG`, `TZ`, `XDG_CONFIG_HOME`, `GIT_CEILING_DIRECTORIES`, `GIT_TERMINAL_PROMPT`, `CARGO_HOME`, `RUSTUP_HOME`, `RUSTUP_TOOLCHAIN`, `LC_*`, `ORQ_*`, and its own agent's login variables (codex: `CODEX_HOME`, `OPENAI_API_KEY`; claude: `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CONFIG_DIR`). An agent that rejects one of these flags (exit not 0, empty stdout, the flag named on stderr) is a port failure, `<agent> session flags failed`, with the agent's line as Why.
 - Shipcraft: `shipcraft red` prints its summary on stdout (`RED locked at .shipcraft/locks/<id>.json: … failing: …`) and the test run on stderr. `shipcraft pr` prints the CI and review results; samples of an approval and of changes requested are included.
 
 ## Samples

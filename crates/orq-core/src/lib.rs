@@ -349,6 +349,23 @@ pub enum ToolError {
     Failed { what: String, detail: String },
 }
 
+/// Item 048: what `shipcraft check` printed about the open lock.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum LockCheck {
+    /// Shipcraft staged this lock closed.
+    Closes { lock: String },
+    /// Locked cases still fail.
+    StaysOpen { lock: String },
+    /// No lock is open.
+    NoOpenLock,
+}
+
+/// Port: `shipcraft check` with no argument. Never gains a required method.
+pub trait ShipcraftCheck {
+    fn check(&self) -> Result<LockCheck, ToolError>;
+}
+
 /// Port: what orq reads from Shipcraft. Never gains a required method.
 pub trait ShipcraftRead {
     /// `Ok(None)` when the project has no `.shipcraft.toml`. Never runs the program.
@@ -1709,6 +1726,10 @@ pub struct GreenPorts<'a> {
 impl<'a> GreenPorts<'a> {
     pub fn new(run: &'a RunPorts<'a>, history: &'a dyn VcsHistory) -> GreenPorts<'a> {
         Self { run, history }
+    }
+    /// Opt in to checking a lock left open by the GREEN's own commit.
+    pub fn with_check(self, _check: &'a dyn ShipcraftCheck) -> GreenPorts<'a> {
+        self
     }
 }
 

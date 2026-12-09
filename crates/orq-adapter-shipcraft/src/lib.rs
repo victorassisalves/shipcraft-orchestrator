@@ -954,3 +954,12 @@ impl orq_core::ShipcraftReport for ShipcraftCli {
         }
     }
 }
+
+impl orq_core::ShipcraftCheck for ShipcraftCli {
+    fn check(&self) -> Result<orq_core::LockCheck, ToolError> {
+        Err(ToolError::Failed {
+            what: "shipcraft check".into(),
+            detail: "not implemented".into(),
+        })
+    }
+}

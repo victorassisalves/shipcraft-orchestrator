@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.17.0...shipcraft-orchestrator-v0.18.0) (2026-12-09)
+
+
+### Features
+
+* item 043, the file system, not a name table, says which listed path is the wrong-test report (0.2 Flow) ([#66](https://github.com/victorassisalves/shipcraft-orchestrator/issues/66)) ([68d5bb4](https://github.com/victorassisalves/shipcraft-orchestrator/commit/68d5bb4ddd6669119a68d471a48357b0fa55a28c))
+
 ## [0.17.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.16.0...shipcraft-orchestrator-v0.17.0) (2026-12-08)
 
 

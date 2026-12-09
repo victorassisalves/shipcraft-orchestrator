@@ -1040,19 +1040,72 @@ impl orq_core::ShipcraftCheck for ShipcraftCli {
     }
 }
 
-impl orq_core::LockFiles for ShipcraftCli {
-    fn lock_files(&self, _lock: &str) -> Result<Vec<String>, orq_core::ToolError> {
-        Err(orq_core::ToolError::Failed {
-            what: "draft".into(),
-            detail: "not implemented".into(),
-        })
+/// Item 049: the lock reader's errors.
+fn lock_failed(detail: impl Into<String>) -> ToolError {
+    ToolError::Failed {
+        what: "shipcraft lock".into(),
+        detail: detail.into(),
     }
 }
+
+impl orq_core::LockFiles for ShipcraftCli {
+    fn lock_files(&self, lock: &str) -> Result<Vec<String>, ToolError> {
+        let is_lock = lock
+            .strip_prefix(".shipcraft/locks/")
+            .and_then(|rest| rest.strip_suffix(".json"))
+            .is_some_and(|name| !name.is_empty() && !name.contains('/'));
+        if !is_lock {
+            return Err(lock_failed(format!("{lock} is not a lock path")));
+        }
+        let bytes = std::fs::read(self.project.join(lock))
+            .map_err(|e| lock_failed(format!("cannot read {lock}: {e}")))?;
+        let doc: serde_json::Value = serde_json::from_slice(&bytes)
+            .map_err(|_| lock_failed(format!("{lock} is not a JSON object")))?;
+        let serde_json::Value::Object(doc) = doc else {
+            return Err(lock_failed(format!("{lock} is not a JSON object")));
+        };
+        let format = doc.get("format").unwrap_or(&serde_json::Value::Null);
+        if !matches!(format.as_u64(), Some(5 | 6)) {
+            return Err(lock_failed(format!(
+                "{lock} has format {format}; orq reads formats 5 and 6"
+            )));
+        }
+        let Some(serde_json::Value::Object(files)) = doc.get("files") else {
+            return Err(lock_failed(format!("{lock} has no files object")));
+        };
+        let mut paths: Vec<String> = files.keys().cloned().collect();
+        paths.sort();
+        Ok(paths)
+    }
+}
+
 impl ShipcraftCli {
-    pub fn draft_allowed(&self) -> Result<bool, orq_core::ToolError> {
-        Err(orq_core::ToolError::Failed {
-            what: ".shipcraft.toml".into(),
-            detail: "not implemented".into(),
-        })
+    /// Item 049: whether `.shipcraft.toml` sets `[roles] green_start = "beside-red"`
+    /// (Shipcraft 2.98.0): `Ok(true)` for that string; `Ok(false)` with no file, no
+    /// `[roles]`, no `green_start`, or `"after-red"`; `Failed` (`what` `.shipcraft.toml`)
+    /// for any other value or type. Never runs the program.
+    pub fn draft_allowed(&self) -> Result<bool, ToolError> {
+        let text = match std::fs::read_to_string(self.project.join(CONFIG)) {
+            Ok(text) => text,
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(false),
+            Err(e) => return Err(config_failed(format!("cannot read {CONFIG}: {e}"))),
+        };
+        let doc: toml::Table = text
+            .parse()
+            .map_err(|e: toml::de::Error| config_failed(e.to_string().trim_end().to_owned()))?;
+        let Some(roles) = doc.get("roles") else {
+            return Ok(false);
+        };
+        let toml::Value::Table(roles) = roles else {
+            return Err(config_failed("[roles] must be a table"));
+        };
+        match roles.get("green_start") {
+            None => Ok(false),
+            Some(toml::Value::String(value)) if value == "beside-red" => Ok(true),
+            Some(toml::Value::String(value)) if value == "after-red" => Ok(false),
+            Some(_) => Err(config_failed(
+                "[roles] green_start is not \"after-red\" or \"beside-red\"",
+            )),
+        }
     }
 }

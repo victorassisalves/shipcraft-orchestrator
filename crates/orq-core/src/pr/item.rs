@@ -307,6 +307,8 @@ impl Resumed<'_> {
             lock: lock.to_owned(),
             green_brief: Some(green_brief),
             tracked,
+            draft: None,
+            red_report: None,
         };
         let ports = self.ports;
         let done = green_after_red(red, self.base, self.timeout, ports.green, rows, progress)?;

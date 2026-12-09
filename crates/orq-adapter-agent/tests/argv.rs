@@ -6,6 +6,8 @@ use orq_core::{AgentRunner, Phase, SessionRequest, ToolError};
 use std::{fs, time::Duration};
 use support::*;
 
+const CLAUDE_SETTINGS: &str = r#"{"permissions":{"deny":["Bash(git push:*)","Bash(gh:*)","Bash(shipcraft pr:*)","Bash(shipcraft merge:*)","Bash(shipcraft red:*)","Bash(orq:*)","WebFetch","WebSearch","SendMessage","ListAgents","RemoteTrigger","CronCreate","PushNotification"]},"disableAllHooks":true,"disableClaudeAiConnectors":true}"#;
+
 fn invoke(
     case: &Case,
     agent: &str,
@@ -43,6 +45,28 @@ fn expected_codex(case: &Case, options: &[&str]) -> Vec<String> {
             "--json",
             "-o",
             "<output>",
+            "--ignore-user-config",
+            "--ignore-rules",
+            "-c",
+            "sandbox_workspace_write.network_access=false",
+            "-c",
+            "sandbox_workspace_write.writable_roots=[]",
+            "-c",
+            r#"shell_environment_policy.include_only=["PATH","HOME","USER","LOGNAME","SHELL","TMPDIR","TERM","LANG","TZ","XDG_CONFIG_HOME","GIT_CEILING_DIRECTORIES","GIT_TERMINAL_PROMPT","CARGO_HOME","RUSTUP_HOME","RUSTUP_TOOLCHAIN","LC_*","ORQ_*"]"#,
+            "--disable",
+            "apps",
+            "--disable",
+            "plugins",
+            "--disable",
+            "remote_plugin",
+            "--disable",
+            "browser_use",
+            "--disable",
+            "browser_use_external",
+            "--disable",
+            "in_app_browser",
+            "--disable",
+            "computer_use",
             PROMPT,
         ]
         .map(str::to_owned),
@@ -62,7 +86,7 @@ fn codex_full_argv_canonicalizes_directory_and_cleans_output() {
         20,
     )));
     let args = case.args();
-    assert_eq!(args.len(), 13);
+    assert_eq!(args.len(), 35);
     clean_output_path(&args, &case.project);
     assert_eq!(
         normalized(args),
@@ -119,6 +143,12 @@ fn bare_claude_argv_uses_auto_and_no_model_defaults() {
                 "auto",
                 "--output-format",
                 "json",
+                "--setting-sources",
+                "project",
+                "--strict-mcp-config",
+                "--no-chrome",
+                "--settings",
+                CLAUDE_SETTINGS,
                 PROMPT
             ]
         );
@@ -138,6 +168,14 @@ fn claude_full_and_independent_options_use_exact_argv() {
         let case = Case::new("claude-options");
         let mut expected = vec!["-p", "--permission-mode", "auto", "--output-format", "json"];
         expected.extend(options);
+        expected.extend([
+            "--setting-sources",
+            "project",
+            "--strict-mcp-config",
+            "--no-chrome",
+            "--settings",
+            CLAUDE_SETTINGS,
+        ]);
         expected.push(PROMPT);
         assert_eq!(
             invoke(&case, "claude", model, effort, Phase::Green, PROMPT),

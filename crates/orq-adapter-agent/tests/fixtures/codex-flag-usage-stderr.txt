@@ -1,0 +1,8 @@
+error: unexpected argument '--ignore-rules' found
+
+  tip: to pass '--ignore-rules' as a value, use '-- --ignore-rules'
+
+Usage: codex exec [OPTIONS] [PROMPT]
+       codex exec [OPTIONS] <COMMAND> [ARGS]
+
+For more information, try '--help'.

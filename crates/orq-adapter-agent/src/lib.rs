@@ -847,3 +847,9 @@ fn read_claude(session: &Session) -> SessionEnd {
 
 mod children;
 pub use children::ChildProcesses;
+
+/// Item 044: whether a session of `agent` ("codex" or "claude"; any other name keeps only
+/// the common names) keeps the variable `name` of orq's own environment.
+pub fn session_keeps(_agent: &str, _name: &std::ffi::OsStr) -> bool {
+    true
+}

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.20.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.19.0...shipcraft-orchestrator-v0.20.0) (2026-12-09)
+
+
+### Features
+
+* item 045, a codex session can no longer write /tmp, gets its own TMPDIR, and the live check is corrected (0.2 Flow) ([#70](https://github.com/victorassisalves/shipcraft-orchestrator/issues/70)) ([df95a65](https://github.com/victorassisalves/shipcraft-orchestrator/commit/df95a65f38863bedeca2e2ef3f5e5817c015bfbe))
+
 ## [0.19.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.18.0...shipcraft-orchestrator-v0.19.0) (2026-12-09)
 
 

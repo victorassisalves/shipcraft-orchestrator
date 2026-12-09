@@ -9,7 +9,7 @@ The orchestrator needs no skipped permissions and no worktree to run a RED and a
 | Phase | Agent and mode | Writes files | Runs `shipcraft red` | Commits | What orq does |
 |---|---|---|---|---|---|
 | RED | `codex exec -s workspace-write` plus, since item 044, `--ignore-user-config --ignore-rules -c sandbox_workspace_write.network_access=false -c sandbox_workspace_write.writable_roots=[] -c sandbox_workspace_write.exclude_slash_tmp=true (item 045) -c shell_environment_policy.include_only=[…, with `"TMPPREFIX"` after `"TMPDIR"` (item 045)] --disable apps --disable plugins --disable remote_plugin --disable browser_use --disable browser_use_external --disable in_app_browser --disable computer_use` | yes | yes, when it chooses to | no | runs `shipcraft red` when no lock was written, then `git add` and `git commit` the files the session changed and the lock, outside the sandbox |
-| GREEN | `claude -p --permission-mode auto` plus, since item 044, `--setting-sources project --strict-mcp-config --no-chrome --settings <json>` | yes | not needed | yes; the hook closes the lock | reads the facts |
+| GREEN | `claude -p --permission-mode auto` plus, since item 044, `--setting-sources project --strict-mcp-config --no-chrome --settings <json>`; since item 046 the JSON also turns on claude's sandbox for Bash commands, with no network domain, no unsandboxed commands and no exempt command | yes | not needed | yes; the hook closes the lock | reads the facts |
 
 This is the handover path AGENTS.md already describes for a sandboxed session: the session finishes its files and stops, and someone outside the sandbox runs the remaining steps. orq becomes that someone. Shipcraft's commit hook still checks the RED commit and the GREEN commit, so nothing skips verification (HR-2).
 
@@ -18,6 +18,7 @@ This is the handover path AGENTS.md already describes for a sandboxed session: t
 - Codex, `-s workspace-write`: the sandbox denies every write under `.git`, also with `-c sandbox_workspace_write.writable_roots=["<repo>/.git"]`; `git add` fails with `index.lock: Operation not permitted`. In a worktree the git dir is outside the workspace; in the main checkout it is inside it; both fail the same way. In one RED it ran `shipcraft red` itself (the lock was written), in another it left it to the handover. orq must handle both: a lock already written, or none.
 - Codex, `--approve-for-me` and `--dangerously-bypass-approvals-and-sandbox`: not tried. The first was refused by the permission classifier of the session running the gate, as a way around oversight; neither is needed.
 - Claude, `-p --permission-mode auto --output-format json`: committed, and the Shipcraft hook ran and closed the lock in a follow-up commit (`chore(shipcraft): close lock <id>`). A GREEN of a two-case item took 20 s and about USD 0.58.
+- Claude, with its sandbox on (item 046): in a linked worktree, claude's sandbox lets git write the main checkout's git folder (not its hooks or config), so a GREEN may commit from inside, and Shipcraft's hooks then run inside the sandbox. A commit the hook refuses there leaves the files, and orq commits them outside, where the hook runs again. A locked test that fails only inside the sandbox (process groups, Apple's git shim writing `/var/folders/…/T`, a claude fake when `/tmp` is not writable) can make a GREEN report a wrong test: run it outside the sandbox before a RED repair.
 
 ## How to start each session
 
@@ -27,17 +28,19 @@ This is the handover path AGENTS.md already describes for a sandboxed session: t
   - `-o` writes the last agent message; on a timeout it is never written.
   - An unknown model fails in 3 s with exit 1 and a `turn.failed` event.
   - Killing codex does not kill the commands it started: after a timeout, `sleep 120` kept running. orq must run each session in its own process group and kill the group.
-- Claude GREEN: `claude -p --permission-mode auto --output-format json [--model <model>] [--effort <effort>] --setting-sources project --strict-mcp-config --no-chrome --settings <json> <prompt> < /dev/null` (the four options after the effort since item 044; the JSON denies pushing, `gh`, `shipcraft pr`, `shipcraft merge`, `shipcraft red`, `orq`, web tools and the tools that reach other sessions, and sets `disableAllHooks` and `disableClaudeAiConnectors`; orq does not pass `--max-budget-usd`).
+- Claude GREEN: `claude -p --permission-mode auto --output-format json [--model <model>] [--effort <effort>] --setting-sources project --strict-mcp-config --no-chrome --settings <json> <prompt> < /dev/null` (the four options after the effort since item 044; the JSON denies pushing, `gh`, `shipcraft pr`, `shipcraft merge`, `shipcraft red`, `orq`, web tools and the tools that reach other sessions, and sets `disableAllHooks` and `disableClaudeAiConnectors`; since item 046 it also turns on claude's sandbox for Bash commands, with no network domain, no unsandboxed commands and no exempt command; orq does not pass `--max-budget-usd`).
   - stdout is one JSON object: `type` `result`, `subtype` `success`, `is_error`, `num_turns`, `duration_ms`, `total_cost_usd`, `usage`, `session_id` and `result` (the last message).
   - An unknown model exits 1 with `is_error` true, `terminal_reason` `api_error` and zero usage; stderr names `unrecognized_model`.
   - `[roles] green = "claude"` sets no model and no effort, so the session uses Claude Code's defaults; orq passes neither flag.
 - The environment (item 044): a session started from orq's own environment inherits an allowlist only: `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TMPDIR`, `TERM`, `LANG`, `TZ`, `XDG_CONFIG_HOME`, `GIT_CEILING_DIRECTORIES`, `GIT_TERMINAL_PROMPT`, `CARGO_HOME`, `RUSTUP_HOME`, `RUSTUP_TOOLCHAIN`, `LC_*`, `ORQ_*`, and its own agent's login variables (codex: `CODEX_HOME`, `OPENAI_API_KEY`; claude: `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CONFIG_DIR`). An agent that rejects one of these flags (exit not 0, empty stdout, the flag named on stderr) is a port failure, `<agent> session flags failed`, with the agent's line as Why.
 - A codex session's `TMPDIR` is a fresh folder `tmp` beside its `-o` file, outside the worktree, removed when the session ends, and its `TMPPREFIX` is `<that folder>/zsh` (item 045): codex keeps `$TMPDIR` writable and `/tmp` not.
+- A claude session's `CLAUDE_CODE_TMPDIR` is a fresh 0700 folder `orq-c<pid>-<n>` in `/tmp`, removed when the session ends (item 046): claude's sandbox lets commands write under that folder instead of the shared `/tmp/claude-<uid>`.
+- Start `orq run` from a shell that is not itself sandboxed (a coordinating Claude Code session must run it outside its own sandbox), or claude sessions may refuse with `claude sandbox failed` and orq cannot create their folder in `/tmp`.
 - Shipcraft: `shipcraft red` prints its summary on stdout (`RED locked at .shipcraft/locks/<id>.json: … failing: …`) and the test run on stderr. `shipcraft pr` prints the CI and review results; samples of an approval and of changes requested are included.
 
 ## Live check (after every codex or claude upgrade)
 
-Run the live check in `docs/items/item-045-tmp-cut-and-live-check.md` by hand after every codex or claude upgrade; it replaces item 044's expectations.
+Run the live checks in `docs/items/item-045-tmp-cut-and-live-check.md` and `docs/items/item-046-claude-sandbox.md` by hand after every codex or claude upgrade. Claude Code 2.1.332 is the lowest version checked; on any other version the live check must pass before orq runs it.
 
 ## Samples
 

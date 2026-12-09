@@ -1237,3 +1237,25 @@ fn flag_rejected(agent: Agent, line: &str) -> ToolError {
         ),
     }
 }
+
+pub struct DraftCli {}
+impl DraftCli {
+    pub fn new(_agents: AgentCli) -> Self {
+        Self {}
+    }
+}
+impl orq_core::DraftRunner for DraftCli {
+    fn start(&self, _request: &orq_core::SessionRequest) -> Result<(), orq_core::ToolError> {
+        Err(orq_core::ToolError::Failed {
+            what: "draft".into(),
+            detail: "not implemented".into(),
+        })
+    }
+    fn wait(&self) -> Result<orq_core::SessionEnd, orq_core::ToolError> {
+        Err(orq_core::ToolError::Failed {
+            what: "draft".into(),
+            detail: "not implemented".into(),
+        })
+    }
+    fn stop(&self) {}
+}

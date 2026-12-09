@@ -923,3 +923,70 @@ impl orq_core::VcsStash for GitCli {
             .map(|_| ())
     }
 }
+
+impl orq_core::DraftTree for GitCli {
+    fn main_checkout(&self) -> Result<std::path::PathBuf, orq_core::ToolError> {
+        Err(orq_core::ToolError::Failed {
+            what: "draft".into(),
+            detail: "not implemented".into(),
+        })
+    }
+    fn add_detached(&self, _path: &std::path::Path) -> Result<(), orq_core::ToolError> {
+        Err(orq_core::ToolError::Failed {
+            what: "draft".into(),
+            detail: "not implemented".into(),
+        })
+    }
+    fn head_at(&self, _path: &std::path::Path) -> Result<String, orq_core::ToolError> {
+        Err(orq_core::ToolError::Failed {
+            what: "draft".into(),
+            detail: "not implemented".into(),
+        })
+    }
+    fn parents_at(&self, _path: &std::path::Path) -> Result<Vec<String>, orq_core::ToolError> {
+        Err(orq_core::ToolError::Failed {
+            what: "draft".into(),
+            detail: "not implemented".into(),
+        })
+    }
+    fn changed_at(&self, _path: &std::path::Path) -> Result<Vec<String>, orq_core::ToolError> {
+        Err(orq_core::ToolError::Failed {
+            what: "draft".into(),
+            detail: "not implemented".into(),
+        })
+    }
+    fn readings(&self, _path: &std::path::Path) -> Result<Option<String>, orq_core::ToolError> {
+        Err(orq_core::ToolError::Failed {
+            what: "draft".into(),
+            detail: "not implemented".into(),
+        })
+    }
+    fn stage_at(
+        &self,
+        _path: &std::path::Path,
+        _start: &str,
+    ) -> Result<Vec<String>, orq_core::ToolError> {
+        Err(orq_core::ToolError::Failed {
+            what: "draft".into(),
+            detail: "not implemented".into(),
+        })
+    }
+    fn lay_over(
+        &self,
+        _from: &std::path::Path,
+        _start: &str,
+        _to: &std::path::Path,
+        _excludes: &[String],
+    ) -> Result<Vec<String>, orq_core::ToolError> {
+        Err(orq_core::ToolError::Failed {
+            what: "draft".into(),
+            detail: "not implemented".into(),
+        })
+    }
+    fn remove_forced(&self, _path: &std::path::Path) -> Result<(), orq_core::ToolError> {
+        Err(orq_core::ToolError::Failed {
+            what: "draft".into(),
+            detail: "not implemented".into(),
+        })
+    }
+}

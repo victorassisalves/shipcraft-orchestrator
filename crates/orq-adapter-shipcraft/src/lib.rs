@@ -1039,3 +1039,20 @@ impl orq_core::ShipcraftCheck for ShipcraftCli {
         }
     }
 }
+
+impl orq_core::LockFiles for ShipcraftCli {
+    fn lock_files(&self, _lock: &str) -> Result<Vec<String>, orq_core::ToolError> {
+        Err(orq_core::ToolError::Failed {
+            what: "draft".into(),
+            detail: "not implemented".into(),
+        })
+    }
+}
+impl ShipcraftCli {
+    pub fn draft_allowed(&self) -> Result<bool, orq_core::ToolError> {
+        Err(orq_core::ToolError::Failed {
+            what: ".shipcraft.toml".into(),
+            detail: "not implemented".into(),
+        })
+    }
+}

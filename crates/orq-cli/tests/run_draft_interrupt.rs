@@ -1,0 +1,359 @@
+#![allow(dead_code)]
+#[allow(dead_code)]
+#[path = "fixtures/run_support.rs"]
+mod support;
+use std::fs;
+use std::os::unix::{fs::PermissionsExt, process::CommandExt};
+use std::path::Path;
+use std::process::{Child, ExitStatus, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+use support::*;
+const BIN: &str = env!("CARGO_BIN_EXE_orq");
+const BRANCH: &str = "item/002-rounds-and-sha";
+const LOCK: &str = ".shipcraft/locks/66a3beb6a1da.json";
+const POLL: Duration = Duration::from_millis(50);
+fn record(c: &Case, name: &str) -> String {
+    format!(
+        "printf '%s\\n' \"$@\" >> {}\n",
+        quote(&c.root.join(format!("{name}.calls")))
+    )
+}
+fn agent_record(c: &Case, name: &str) -> String {
+    format!(
+        "{}printf 'run\\n' >> {}\n",
+        record(c, name),
+        quote(&c.root.join(format!("{name}.runs")))
+    )
+}
+fn git_guard(c: &Case) -> String {
+    format!(
+        "[ \"$(git rev-parse --show-toplevel)\" = {} ] || exit 97\n",
+        quote(&c.project)
+    )
+}
+fn ready(c: &Case, name: &str) -> String {
+    format!(
+        "printf '%s\\n' \"$$\" > {}\n",
+        quote(&c.root.join(format!("{name}.ready")))
+    )
+}
+fn waiting(c: &Case, agent: &str, ignore_term: bool) -> String {
+    let setup = if ignore_term {
+        "trap '' TERM\n".into()
+    } else {
+        format!(
+            "( /bin/sleep 3; printf late > {} ) &\n",
+            quote(&c.root.join(format!("{agent}.marker")))
+        )
+    };
+    format!("{setup}{}exec /bin/sleep 300\n", ready(c, agent))
+}
+fn codex_result() -> String {
+    format!(
+        r#"out=
+while [ $# -gt 0 ]; do if [ "$1" = -o ] && [ $# -gt 1 ]; then out=$2; fi; shift; done
+[ -n "$out" ] || exit 97
+/bin/cat {} > "$out"
+/bin/cat {}
+exit 0
+"#,
+        quote(&fixture("codex-red-last-message.txt")),
+        quote(&fixture("codex-red-events.jsonl"))
+    )
+}
+// Modes: red, green, second, status, lock. All install every fake.
+fn prepare(c: &Case, mode: &str) {
+    c.init();
+    c.write(
+        ".shipcraft.toml",
+        &include_str!("fixtures/shipcraft.toml")
+            .replace("[roles]", "[roles]\ngreen_start = \"beside-red\""),
+    );
+    c.write(
+        "docs/items/item-002-rounds-and-sha.md",
+        include_str!("fixtures/item-002-rounds-and-sha.md"),
+    );
+    c.write(
+        ".shipcraft/briefs/red.md",
+        include_str!("fixtures/brief-red.md"),
+    );
+    c.write(
+        ".shipcraft/briefs/green.md",
+        include_str!("fixtures/brief-green.md"),
+    );
+    c.write(".gitignore", "ignored/\n");
+    c.git(&["add", "--all"]);
+    c.git(&["commit", "-m", "baseline"]);
+    fs::create_dir(c.root.join("tmp")).unwrap();
+    let status = if mode == "status" {
+        format!("{}exec /bin/sleep 300", ready(c, "shipcraft"))
+    } else {
+        format!(
+            "if [ -f '{LOCK}' ] && /usr/bin/cmp -s '{LOCK}' {}; then /bin/cat {}; else /bin/cat {}; fi",
+            quote(&fixture("lock-open.json")),
+            quote(&fixture("status-open-lock.txt")),
+            quote(&fixture("status.txt"))
+        )
+    };
+    let red = if mode == "lock" {
+        format!("{}exec /bin/sleep 300", ready(c, "shipcraft"))
+    } else if mode == "green" {
+        format!(
+            "mkdir -p '.shipcraft/locks'\n/bin/cp {} '{LOCK}'\n/bin/cat {}\n/bin/cat {} >&2",
+            quote(&fixture("lock-open.json")),
+            quote(&fixture("red-stdout.txt")),
+            quote(&fixture("red-stderr.txt"))
+        )
+    } else {
+        "exit 97".into()
+    };
+    c.script(
+        "shipcraft",
+        &format!(
+            "{}{}case \"$1\" in\nstatus) {status} ;;\nred) {red} ;;\n*) exit 97 ;;\nesac\n",
+            git_guard(c),
+            record(c, "shipcraft")
+        ),
+    );
+    let codex = if mode == "status" {
+        "exit 97\n".into()
+    } else {
+        format!(
+            "mkdir -p 'crates/demo/tests'\nprintf 'RED test\\n' > 'crates/demo/tests/red case.rs'\n{}",
+            if mode == "green" || mode == "lock" {
+                codex_result()
+            } else {
+                waiting(c, "codex", mode == "second")
+            }
+        )
+    };
+    c.script(
+        "codex",
+        &format!("{}{}{codex}", git_guard(c), agent_record(c, "codex")),
+    );
+    let claude = if mode == "green" {
+        format!(
+            "mkdir -p 'crates/demo/src'\nprintf 'GREEN code\\n' > 'crates/demo/src/green.rs'\n{}",
+            waiting(c, "claude", false)
+        )
+    } else {
+        "exit 97\n".into()
+    };
+    c.script(
+        "claude",
+        &format!("{}{}{claude}", git_guard(c), agent_record(c, "claude")),
+    );
+}
+fn pid_at(path: &Path) -> Option<u32> {
+    let s = fs::read_to_string(path).ok()?;
+    s.strip_suffix('\n')?.parse().ok().filter(|p| *p > 1)
+}
+fn kill(c: &Case, args: &[&str]) -> bool {
+    c.clean_command(Path::new("/bin/kill"), &c.project)
+        .args(args)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+struct Guard<'a> {
+    c: &'a Case,
+    child: Child,
+    reaped: bool,
+    agents: Vec<u32>,
+    retired: Vec<u32>,
+}
+impl<'a> Guard<'a> {
+    fn start(c: &'a Case) -> Self {
+        let child = c
+            .clean_command(Path::new(BIN), &c.project)
+            .env("PATH", c.child_path())
+            .env("TMPDIR", c.root.join("tmp"))
+            .args(["run", c.project.to_str().unwrap(), "002", "--draft"])
+            .stdout(fs::File::create(c.root.join("stdout")).unwrap())
+            .stderr(fs::File::create(c.root.join("stderr")).unwrap())
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        Self {
+            c,
+            child,
+            reaped: false,
+            agents: vec![],
+            retired: vec![],
+        }
+    }
+    fn running(&mut self, label: &str) {
+        match self.child.try_wait().expect("try_wait orq") {
+            None => {}
+            Some(status) => {
+                self.reaped = true;
+                panic!("{label}: orq exited early: {status}");
+            }
+        }
+    }
+    fn ready(&mut self, name: &str) -> u32 {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            self.running(name);
+            if let Some(pid) = pid_at(&self.c.root.join(format!("{name}.ready"))) {
+                if name != "shipcraft" {
+                    self.agents.push(pid);
+                }
+                return pid;
+            }
+            assert!(Instant::now() < deadline, "{name}: ready deadline");
+            thread::sleep(POLL);
+        }
+    }
+    fn signal(&mut self, signal: &str, group: bool) {
+        self.running(signal);
+        let pid = self.child.id();
+        let target = if group {
+            format!("-{pid}")
+        } else {
+            pid.to_string()
+        };
+        let args = if group {
+            vec!["-s", signal, "--", &target]
+        } else {
+            vec!["-s", signal, &target]
+        };
+        assert!(kill(self.c, &args), "send {signal}");
+    }
+    fn finish(
+        &mut self,
+        deadline: Instant,
+        kill_own_group: bool,
+    ) -> (ExitStatus, String, String, Instant) {
+        let status = loop {
+            if let Some(status) = self.child.try_wait().expect("try_wait orq") {
+                self.reaped = true;
+                // The no-session fake still owns this group: kill before any assertion.
+                if kill_own_group {
+                    kill(
+                        self.c,
+                        &["-s", "KILL", "--", &format!("-{}", self.child.id())],
+                    );
+                }
+                break status;
+            }
+            assert!(Instant::now() < deadline, "orq exit deadline");
+            thread::sleep(POLL);
+        };
+        let exited = Instant::now();
+        // Files avoid waiting on pipes still held by an orphan in a failing RED.
+        let stdout = fs::read_to_string(self.c.root.join("stdout")).unwrap();
+        let stderr = fs::read_to_string(self.c.root.join("stderr")).unwrap();
+        (status, stdout, stderr, exited)
+    }
+    fn gone(&mut self, pid: u32, exited: Instant) {
+        loop {
+            if !kill(self.c, &["-0", &pid.to_string()]) {
+                self.agents.retain(|p| *p != pid);
+                self.retired.push(pid);
+                return;
+            }
+            assert!(
+                exited.elapsed() < Duration::from_secs(5),
+                "agent pid {pid} remains"
+            );
+            thread::sleep(POLL);
+        }
+    }
+}
+impl Drop for Guard<'_> {
+    fn drop(&mut self) {
+        if !self.reaped {
+            kill(
+                self.c,
+                &["-s", "KILL", "--", &format!("-{}", self.child.id())],
+            );
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+        // Also discover a ready record written just as a readiness assertion failed.
+        for name in ["codex", "claude"] {
+            if let Some(pid) = pid_at(&self.c.root.join(format!("{name}.ready")))
+                && !self.retired.contains(&pid)
+                && !self.agents.contains(&pid)
+            {
+                self.agents.push(pid);
+            }
+        }
+        for pid in &self.agents {
+            kill(self.c, &["-s", "KILL", "--", &format!("-{pid}")]);
+        }
+    }
+}
+fn red_lines() -> Vec<String> {
+    vec![
+        "orq: item 002: CI and review rounds, tied to the commit SHA (0.1 Pilot)".into(),
+        format!("orq: branch {BRANCH} created from main"),
+        "orq: red started: codex (gpt-6.1-sol, effort medium)".into(),
+        "orq: red ended: exit 0".into(),
+        format!("orq: shipcraft red: locked {LOCK}"),
+        "orq: commit: test: RED for item 002".into(),
+        format!("orq: red committed: lock {LOCK}"),
+    ]
+}
+fn stdout_lines(n: usize) -> String {
+    format!("{}\n", red_lines()[..n].join("\n"))
+}
+fn refusal(signal: &str, session: Option<(&str, &str)>, branch: bool) -> String {
+    let why = match session {
+        Some((phase, agent)) => format!(
+            "orq got {signal} during the {phase} session ({agent}) and stopped that session's process group"
+        ),
+        None => format!("orq got {signal} while no agent session ran"),
+    };
+    let next = if branch {
+        format!(
+            "set aside the session's files (git stash push --include-untracked), then git switch main && git branch -D {BRANCH} to start over (this drops any commit on {BRANCH}), or finish the item by hand on {BRANCH}"
+        )
+    } else {
+        "run orq run again; if it refuses because the item's branch exists, follow its Next line"
+            .into()
+    };
+    format!("orq refused: orq run was interrupted\nWhy: {why}\nNext: {next}\n")
+}
+
+#[test] // 20
+fn term_to_orq_alone_stops_red_and_draft_process_groups_and_keeps_draft() {
+    let c = Case::new("049-signal");
+    prepare(&c, "red");
+    let program = c.root.join("bin/claude");
+    fs::write(
+        &program,
+        format!(
+            r#"#!/bin/sh
+case "$*" in *'You are a draft GREEN session.'*)
+{}exec /bin/sleep 300
+;; esac
+[ "$(pwd -P)" = {} ] || exit 97
+exit 97
+"#,
+            ready(&c, "claude"),
+            quote(&c.project)
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    let mut guard = Guard::start(&c);
+    let red = guard.ready("codex");
+    let draft_pid = guard.ready("claude");
+    guard.signal("TERM", false);
+    let (status, stdout, stderr, exited) =
+        guard.finish(Instant::now() + Duration::from_secs(15), false);
+    assert_eq!(status.code(), Some(143));
+    let draft = c.root.join("project with spaces.orq/draft-002");
+    let mut want = red_lines()[..2].to_vec();
+    want.push(format!("orq: draft started: claude in {}", draft.display()));
+    want.push(red_lines()[2].clone());
+    assert_eq!(stdout, format!("{}\n", want.join("\n")));
+    assert_eq!(stderr, refusal("SIGTERM", Some(("red", "codex")), true));
+    guard.gone(red, exited);
+    guard.gone(draft_pid, exited);
+    assert!(draft.exists());
+}

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.25.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.24.0...shipcraft-orchestrator-v0.25.0) (2026-12-09)
+
+
+### Features
+
+* item 050, item 049b, the draft's session file and queue slot, `--draft` in the queue file, and the draft's rows in the journal (0.2 Flow) ([#80](https://github.com/victorassisalves/shipcraft-orchestrator/issues/80)) ([cf1a4bb](https://github.com/victorassisalves/shipcraft-orchestrator/commit/cf1a4bbe18d63ded212e2807279112eab6e4942c))
+
 ## [0.24.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.23.0...shipcraft-orchestrator-v0.24.0) (2026-12-09)
 
 

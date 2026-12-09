@@ -107,6 +107,8 @@ impl AgentCli {
     /// `codex` and `claude` from the PATH of the child's environment (`Missing { program: "codex" }`
     /// or `"claude"`); the child gets the variables of orq's environment that `session_keeps`
     /// keeps for its agent (item 044), with `ORQ_SESSION` set as `with_item` says.
+    /// A codex child's TMPDIR is its own folder beside its -o file, and its TMPPREFIX is
+    /// <that folder>/zsh, whatever orq's are (item 045).
     pub fn new() -> AgentCli {
         Self {
             codex: PathBuf::from("codex"),
@@ -126,7 +128,8 @@ impl AgentCli {
             state: Mutex::default(),
         }
     }
-    /// The child's base environment is exactly these variables, minus every `SHIPCRAFT_*` one.
+    /// The child's base environment is exactly these variables, minus every SHIPCRAFT_* one.
+    /// A codex child's TMPDIR and TMPPREFIX are then replaced by its own folder (item 045).
     pub fn with_environment(mut self, vars: &[(&str, &str)]) -> AgentCli {
         self.environment = Some(
             vars.iter()
@@ -145,8 +148,10 @@ impl AgentCli {
     }
 
     /// The child's environment. orq's own environment is filtered by `session_keeps`
-    /// (item 044); an explicit one from `with_environment` is kept exactly.
-    fn child_environment(&self, agent: Agent) -> Vec<(OsString, OsString)> {
+    /// (item 044); an explicit one from `with_environment` is kept exactly, minus every
+    /// SHIPCRAFT_* one. A codex child's TMPDIR and TMPPREFIX are then replaced by its own
+    /// folder `tmp` (given as `tmp`) and `<tmp>/zsh` (item 045).
+    fn child_environment(&self, agent: Agent, tmp: Option<&Path>) -> Vec<(OsString, OsString)> {
         let base = match &self.environment {
             Some(vars) => vars.clone(),
             None => std::env::vars_os()
@@ -157,11 +162,21 @@ impl AgentCli {
             Some(item) if !item.is_empty() => item,
             _ => "1",
         };
-        base.into_iter()
+        let mut vars: Vec<(OsString, OsString)> = base
+            .into_iter()
             .filter(|(name, _)| !name.as_encoded_bytes().starts_with(b"SHIPCRAFT_"))
             .filter(|(name, _)| name != SESSION_MARKER)
             .chain([(OsString::from(SESSION_MARKER), OsString::from(marker))])
-            .collect()
+            .collect();
+        if let Some(tmp) = tmp {
+            vars.retain(|(name, _)| name != "TMPDIR" && name != "TMPPREFIX");
+            vars.push((OsString::from("TMPDIR"), tmp.as_os_str().to_owned()));
+            vars.push((
+                OsString::from("TMPPREFIX"),
+                tmp.join("zsh").into_os_string(),
+            ));
+        }
+        vars
     }
 }
 impl Default for AgentCli {
@@ -297,7 +312,7 @@ impl AgentCli {
             .args(&args)
             .current_dir(&dir)
             .env_clear()
-            .envs(self.child_environment(agent))
+            .envs(self.child_environment(agent, output_dir.as_ref().map(OutputDir::tmp).as_deref()))
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -484,8 +499,8 @@ impl SessionProbe for AgentCli {
 
 /// Item 044: codex's entries after `-o <file>`. They hold whatever the user's or a project's
 /// `config.toml` says: no user config or rules, no network or extra writable roots for the
-/// model's commands, only the allowlist's names in their environment, no account features.
-const CODEX_CUTS: [&str; 22] = [
+/// model's commands, no `/tmp` (item 045), only the allowlist's names in their environment, no account features.
+const CODEX_CUTS: [&str; 24] = [
     "--ignore-user-config",
     "--ignore-rules",
     "-c",
@@ -493,7 +508,9 @@ const CODEX_CUTS: [&str; 22] = [
     "-c",
     "sandbox_workspace_write.writable_roots=[]",
     "-c",
-    r#"shell_environment_policy.include_only=["PATH","HOME","USER","LOGNAME","SHELL","TMPDIR","TERM","LANG","TZ","XDG_CONFIG_HOME","GIT_CEILING_DIRECTORIES","GIT_TERMINAL_PROMPT","CARGO_HOME","RUSTUP_HOME","RUSTUP_TOOLCHAIN","LC_*","ORQ_*"]"#,
+    "sandbox_workspace_write.exclude_slash_tmp=true",
+    "-c",
+    r#"shell_environment_policy.include_only=["PATH","HOME","USER","LOGNAME","SHELL","TMPDIR","TMPPREFIX","TERM","LANG","TZ","XDG_CONFIG_HOME","GIT_CEILING_DIRECTORIES","GIT_TERMINAL_PROMPT","CARGO_HOME","RUSTUP_HOME","RUSTUP_TOOLCHAIN","LC_*","ORQ_*"]"#,
     "--disable",
     "apps",
     "--disable",
@@ -579,7 +596,8 @@ fn arguments(
     args
 }
 
-/// A new directory under the system temporary directory for codex's `-o` file, removed on drop.
+/// A new directory under the system temporary directory for codex's `-o` file and, in `tmp`,
+/// the session's TMPDIR (item 045), removed on drop.
 /// Its path is absolute: a relative TMPDIR is read against orq's current directory at session
 /// start, since codex runs in the request's directory and would read a relative path there.
 struct OutputDir {
@@ -602,7 +620,10 @@ impl OutputDir {
                 Ok(()) => {
                     // Resolve symlinks and `..` in the base so the path codex gets is canonical.
                     let path = fs::canonicalize(&path).unwrap_or(path);
-                    return Ok(OutputDir { path });
+                    let output = OutputDir { path };
+                    // A failure here drops `output`, which removes the folder.
+                    fs::create_dir(output.tmp())?;
+                    return Ok(output);
                 }
                 Err(error) if error.kind() == ErrorKind::AlreadyExists => continue,
                 Err(error) => return Err(error),
@@ -611,6 +632,9 @@ impl OutputDir {
     }
     fn file(&self) -> PathBuf {
         self.path.join("last-message.txt")
+    }
+    fn tmp(&self) -> PathBuf {
+        self.path.join("tmp")
     }
 }
 impl Drop for OutputDir {

@@ -17,8 +17,8 @@ pub struct ShipcraftCli {
 }
 impl ShipcraftCli {
     /// Item 036: `shipcraft pr` runs with `<name>=<value>` in its environment, replacing an
-    /// inherited value; an empty value gives `1`. `status` and `red` do not get it. A later
-    /// call replaces an earlier one.
+    /// inherited value; an empty value gives `1`. `status`, `red`, `red --redo` and `check`
+    /// do not get it. A later call replaces an earlier one.
     pub fn with_session_marker(self, name: &str, value: &str) -> ShipcraftCli {
         let value = if value.is_empty() { "1" } else { value };
         Self {
@@ -955,11 +955,87 @@ impl orq_core::ShipcraftReport for ShipcraftCli {
     }
 }
 
+const CHECK: &str = "shipcraft check";
+
+fn check_failed(detail: impl Into<String>) -> ToolError {
+    ToolError::Failed {
+        what: CHECK.into(),
+        detail: detail.into(),
+    }
+}
+
+/// Item 048: the first line of `shipcraft check`'s standard output that gives a verdict.
+fn lock_check(stdout: &str) -> Option<orq_core::LockCheck> {
+    stdout.lines().find_map(|line| {
+        let rest = line.strip_prefix("shipcraft: ")?;
+        if rest == "no open lock; commit allowed." {
+            return Some(orq_core::LockCheck::NoOpenLock);
+        }
+        if let Some(lock) = rest
+            .strip_prefix("all locked cases pass; lock ")
+            .and_then(|r| r.strip_suffix(" closes in this commit."))
+        {
+            return Some(orq_core::LockCheck::Closes { lock: lock.into() });
+        }
+        rest.strip_prefix("locked cases still fail; lock ")
+            .and_then(|r| r.strip_suffix(" stays open."))
+            .map(|lock| orq_core::LockCheck::StaysOpen { lock: lock.into() })
+    })
+}
+
+/// Item 048: `shipcraft check` (the subcommand) in the project, stdin closed, no session
+/// marker; the verdict is its standard output's line, since it exits 0 on every verdict.
 impl orq_core::ShipcraftCheck for ShipcraftCli {
     fn check(&self) -> Result<orq_core::LockCheck, ToolError> {
-        Err(ToolError::Failed {
-            what: "shipcraft check".into(),
-            detail: "not implemented".into(),
-        })
+        if !self.project.is_dir() {
+            return Err(check_failed(format!(
+                "{} is not a directory",
+                self.project.display()
+            )));
+        }
+        let output = match Command::new(&self.program)
+            .arg("check")
+            .current_dir(&self.project)
+            .stdin(std::process::Stdio::null())
+            .output()
+        {
+            Ok(output) => output,
+            Err(e) if e.kind() == ErrorKind::NotFound => {
+                return Err(ToolError::Missing {
+                    program: self.program.to_string_lossy().into_owned(),
+                });
+            }
+            Err(e) => {
+                return Err(check_failed(format!(
+                    "cannot run {}: {e}",
+                    self.program.display()
+                )));
+            }
+        };
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        match output.status.code() {
+            Some(0) => lock_check(&stdout).ok_or_else(|| {
+                check_failed(format!(
+                    "exited with 0 without a lock line; stdout: {}",
+                    stdout.trim()
+                ))
+            }),
+            Some(1) => match refusal(&stderr) {
+                Some(refusal) => Err(ToolError::Refused(refusal)),
+                None => Err(check_failed(format!(
+                    "exited with 1 without a refusal; stderr: {}",
+                    stderr.trim()
+                ))),
+            },
+            Some(code) => Err(check_failed(format!(
+                "exited with {code}; stderr: {}",
+                stderr.trim_end()
+            ))),
+            None => Err(check_failed(format!(
+                "ended by a signal; stderr: {}",
+                stderr.trim_end()
+            ))),
+        }
     }
 }

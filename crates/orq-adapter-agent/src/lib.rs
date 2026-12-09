@@ -39,6 +39,10 @@ pub struct AgentCli {
 /// How long `stop_session` waits after the group's SIGTERM before its SIGKILL.
 const STOP_GRACE: Duration = Duration::from_secs(3);
 
+/// How long orq keeps sending SIGKILL to a session's group, after its first, until the group
+/// is empty (item 047).
+const KILL_WAIT: Duration = Duration::from_secs(3);
+
 /// A session `run` started and has not finished yet.
 #[derive(Clone)]
 struct Running {
@@ -46,7 +50,8 @@ struct Running {
     phase: Phase,
     agent: Agent,
     /// The session's temporary folder (codex's `-o` folder, claude's `CLAUDE_CODE_TMPDIR`
-    /// folder), which a stopped `run` never removes.
+    /// folder), which `stop_session` removes once the group is empty; a stopped `run` may
+    /// remove it earlier (item 047).
     output: Option<PathBuf>,
     /// The session file naming this session's group, emptied once the group is gone.
     session_file: Option<PathBuf>,
@@ -60,10 +65,11 @@ struct State {
 
 impl AgentCli {
     /// Marks this runner stopped. If it is running a session: sends SIGTERM to the session's
-    /// process group, then SIGKILL to the group after 3 s if anything is left, removes the
-    /// session's temporary folder (codex's `-o` folder, claude's `CLAUDE_CODE_TMPDIR` folder),
-    /// and returns the phase and agent ("codex" or "claude") of that session once
-    /// the group is empty or the SIGKILL was sent. Returns `None` at once when no session runs,
+    /// process group, then SIGKILL to the group after 3 s if anything is left, sent again every
+    /// 10 ms until the group is empty, removes the session's temporary folder (codex's `-o`
+    /// folder, claude's `CLAUDE_CODE_TMPDIR` folder), and returns the phase and agent ("codex"
+    /// or "claude") of that session once the group is empty, or 3 s after the SIGKILL if the
+    /// group still holds a process (item 047). Returns `None` at once when no session runs,
     /// and on any call after the first. From the first call on, `run` never returns and starts
     /// no session.
     pub fn stop_session(&self) -> Option<(Phase, &'static str)> {
@@ -82,7 +88,11 @@ impl AgentCli {
                 break;
             }
             if Instant::now() >= until {
-                signal_group("KILL", running.pgid);
+                kill_group(running.pgid);
+                kill_until_empty(running.pgid, || {
+                    kill_group(running.pgid);
+                    true
+                });
                 break;
             }
             std::thread::sleep(POLL);
@@ -387,6 +397,10 @@ impl AgentCli {
             // A session this process started: killed and reaped, never left unseen.
             kill_group(pgid);
             let _ = child.wait();
+            kill_until_empty(pgid, || {
+                kill_group(pgid);
+                true
+            });
             drop(output_dir);
             drop(claude_tmp);
             return Ok(SessionEnd::new(None, false).with_error(&format!("session file: {detail}")));
@@ -684,6 +698,8 @@ const CLAUDE_TMP_NAME: &str = "CLAUDE_CODE_TMPDIR";
 
 /// A claude session's own 0700 folder `orq-c<pid>-<n>` directly in the canonical `/tmp`,
 /// short enough for claude to use it (item 046), removed on drop.
+/// Creating one also removes the empty `orq-c<pid>-<n>` folders in `/tmp` of pids that no
+/// longer exist (item 047).
 struct ClaudeTmp {
     path: PathBuf,
 }
@@ -704,6 +720,7 @@ impl ClaudeTmp {
                     let tmp = ClaudeTmp { path };
                     // A failure here drops `tmp`, which removes the folder.
                     fs::set_permissions(&tmp.path, fs::Permissions::from_mode(0o700))?;
+                    sweep_stale(&base, &tmp.path);
                     return Ok(tmp);
                 }
                 Err(error) if error.kind() == ErrorKind::AlreadyExists => collision = Some(error),
@@ -717,6 +734,68 @@ impl Drop for ClaudeTmp {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.path);
     }
+}
+
+/// Removes from `base` every empty folder named `orq-c<pid>-<n>` (as `ClaudeTmp` writes it),
+/// owned by `own`'s owner, whose pid names no process: the folders an orq killed with SIGKILL
+/// leaves (item 047). A folder with anything in it, a link, and every failure are left alone.
+fn sweep_stale(base: &Path, own: &Path) {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(uid) = fs::symlink_metadata(own).map(|meta| meta.uid()) else {
+        return;
+    };
+    let Ok(entries) = fs::read_dir(base) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let Some(pid) = entry.file_name().to_str().and_then(stale_pid) else {
+            continue;
+        };
+        if pid == 0 || pid > i32::MAX as u32 || pid == std::process::id() {
+            continue;
+        }
+        let path = entry.path();
+        let owned_dir = fs::symlink_metadata(&path)
+            .is_ok_and(|meta| meta.file_type().is_dir() && meta.uid() == uid);
+        if !owned_dir {
+            continue;
+        }
+        let empty = fs::read_dir(&path).is_ok_and(|mut entries| entries.next().is_none());
+        if empty && no_such_process(pid) {
+            let _ = fs::remove_dir(&path);
+        }
+    }
+}
+
+/// The pid of a name that is exactly `orq-c<pid>-<n>`, both numbers in decimal with no
+/// leading zero.
+fn stale_pid(name: &str) -> Option<u32> {
+    fn exact<T: std::str::FromStr + ToString>(text: &str) -> Option<T> {
+        if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
+            return None;
+        }
+        let number: T = text.parse().ok()?;
+        (number.to_string() == text).then_some(number)
+    }
+    let (pid, n) = name.strip_prefix("orq-c")?.split_once('-')?;
+    exact::<u64>(n)?;
+    exact::<u32>(pid)
+}
+
+/// True only when `/bin/kill -s 0 <pid>` ran and said "No such process"; any other result,
+/// EPERM among them, counts as alive.
+fn no_such_process(pid: u32) -> bool {
+    Command::new("/bin/kill")
+        .args(["-s", "0", &pid.to_string()])
+        .env("LC_ALL", "C")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .output()
+        .is_ok_and(|out| {
+            !out.status.success()
+                && String::from_utf8_lossy(&out.stderr).contains("No such process")
+        })
 }
 
 /// What a session printed and how it ended.
@@ -800,6 +879,19 @@ fn group_is_empty(pgid: u32) -> bool {
     group_kill("0", pgid).is_ok_and(|status| !status.success())
 }
 
+/// After a SIGKILL to the group: probes it every 10 ms and calls `kill` while it is not empty,
+/// for at most `KILL_WAIT`, so a member forked while the first kill went out dies too
+/// (item 047). Stops at once when `kill` says it sent nothing.
+fn kill_until_empty(pgid: u32, kill: impl Fn() -> bool) {
+    let until = Instant::now() + KILL_WAIT;
+    while !group_is_empty(pgid) && Instant::now() < until {
+        if !kill() {
+            return;
+        }
+        std::thread::sleep(POLL);
+    }
+}
+
 impl AgentCli {
     /// Kills the session's group unless the runner was stopped, in the same locked step, so
     /// a group that `stop_session` is stopping keeps its whole grace (item 008 choice 5).
@@ -816,7 +908,8 @@ impl AgentCli {
     /// what remains of its process group. The session timed out only when the deadline passed,
     /// orq sent the kill, and the process ended by SIGKILL; an end with an exit code, or by
     /// another signal, is never a timeout. Once the runner is stopped, it sends no kill and
-    /// only reaps the leader.
+    /// only reaps the leader. After its SIGKILL it sends SIGKILL again until the group is
+    /// empty, for at most 3 s, unless the runner is stopped (item 047).
     fn supervise(&self, mut child: Child, deadline: Option<Instant>) -> Session {
         let pgid = child.id();
         let stdout: Option<Drain> = drain(child.stdout.take());
@@ -845,6 +938,9 @@ impl AgentCli {
             }
             std::thread::sleep(POLL);
         };
+        if !self.is_stopped() {
+            kill_until_empty(pgid, || self.kill_group_unless_stopped(pgid));
+        }
         let until = Instant::now() + OUTPUT_GRACE;
         Session {
             status,

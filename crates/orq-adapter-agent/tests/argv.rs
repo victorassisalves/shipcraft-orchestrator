@@ -52,7 +52,9 @@ fn expected_codex(case: &Case, options: &[&str]) -> Vec<String> {
             "-c",
             "sandbox_workspace_write.writable_roots=[]",
             "-c",
-            r#"shell_environment_policy.include_only=["PATH","HOME","USER","LOGNAME","SHELL","TMPDIR","TERM","LANG","TZ","XDG_CONFIG_HOME","GIT_CEILING_DIRECTORIES","GIT_TERMINAL_PROMPT","CARGO_HOME","RUSTUP_HOME","RUSTUP_TOOLCHAIN","LC_*","ORQ_*"]"#,
+            "sandbox_workspace_write.exclude_slash_tmp=true",
+            "-c",
+            r#"shell_environment_policy.include_only=["PATH","HOME","USER","LOGNAME","SHELL","TMPDIR","TMPPREFIX","TERM","LANG","TZ","XDG_CONFIG_HOME","GIT_CEILING_DIRECTORIES","GIT_TERMINAL_PROMPT","CARGO_HOME","RUSTUP_HOME","RUSTUP_TOOLCHAIN","LC_*","ORQ_*"]"#,
             "--disable",
             "apps",
             "--disable",
@@ -86,7 +88,7 @@ fn codex_full_argv_canonicalizes_directory_and_cleans_output() {
         20,
     )));
     let args = case.args();
-    assert_eq!(args.len(), 35);
+    assert_eq!(args.len(), 37);
     clean_output_path(&args, &case.project);
     assert_eq!(
         normalized(args),

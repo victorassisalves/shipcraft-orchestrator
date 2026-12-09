@@ -1009,6 +1009,26 @@ impl orq_core::DraftTree for GitCli {
         self.at(path).head()
     }
 
+    /// Item 050: `git rev-parse --absolute-git-dir` in `path`.
+    fn git_dir_at(&self, path: &Path) -> Result<Option<PathBuf>, ToolError> {
+        const WHAT: &str = "git rev-parse";
+        let stdout = self
+            .at(path)
+            .stdout(WHAT, &["rev-parse", "--absolute-git-dir"])?;
+        let text = String::from_utf8(stdout).map_err(|_| ToolError::Failed {
+            what: WHAT.into(),
+            detail: "the git dir git printed is not UTF-8".into(),
+        })?;
+        let text = text.trim_end_matches(['\n', '\r']);
+        if text.is_empty() {
+            return Err(ToolError::Failed {
+                what: WHAT.into(),
+                detail: "git printed no git dir".into(),
+            });
+        }
+        Ok(Some(PathBuf::from(text)))
+    }
+
     fn parents_at(&self, path: &Path) -> Result<Vec<String>, ToolError> {
         const WHAT: &str = "git rev-list";
         let stdout = self

@@ -610,6 +610,8 @@ pub enum Phase {
     Red,
     Green,
     Fix,
+    /// Item 050: a journal-only phase; the draft session request keeps Green.
+    Draft,
 }
 impl Phase {
     /// Red and green name their brief; fix uses green's.
@@ -618,6 +620,7 @@ impl Phase {
             Phase::Red => "red",
             Phase::Green => "green",
             Phase::Fix => "fix",
+            Phase::Draft => "draft",
         }
     }
 }
@@ -641,6 +644,7 @@ pub struct PhasePrompt {
 }
 impl PhasePrompt {
     /// `brief`: the text of `.shipcraft/briefs/<phase>.md`; `item_path`: the item file, as the caller shows it.
+    /// never `Phase::Draft` (item 050: a journal-only phase)
     pub fn new(phase: Phase, brief: &str, item: &ItemSpec, item_path: &str) -> PhasePrompt {
         Self {
             phase,
@@ -751,6 +755,7 @@ pub struct SessionRequest {
 }
 impl SessionRequest {
     /// Permission mode `Auto`. The accessors return exactly what was given.
+    /// never `Phase::Draft` (item 050: a journal-only phase)
     pub fn new(
         role: &Role,
         phase: Phase,
@@ -1134,6 +1139,14 @@ trait Rows {
     fn repairs(&mut self) -> Option<&mut dyn Repairs> {
         None
     }
+    /// Item 050: the draft's start row, before its first step; it never takes the pending
+    /// pack and never changes the session that started last. `Ok` without draft rows.
+    fn draft_start(&mut self, _role: &Role) -> Result<(), ToolError> {
+        Ok(())
+    }
+    /// Item 050: the draft's end row, once per started row, after its readings are kept.
+    /// Failures print a line; nothing without a draft start row.
+    fn draft_end(&mut self, _end: DraftEnd, _progress: &mut dyn FnMut(&str)) {}
 }
 
 /// Item 037: what the GREEN steps ask of the wrong-test repair.
@@ -1582,6 +1595,11 @@ fn red_steps(
     // Item 049: the draft beside the RED, from the commit the RED starts from.
     let draft = green.and_then(|g| g.draft);
     let started = draft.and_then(|draft| {
+        // Item 050: the draft's start row comes first; without it, no draft.
+        if let Err(e) = rows.draft_start(plan.green()) {
+            not_started(&error_detail(&e), progress);
+            return None;
+        }
         let ask = DraftAsk {
             role: plan.green(),
             prompt: PhasePrompt::new(
@@ -1595,7 +1613,13 @@ fn red_steps(
             id,
             timeout,
         };
-        draft.start(&ask, progress)
+        match draft.start(&ask, progress) {
+            Ok(started) => Some(started),
+            Err(detail) => {
+                rows.draft_end(DraftEnd::not_started(&detail), progress);
+                None
+            }
+        }
     });
     let at = RedAt {
         plan,
@@ -1613,6 +1637,7 @@ fn red_steps(
         Err(refusal) => {
             if let (Some(draft), Some(started)) = (draft, &started) {
                 draft.stop(started, progress);
+                rows.draft_end(DraftEnd::stopped(), progress);
             }
             Err(refusal)
         }
@@ -1958,6 +1983,7 @@ fn green_after_red(
         // steps, the draft's folder is removed or kept.
         if let Some(started) = &state.pending {
             draft.stop(started, progress);
+            rows.draft_end(DraftEnd::stopped(), progress);
         }
         if let Some((started, left)) = state.joined.take() {
             draft.after_green(&started, result.is_ok(), &left, progress);
@@ -2032,7 +2058,9 @@ fn green_loop(
                     timeout,
                     red_report: red_report.as_deref(),
                 };
-                match draft.join(&started, &at, progress)? {
+                let (joined, end) = draft.join(&started, &at, progress);
+                rows.draft_end(end, progress);
+                match joined? {
                     Joined::Laid { note, left } => {
                         state.joined = Some((started, left));
                         Some(note)

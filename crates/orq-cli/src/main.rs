@@ -10,11 +10,11 @@ use orq_adapter_notify::CommandNotifier;
 use orq_adapter_shipcraft::ShipcraftCli;
 use orq_core::{
     AgentRunner, Areas, AttemptEnd, AttemptNumbers, AttemptResult, AttemptStart, Caps, CheckoutRun,
-    Clock, FixPorts, GreenPorts, ItemCheckout, ItemLockGuard, ItemNumbers, ItemRun, ItemSource,
-    JournalPorts, NOT_MEASURED, Numbers, PrPorts, QueueSource, QueueSpec, Refusal, ResumePorts,
-    RunPorts, Sha, ShipcraftPr, SlotPorts, SlottedAgents, SlottedPr, Sums, Timestamp, Tokens,
-    WallClock, WorktreePorts, interrupted_fix_refusal, interrupted_pr_refusal, interrupted_refusal,
-    interrupted_repair_refusal, take_item_lock,
+    Clock, DraftRunner, FixPorts, GreenPorts, ItemCheckout, ItemLockGuard, ItemNumbers, ItemRun,
+    ItemSource, JournalPorts, NOT_MEASURED, Numbers, PrPorts, QueueSource, QueueSpec, Refusal,
+    ResumePorts, RunPorts, Sha, ShipcraftPr, SlotPorts, SlottedAgents, SlottedDraft, SlottedPr,
+    Sums, Timestamp, Tokens, WallClock, WorktreePorts, interrupted_fix_refusal,
+    interrupted_pr_refusal, interrupted_refusal, interrupted_repair_refusal, take_item_lock,
 };
 use orq_core::{
     ItemHolder, ItemStatus, JournalRow, Phase, ProjectView, QueueEntry, STATUS_SCHEMA,
@@ -502,8 +502,18 @@ fn run_item(
         &git,
         session_runner,
     );
+    // Item 050: under `--queue`, the draft holds a session slot of its own.
+    let slotted_draft = match (settings.draft, &slot_ports) {
+        (Some(draft), Some(slot_ports)) => Some(SlottedDraft::new(draft, slot_ports)),
+        _ => None,
+    };
+    let draft_runner: Option<&dyn DraftRunner> = match (&slotted_draft, settings.draft) {
+        (Some(slotted), _) => Some(slotted),
+        (None, Some(draft)) => Some(draft),
+        (None, None) => None,
+    };
     let mut green = GreenPorts::new(&ports, &git).with_check(&shipcraft);
-    if let Some(draft) = settings.draft {
+    if let Some(draft) = draft_runner {
         green = green.with_draft(draft, &git, &shipcraft);
     }
     let pr = PrPorts::new(&green, pr_runner, &gh, &SystemClock);
@@ -512,7 +522,8 @@ fn run_item(
     // Item 037: a GREEN may report a wrong test, and orq runs the repair.
     let mut ports = FixPorts::new(&resume, &shipcraft, &gh, &git)
         .with_caps(settings.caps)
-        .with_repairs(&items, journal, &git, &shipcraft);
+        .with_repairs(&items, journal, &git, &shipcraft)
+        .with_draft_rows(journal);
     if settings.pack {
         ports = ports.with_packs(&items, journal);
     }
@@ -753,24 +764,11 @@ fn item_lock(
     )
 }
 
-/// Item 049: `--draft`'s refusals before the run: with `--queue`, then on a project whose
-/// `.shipcraft.toml` does not set `[roles] green_start = "beside-red"`.
-fn draft_refusal(
-    draft: bool,
-    queue: bool,
-    project: &str,
-    shipcraft: &ShipcraftCli,
-) -> Option<Refusal> {
+/// Item 049: `--draft`'s refusal before the run, on a project whose `.shipcraft.toml` does
+/// not set `[roles] green_start = "beside-red"` (item 050: `--queue` runs it too).
+fn draft_refusal(draft: bool, project: &str, shipcraft: &ShipcraftCli) -> Option<Refusal> {
     if !draft {
         return None;
-    }
-    if queue {
-        return Some(Refusal::new(
-            "orq",
-            "--draft does not run with --queue yet",
-            "a draft session needs a queue session slot of its own, which item 049b adds",
-            "run orq run again without --draft, or without --queue",
-        ));
     }
     let p: String = project.chars().filter(|c| !c.is_control()).collect();
     let why = match shipcraft.draft_allowed() {
@@ -841,9 +839,9 @@ fn run(args: &[String]) -> ExitCode {
     let shipcraft = ShipcraftCli::new(path);
     let items = ItemFiles::new(path);
     if !dry_run {
-        // Item 049: `--draft` is refused with `--queue`, then without the project's opt-in,
-        // before anything else of the run.
-        if let Some(refusal) = draft_refusal(draft, queue.is_some(), project, &shipcraft) {
+        // Item 049: `--draft` is refused without the project's opt-in, before anything else of
+        // the run (item 050: with `--queue` too, before its checks).
+        if let Some(refusal) = draft_refusal(draft, project, &shipcraft) {
             eprintln!("{refusal}");
             return ExitCode::from(1);
         }

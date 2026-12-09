@@ -168,9 +168,10 @@ impl AttemptResult {
     }
 }
 impl Phase {
-    /// The inverse of `name`: "red", "green" and "fix"; any other text is `None` (case counts).
+    /// The inverse of `name`: "red", "green", "fix" and "draft"; any other text is `None`
+    /// (case counts).
     pub fn parse(name: &str) -> Option<Phase> {
-        [Phase::Red, Phase::Green, Phase::Fix]
+        [Phase::Red, Phase::Green, Phase::Fix, Phase::Draft]
             .into_iter()
             .find(|phase| phase.name() == name)
     }
@@ -304,6 +305,7 @@ pub struct AttemptEnd {
     lock: Option<String>,
     fix_commit: Option<Sha>,
     wrong_test: Option<(String, String)>,
+    join: Option<DraftJoin>,
 }
 impl AttemptEnd {
     pub fn with_wrong_test(mut self, test: &str, report: &str) -> Self {
@@ -339,6 +341,7 @@ impl AttemptEnd {
             lock: None,
             fix_commit: None,
             wrong_test: None,
+            join: None,
         }
     }
     pub fn key(&self) -> &AttemptKey {
@@ -495,4 +498,116 @@ impl SessionEnd {
     pub fn session_id(&self) -> Option<&str> {
         self.session_id.as_deref()
     }
+}
+
+/// Item 050: what became of a draft in one run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum JoinOutcome {
+    Laid,
+    Skipped,
+    NotStarted,
+    Stopped,
+    ApplyFailed,
+}
+impl JoinOutcome {
+    const ALL: [JoinOutcome; 5] = [
+        JoinOutcome::Laid,
+        JoinOutcome::Skipped,
+        JoinOutcome::NotStarted,
+        JoinOutcome::Stopped,
+        JoinOutcome::ApplyFailed,
+    ];
+    /// "laid", "skipped", "not_started", "stopped", "apply_failed".
+    pub fn name(self) -> &'static str {
+        match self {
+            JoinOutcome::Laid => "laid",
+            JoinOutcome::Skipped => "skipped",
+            JoinOutcome::NotStarted => "not_started",
+            JoinOutcome::Stopped => "stopped",
+            JoinOutcome::ApplyFailed => "apply_failed",
+        }
+    }
+    /// The inverse of `name`; any other text is `None` (case counts).
+    pub fn parse(name: &str) -> Option<JoinOutcome> {
+        Self::ALL.into_iter().find(|outcome| outcome.name() == name)
+    }
+}
+
+/// Item 050: the join's facts on a draft's end row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DraftJoin {
+    outcome: JoinOutcome,
+    laid: u32,
+    conflicts: u32,
+    left_out: u32,
+    reason: Option<String>,
+    readings: Option<String>,
+}
+impl DraftJoin {
+    /// Counts 0, no reason, no readings.
+    pub fn new(outcome: JoinOutcome) -> DraftJoin {
+        Self {
+            outcome,
+            laid: 0,
+            conflicts: 0,
+            left_out: 0,
+            reason: None,
+            readings: None,
+        }
+    }
+    pub fn with_counts(mut self, laid: u32, conflicts: u32, left_out: u32) -> DraftJoin {
+        self.laid = laid;
+        self.conflicts = conflicts;
+        self.left_out = left_out;
+        self
+    }
+    pub fn with_reason(mut self, reason: &str) -> DraftJoin {
+        self.reason = Some(reason.to_owned());
+        self
+    }
+    /// The path of the kept readings.
+    pub fn with_readings(mut self, path: &str) -> DraftJoin {
+        self.readings = Some(path.to_owned());
+        self
+    }
+    pub fn outcome(&self) -> JoinOutcome {
+        self.outcome
+    }
+    pub fn laid(&self) -> u32 {
+        self.laid
+    }
+    pub fn conflicts(&self) -> u32 {
+        self.conflicts
+    }
+    pub fn left_out(&self) -> u32 {
+        self.left_out
+    }
+    pub fn reason(&self) -> Option<&str> {
+        self.reason.as_deref()
+    }
+    pub fn readings(&self) -> Option<&str> {
+        self.readings.as_deref()
+    }
+}
+impl AttemptEnd {
+    /// Item 050: a draft's end row. `new` leaves it `None`.
+    pub fn with_join(mut self, join: DraftJoin) -> AttemptEnd {
+        self.join = Some(join);
+        self
+    }
+    pub fn join(&self) -> Option<&DraftJoin> {
+        self.join.as_ref()
+    }
+}
+/// Port: keeps a draft's readings (item 050). Never gains a required method.
+pub trait ReadingsStore {
+    /// Writes `text` to `<common_dir>/orq/items/<item>/draft/readings-<attempt>.md`; that path.
+    fn keep_readings(
+        &self,
+        common_dir: &Path,
+        item: &str,
+        attempt: u32,
+        text: &str,
+    ) -> Result<PathBuf, ToolError>;
 }

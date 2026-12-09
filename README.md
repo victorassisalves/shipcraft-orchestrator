@@ -45,7 +45,22 @@ sessions = 2    # local agent sessions at once, 1 to 2
 runners = 1     # shipcraft pr calls at once, 1 to 2
 
 [run]
-flags = ["--pack", "--ci-cap=3"]   # only --pack, --ci-cap=, --review-cap= and --notify=
+flags = ["--pack", "--ci-cap=3"]   # only --pack, --draft, --ci-cap=, --review-cap= and --notify=
+# The draft trial (items 049 to 051): add "--draft" to flags.
+# - --draft applies to every project of this file. Before adding it, check that each listed
+#   project sets [roles] green_start = "beside-red" and that its `shipcraft status` prints
+#   `green start: beside the RED`; otherwise run the trial from a queue file that lists only
+#   that project.
+# - Set [limits] sessions = 2 (with 1, every draft ends not_started). A draft starts only when
+#   no other item of the queue holds a session at that moment. Keep "--draft" in flags until
+#   `orq report` prints `draft trial: items with a started draft 10` (that line comes with
+#   item 051); items whose draft did not start do not count.
+# - Reverting is two steps: drop "--draft" from flags, then one mechanical commit that removes
+#   green_start from [roles], runs `shipcraft init` and commits what it rewrites, while no lock
+#   is open (`shipcraft status`: `AGENTS.md block: current`, and no `green start: beside the
+#   RED`). While the key is set, every `orq run` of the project carries --draft, hand reruns
+#   and resumes included: a GREEN started without it gets the beside-red brief and no
+#   RED_START_LINE.
 
 [queue]
 now = ["app 001", "site 003"]
@@ -69,7 +84,7 @@ tail -f ~/queues/queue.toml.orq/logs/app-001.log   # one item's output
 
 ## Draft beside the RED (trial)
 
-`orq run <project> <item> --draft` is a trial, off by default (item 049): orq starts a second GREEN session, the draft, in its own worktree `<main checkout>.orq/draft-<id>` before the RED session. The draft writes code from the item file without seeing the tests. After the RED commit, orq lays the draft's changes over it with `git apply --3way`, leaving out every path the lock lists, and a new GREEN session continues from there. orq refuses `--draft` unless the project's `.shipcraft.toml` sets Shipcraft's `[roles] green_start = "beside-red"` (Shipcraft 2.98.0 or later; then run `shipcraft init` and commit what it rewrites). Until item 049b, orq also refuses `--draft` with `--queue`. Details and the trial's revert rules are in `docs/agents/README.md`.
+`orq run <project> <item> --draft` is a trial, off by default (item 049): orq starts a second GREEN session, the draft, in its own worktree `<main checkout>.orq/draft-<id>` before the RED session. The draft writes code from the item file without seeing the tests. After the RED commit, orq lays the draft's changes over it with `git apply --3way`, leaving out every path the lock lists, and a new GREEN session continues from there. orq refuses `--draft` unless the project's `.shipcraft.toml` sets Shipcraft's `[roles] green_start = "beside-red"` (Shipcraft 2.98.0 or later; then run `shipcraft init` and commit what it rewrites). Under `--queue`, the draft holds a session slot of its own, and only when a second one is free for the RED; otherwise no draft starts (item 050). Details and the trial's revert rules are in `docs/agents/README.md`.
 
 ## Develop
 

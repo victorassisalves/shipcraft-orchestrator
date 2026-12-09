@@ -15,7 +15,7 @@ use std::path::{Component, Path, PathBuf};
 /// The largest queue file orq reads, in bytes.
 const MAX_BYTES: u64 = 1 << 20;
 const FLAGS_WHY: &str =
-    "the only flags are --pack, and --ci-cap=, --review-cap= or --notify= with a value";
+    "the only flags are --pack and --draft, and --ci-cap=, --review-cap= or --notify= with a value";
 
 /// Reads a TOML queue file. Every read reads the file again.
 #[derive(Debug, Clone, Default)]
@@ -365,7 +365,9 @@ fn flags(f: &str, table: &toml::Table, projects: &[Project]) -> Result<Vec<Strin
         let valued = ["--ci-cap=", "--review-cap=", "--notify="]
             .iter()
             .any(|prefix| flag.len() > prefix.len() && flag.starts_with(prefix));
-        if flag.chars().any(char::is_control) || !(*flag == "--pack" || valued) {
+        if flag.chars().any(char::is_control)
+            || !(*flag == "--pack" || *flag == "--draft" || valued)
+        {
             return Err(invalid(
                 f,
                 &format!("run.flags has `{}`; {FLAGS_WHY}", show(flag)),

@@ -205,6 +205,8 @@ struct JournalRows<'j> {
     fix: Option<FixCtx<'j>>,
     /// Item 018: the version and guides of the pack kept for the next start row.
     pending: Option<(String, Vec<(String, String)>)>,
+    /// Item 050: the draft's attempt, started and not ended yet; kept apart from `open`.
+    draft: Option<AttemptKey>,
 }
 impl<'j> JournalRows<'j> {
     fn new(ports: &JournalPorts<'j>, item: &str, read: &[JournalRow]) -> Self {
@@ -226,6 +228,7 @@ impl<'j> JournalRows<'j> {
             history: read.to_vec(),
             fix: None,
             pending: None,
+            draft: None,
         }
     }
 
@@ -560,6 +563,57 @@ impl Rows for JournalRows<'_> {
         progress: &mut dyn FnMut(&str),
     ) -> Result<Option<String>, Refusal> {
         self.make_pack(kind, spec, path, red, None, progress)
+    }
+
+    fn draft_start(&mut self, role: &Role) -> Result<(), ToolError> {
+        if self
+            .fix
+            .as_ref()
+            .and_then(|fix| fix.ports.draft_rows)
+            .is_none()
+        {
+            return Ok(());
+        }
+        let n = self.highest.get(&Phase::Draft).copied().unwrap_or(0) + 1;
+        let key = AttemptKey::new(&self.item, Phase::Draft, n);
+        let row = AttemptStart::new(key.clone(), role, self.wall.now(), "none");
+        self.append(JournalRow::Start(row))?;
+        self.highest.insert(Phase::Draft, n);
+        self.draft = Some(key);
+        Ok(())
+    }
+
+    fn draft_end(&mut self, end: DraftEnd, progress: &mut dyn FnMut(&str)) {
+        let Some(key) = self.draft.take() else {
+            return;
+        };
+        let DraftEnd {
+            result,
+            session,
+            mut join,
+            readings,
+        } = end;
+        let store = self.fix.as_ref().and_then(|fix| {
+            fix.ports
+                .draft_rows
+                .map(|store| (store, fix.common_dir.clone()))
+        });
+        if let (Some(text), Some((store, common_dir))) = (readings, store) {
+            match store.keep_readings(&common_dir, &self.item, key.attempt(), &text) {
+                Ok(path) => join = join.with_readings(&path.to_string_lossy()),
+                Err(e) => progress(&format!(
+                    "orq: draft: readings not kept: {}",
+                    error_detail(&e)
+                )),
+            }
+        }
+        let mut row = AttemptEnd::new(key, self.wall.now(), result);
+        if let Some(session) = &session {
+            row = row.with_session(session);
+        }
+        if let Err(e) = self.append(JournalRow::End(row.with_join(join))) {
+            progress(&format!("orq: draft: no end row: {}", error_detail(&e)));
+        }
     }
 }
 

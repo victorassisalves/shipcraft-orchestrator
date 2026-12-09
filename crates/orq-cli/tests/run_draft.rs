@@ -366,31 +366,84 @@ fn draft_run_joins_code_keeps_locked_config_and_reports_join_to_fresh_green() {
         assert!(prompt.contains(expected), "{expected}");
     }
     assert!(prompt.ends_with("----- end of the join -----"));
-    for line in fs::read_to_string(c.project.join(".git/orq/journal.jsonl"))
+    let rows: Vec<serde_json::Value> = fs::read_to_string(c.project.join(".git/orq/journal.jsonl"))
         .unwrap()
         .lines()
-    {
-        let row: serde_json::Value = serde_json::from_str(line).unwrap();
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    for row in &rows {
         assert!(
-            matches!(row["phase"].as_str(), Some("red" | "green")),
-            "{line}"
+            matches!(row["phase"].as_str(), Some("red" | "green" | "draft")),
+            "{row}"
         );
     }
+    let drafts: Vec<_> = rows
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r["phase"] == "draft")
+        .collect();
+    assert_eq!(drafts.len(), 2);
+    let (si, start) = drafts[0];
+    let (ei, end) = drafts[1];
+    assert_eq!(start["kind"], "start");
+    assert_eq!(start["attempt"], 1);
+    assert_eq!(start["agent"], "claude");
+    assert_eq!(start["pack"], "none");
+    let red_start = rows.iter().position(|r| r["phase"] == "red").unwrap();
+    let red_end = rows
+        .iter()
+        .position(|r| r["phase"] == "red" && r["kind"] == "end")
+        .unwrap();
+    let green_start = rows.iter().position(|r| r["phase"] == "green").unwrap();
+    assert!(si < red_start && red_end < ei && ei < green_start);
+    assert_eq!(end["kind"], "end");
+    assert_eq!(end["attempt"], 1);
+    assert_eq!(end["result"], "ok");
+    assert_eq!(end["exit"], 0);
+    let readings = end["join"]["readings"].as_str().unwrap();
+    assert_eq!(
+        end["join"],
+        serde_json::json!({"outcome":"laid","laid":1,"conflicts":0,"left_out":2,"reason":null,"readings":readings})
+    );
+    assert_eq!(
+        fs::canonicalize(readings).unwrap(),
+        fs::canonicalize(c.project.join(".git/orq/items/002/draft/readings-1.md")).unwrap()
+    );
+    assert_eq!(
+        fs::read_to_string(readings).unwrap(),
+        "- chose the draft path\n"
+    );
+    assert_eq!(
+        fs::read(c.project.join(".git/worktrees/draft-002/orq/session.json")).unwrap(),
+        b""
+    );
 }
 #[test] // 19
+// The name is from 049a; now the missing queue file refuses, rather than --draft.
 fn draft_with_queue_refuses_before_reading_missing_queue_or_running_any_program() {
-    let c = Case::new("049-queue");
+    let c = Case::new("050-missing-queue");
     prepare(&c, "closed", true);
     let queue = format!("--queue={}", c.root.join("q.toml").display());
+    let baseline = run(&c, &[&queue]);
+    assert_eq!(baseline.status.code(), Some(1));
+    assert!(baseline.stdout.is_empty());
+    no_programs(&c);
     let out = run(&c, &[&queue, "--draft"]);
     assert_eq!(out.status.code(), Some(1));
     assert!(out.stdout.is_empty());
-    assert_eq!(
-        text(&out.stderr),
-        "orq refused: --draft does not run with --queue yet\nWhy: a draft session needs a queue session slot of its own, which item 049b adds\nNext: run orq run again without --draft, or without --queue\n"
-    );
+    assert_eq!(out.stderr, baseline.stderr);
     no_programs(&c);
+    let c2 = Case::new("050-no-key-missing-queue");
+    prepare(&c2, "closed", false);
+    let queue = format!("--queue={}", c2.root.join("q.toml").display());
+    let expected = run(&c2, &["--draft"]);
+    let out = run(&c2, &[&queue, "--draft"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    assert_eq!(out.stderr, expected.stderr);
+    no_programs(&c2);
 }
+
 #[test] // 22
 fn draft_without_project_opt_in_refuses_before_any_program_or_branch() {
     let c = Case::new("049-no-key");

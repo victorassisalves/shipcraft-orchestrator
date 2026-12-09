@@ -55,6 +55,17 @@ impl GitCli {
         args: &[&str],
         extra: &[(&str, &str)],
     ) -> Result<Output, ToolError> {
+        self.run_full(what, args, extra, None)
+    }
+
+    /// `run_with`, with `input` (when given) written to the child's standard input.
+    fn run_full(
+        &self,
+        what: &str,
+        args: &[&str],
+        extra: &[(&str, &str)],
+        input: Option<&[u8]>,
+    ) -> Result<Output, ToolError> {
         let failed = |detail: String| ToolError::Failed {
             what: what.into(),
             detail,
@@ -80,7 +91,13 @@ impl GitCli {
         command
             .args(args)
             .current_dir(&project)
-            .stdin(Stdio::null())
+            .stdin(if input.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
             .env_clear();
         for (name, value) in base {
             if !name.as_encoded_bytes().starts_with(b"GIT_") {
@@ -91,7 +108,7 @@ impl GitCli {
         for (name, value) in extra {
             command.env(name, value);
         }
-        command.output().map_err(|e| {
+        let mut child = command.spawn().map_err(|e| {
             if e.kind() == ErrorKind::NotFound {
                 ToolError::Missing {
                     program: self.program.to_string_lossy().into_owned(),
@@ -99,7 +116,35 @@ impl GitCli {
             } else {
                 failed(format!("cannot run {}: {e}", self.program.display()))
             }
-        })
+        })?;
+        let writer = match (input, child.stdin.take()) {
+            (Some(input), Some(mut stdin)) => {
+                let input = input.to_vec();
+                Some(std::thread::spawn(move || {
+                    use std::io::Write;
+                    // A child that exits before reading all of it closes the pipe; its exit
+                    // code tells what happened.
+                    let _ = stdin.write_all(&input);
+                }))
+            }
+            _ => None,
+        };
+        let output = child
+            .wait_with_output()
+            .map_err(|e| failed(format!("cannot wait for {}: {e}", self.program.display())));
+        if let Some(writer) = writer {
+            let _ = writer.join();
+        }
+        output
+    }
+
+    /// The same git, run in `path`.
+    fn at(&self, path: &Path) -> GitCli {
+        GitCli {
+            project: path.to_owned(),
+            program: self.program.clone(),
+            environment: self.environment.clone(),
+        }
     }
 
     /// Runs git and returns its stdout on exit 0; any other end is `Failed`.
@@ -921,5 +966,208 @@ impl orq_core::VcsStash for GitCli {
         }
         self.stdout(what, &["stash", "drop", "-q", &entry])
             .map(|_| ())
+    }
+}
+
+/// `path` as UTF-8, for git's arguments.
+fn utf8_path<'p>(what: &str, path: &'p Path) -> Result<&'p str, ToolError> {
+    path.to_str().ok_or_else(|| ToolError::Failed {
+        what: what.into(),
+        detail: format!("the path is not UTF-8: {}", path.display()),
+    })
+}
+
+/// The largest readings file orq reads (item 049).
+const READINGS_MAX: u64 = 65_536;
+
+impl orq_core::DraftTree for GitCli {
+    fn main_checkout(&self) -> Result<PathBuf, ToolError> {
+        let entries = orq_core::Worktrees::list(self)?;
+        entries
+            .first()
+            .map(|entry| entry.path().to_owned())
+            .ok_or_else(|| ToolError::Failed {
+                what: "git worktree list".into(),
+                detail: "git listed no worktree".into(),
+            })
+    }
+
+    fn add_detached(&self, path: &Path) -> Result<(), ToolError> {
+        const WHAT: &str = "git worktree add";
+        if std::fs::symlink_metadata(path).is_ok() {
+            return Err(ToolError::Failed {
+                what: WHAT.into(),
+                detail: format!("{} already exists", path.display()),
+            });
+        }
+        let shown = utf8_path(WHAT, path)?;
+        self.stdout(WHAT, &["worktree", "add", "--detach", "--", shown, "HEAD"])
+            .map(|_| ())
+    }
+
+    fn head_at(&self, path: &Path) -> Result<String, ToolError> {
+        self.at(path).head()
+    }
+
+    fn parents_at(&self, path: &Path) -> Result<Vec<String>, ToolError> {
+        const WHAT: &str = "git rev-list";
+        let stdout = self
+            .at(path)
+            .stdout(WHAT, &["rev-list", "--parents", "-n", "1", "HEAD"])?;
+        let text = String::from_utf8(stdout).map_err(|_| ToolError::Failed {
+            what: WHAT.into(),
+            detail: "the commit ids are not UTF-8".into(),
+        })?;
+        Ok(text.split_whitespace().skip(1).map(str::to_owned).collect())
+    }
+
+    fn changed_at(&self, path: &Path) -> Result<Vec<String>, ToolError> {
+        self.at(path).changed_paths()
+    }
+
+    fn readings(&self, path: &Path) -> Result<Option<String>, ToolError> {
+        let file = path.join(orq_core::READINGS_FILE);
+        let failed = |detail: String| ToolError::Failed {
+            what: orq_core::READINGS_FILE.into(),
+            detail,
+        };
+        let meta = match std::fs::symlink_metadata(&file) {
+            Ok(meta) => meta,
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(failed(format!("cannot read {}: {e}", file.display()))),
+        };
+        if !meta.is_file() {
+            return Err(failed(format!("{} is not a regular file", file.display())));
+        }
+        if meta.len() > READINGS_MAX {
+            return Err(failed(format!(
+                "{} is larger than {READINGS_MAX} bytes",
+                file.display()
+            )));
+        }
+        let bytes = std::fs::read(&file)
+            .map_err(|e| failed(format!("cannot read {}: {e}", file.display())))?;
+        if bytes.len() as u64 > READINGS_MAX {
+            return Err(failed(format!(
+                "{} is larger than {READINGS_MAX} bytes",
+                file.display()
+            )));
+        }
+        String::from_utf8(bytes)
+            .map(Some)
+            .map_err(|_| failed(format!("{} is not UTF-8", file.display())))
+    }
+
+    fn stage_at(&self, path: &Path, start: &str) -> Result<Vec<String>, ToolError> {
+        let draft = self.at(path);
+        draft.stdout("git add", &["add", "-A"])?;
+        const WHAT: &str = "git diff";
+        let stdout = draft.stdout(
+            WHAT,
+            &[
+                "diff",
+                "--cached",
+                "--raw",
+                "-z",
+                "--no-renames",
+                start,
+                "--",
+            ],
+        )?;
+        let records = records(WHAT, &stdout)?;
+        let mut paths = Vec::new();
+        let mut pairs = records.chunks(2);
+        for pair in &mut pairs {
+            let [meta, path] = pair else {
+                return Err(ToolError::Failed {
+                    what: WHAT.into(),
+                    detail: format!("unexpected record: {pair:?}"),
+                });
+            };
+            let mut modes = meta.trim_start_matches(':').split(' ').take(2);
+            if modes.any(|mode| mode == "160000") {
+                return Err(ToolError::Failed {
+                    what: "draft".into(),
+                    detail: format!("the draft changed the submodule {path}"),
+                });
+            }
+            paths.push(path.clone());
+        }
+        Ok(sorted(paths))
+    }
+
+    fn lay_over(
+        &self,
+        from: &Path,
+        start: &str,
+        to: &Path,
+        excludes: &[String],
+    ) -> Result<Vec<String>, ToolError> {
+        const DIFF: &str = "git diff";
+        const APPLY: &str = "git apply";
+        let mut args: Vec<String> = [
+            "diff",
+            "--cached",
+            "--binary",
+            "--no-renames",
+            start,
+            "--",
+            ".",
+        ]
+        .iter()
+        .map(|arg| (*arg).to_owned())
+        .collect();
+        args.extend(
+            excludes
+                .iter()
+                .map(|path| format!(":(exclude,literal){path}")),
+        );
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let patch = self.at(from).stdout(DIFF, &args)?;
+        if patch.is_empty() {
+            return Ok(Vec::new());
+        }
+        let target = self.at(to);
+        let output = target.run_full(APPLY, &["apply", "--3way"], &[], Some(&patch))?;
+        let conflicts = target
+            .stdout(
+                DIFF,
+                &["diff", "--name-only", "--diff-filter=U", "-z", "--"],
+            )
+            .and_then(|stdout| records(DIFF, &stdout))
+            .map(sorted);
+        if output.status.success() {
+            return conflicts;
+        }
+        match conflicts {
+            Ok(conflicts) if !conflicts.is_empty() => Ok(conflicts),
+            _ => {
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                let stderr = stderr.trim();
+                let detail = if stderr.is_empty() {
+                    match output.status.code() {
+                        Some(code) => format!("exit {code}"),
+                        None => "ended by a signal".to_owned(),
+                    }
+                } else {
+                    stderr.to_owned()
+                };
+                Err(ToolError::Failed {
+                    what: APPLY.into(),
+                    detail,
+                })
+            }
+        }
+    }
+
+    fn remove_forced(&self, path: &Path) -> Result<(), ToolError> {
+        const WHAT: &str = "git worktree remove";
+        let shown = utf8_path(WHAT, path)?;
+        self.stdout(WHAT, &["worktree", "remove", "--force", "--", shown])?;
+        // Only an empty parent goes: `remove_dir` never removes a folder that holds anything.
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::remove_dir(parent);
+        }
+        Ok(())
     }
 }

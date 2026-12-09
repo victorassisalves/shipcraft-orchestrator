@@ -39,6 +39,31 @@ This is the handover path AGENTS.md already describes for a sandboxed session: t
 - Start `orq run` from a shell that is not itself sandboxed (a coordinating Claude Code session must run it outside its own sandbox), or claude sessions may refuse with `claude sandbox failed` and orq cannot create their folder in `/tmp`.
 - Shipcraft: `shipcraft red` prints its summary on stdout (`RED locked at .shipcraft/locks/<id>.json: … failing: …`) and the test run on stderr. `shipcraft pr` prints the CI and review results; samples of an approval and of changes requested are included.
 
+## Draft beside the RED (trial, item 049)
+
+What runs where:
+- With `orq run --draft`, right after the item's branch exists, orq adds a detached worktree `F` = `<main checkout>.orq/draft-<id>` at the commit the RED starts from, and starts a draft GREEN session there, with the GREEN role, the GREEN brief and the draft rules (`DRAFT_LINES`). It gets no pack, no session file and no journal row. The RED session runs as without `--draft`, in the item's checkout.
+- After the RED commit, orq waits for the draft and joins its work as the AGENTS.md block's beside-red line says: `git add -A` in `F`, then `git diff --cached --binary --no-renames <start> -- .` with one `:(exclude,literal)` per key of the lock's `files` (and the item file, `.shipcraft/`, `orq-readings.md` and `orq-wrong-test.json`, any case spelling), applied in the item's checkout with `git apply --3way`. A conflict is left marked for the GREEN. A new GREEN session then starts from the RED commit, with the joined changes uncommitted and a note in its prompt: what was laid over, left marked and left out, the draft's readings (`orq-readings.md`) and the RED session's report.
+- A draft that cannot start, or a join that cannot run (the draft failed or committed, the RED commit's parent is not the start commit, the checkout has other changes, the lock or the draft cannot be read, a submodule changed), never stops the item: orq prints one line and the GREEN starts from the RED commit alone. Only a failed `git apply --3way` is a refusal, with both checkouts kept.
+
+The AGENTS.md block (Choice 12 of item 049): without Shipcraft's key, the draft breaks line 12 ("only then implement") and, for the draft, line 16 ("both in the same checkout"). With `[roles] green_start = "beside-red"` set in `.shipcraft.toml` and `shipcraft init` run (Shipcraft 2.98.0 or later), line 18's beside-red form is the exception to both. `--draft` needs the key, and orq refuses it otherwise; orq does not check that `shipcraft init` ran after the key was set.
+
+"No tests visible" holds by the prompt and the separate worktree only: the draft can read the item's checkout and the shared object store.
+
+When orq keeps the draft folder: every way but a GREEN commit after a join that left out nothing but the readings (a refusal, a skipped join, a join that left out a path the draft wrote, no GREEN commit). A draft that never started in it is removed. A kept folder makes the next run of the item start no draft. The hand step for a kept draft folder `F`:
+1. Check that no process works in it: `lsof -t +d <F>` (the processes whose working folder or open files are directly in `F`) prints nothing.
+2. `git worktree remove --force <F>`.
+3. If `F` is already gone, `git worktree prune`.
+
+The trial's measures and revert rules (from POC-054; item 049b records them):
+- Which items count: the next 10 items run with `--draft` whose draft started (`orq: draft started:`), joined or skipped. Join minutes run from `orq: draft: waiting for the draft session` to the `orq: join:` line. Items with `orq: draft: not started` are counted apart.
+- Measures: join minutes; critical-path minutes removed (RED start to first ready head, against the sequential journal's median); locked cases failing at the join; wrong-test redos per lock; escapes (fix items for a merged item); tokens per item, the draft included; RED refusals and RED minutes on drafted items against undrafted ones.
+- Revert (drop `--draft`) when any of these holds:
+  - in any of the first 3 items, the join costs more than the RED time it removed from the critical path;
+  - more than 3 of 10 items have a locked case failing at the join that the GREEN then needs more than one GREEN session for (a wrong-test repair GREEN, or a hand restart after an open lock);
+  - more than 2 wrong-test redos in 10;
+  - an escape traces back to a draft reading that the lock forced the GREEN to keep.
+
 ## Live check (after every codex or claude upgrade)
 
 Run the live checks in `docs/items/item-045-tmp-cut-and-live-check.md` and `docs/items/item-046-claude-sandbox.md` by hand after every codex or claude upgrade. Claude Code 2.1.332 is the lowest version checked; on any other version the live check must pass before orq runs it.

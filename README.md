@@ -67,6 +67,10 @@ tail -f ~/queues/queue.toml.orq/logs/app-001.log   # one item's output
 
 `orq queue ~/queues/queue.toml --once` plans once and waits for what it started. Exit 0 says only that nothing is left to start: read each item's log to see how it ended. Ctrl-C stops new starts and leaves the children running; a new `orq queue` counts them and does not start them twice. Before a fresh item starts, the queue fetches `origin`'s `main`; when the local `main` is behind, it waits for you to run `git -C <project> pull --ff-only`.
 
+## Draft beside the RED (trial)
+
+`orq run <project> <item> --draft` is a trial, off by default (item 049): orq starts a second GREEN session, the draft, in its own worktree `<main checkout>.orq/draft-<id>` before the RED session. The draft writes code from the item file without seeing the tests. After the RED commit, orq lays the draft's changes over it with `git apply --3way`, leaving out every path the lock lists, and a new GREEN session continues from there. orq refuses `--draft` unless the project's `.shipcraft.toml` sets Shipcraft's `[roles] green_start = "beside-red"` (Shipcraft 2.98.0 or later; then run `shipcraft init` and commit what it rewrites). Until item 049b, orq also refuses `--draft` with `--queue`. Details and the trial's revert rules are in `docs/agents/README.md`.
+
 ## Develop
 
 Requirements: the Rust toolchain pinned in `rust-toolchain.toml`, [cargo-nextest](https://nexte.st) and [Shipcraft](https://github.com/victorassisalves/shipcraft).

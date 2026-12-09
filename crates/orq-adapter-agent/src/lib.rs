@@ -1237,3 +1237,81 @@ fn flag_rejected(agent: Agent, line: &str) -> ToolError {
         ),
     }
 }
+
+/// Item 049: the draft session's runner, beside the RED. It runs its own `AgentCli` on a
+/// thread of its own, so `start` returns at once. `Send + Sync`: the signal watcher holds it.
+pub struct DraftCli {
+    agents: std::sync::Arc<AgentCli>,
+    state: Mutex<DraftState>,
+}
+
+/// The started session's thread, and whether `stop` ran.
+#[derive(Default)]
+struct DraftState {
+    stopped: bool,
+    thread: Option<std::thread::JoinHandle<Result<SessionEnd, ToolError>>>,
+}
+
+fn draft_failed(detail: &str) -> ToolError {
+    ToolError::Failed {
+        what: "draft session".into(),
+        detail: detail.into(),
+    }
+}
+
+impl DraftCli {
+    pub fn new(agents: AgentCli) -> DraftCli {
+        Self {
+            agents: std::sync::Arc::new(agents),
+            state: Mutex::new(DraftState::default()),
+        }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, DraftState> {
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
+impl orq_core::DraftRunner for DraftCli {
+    fn start(&self, request: &SessionRequest) -> Result<(), ToolError> {
+        let mut state = self.lock();
+        if state.stopped {
+            return Err(draft_failed("stopped"));
+        }
+        if state.thread.is_some() {
+            return Err(draft_failed("a draft session is already started"));
+        }
+        let agents = std::sync::Arc::clone(&self.agents);
+        let request = request.clone();
+        let thread = std::thread::Builder::new()
+            .name("orq-draft".into())
+            .spawn(move || agents.run(&request))
+            .map_err(|e| draft_failed(&format!("cannot start a thread: {e}")))?;
+        state.thread = Some(thread);
+        Ok(())
+    }
+
+    fn wait(&self) -> Result<SessionEnd, ToolError> {
+        let thread = {
+            let mut state = self.lock();
+            if state.stopped {
+                return Err(draft_failed("stopped"));
+            }
+            state
+                .thread
+                .take()
+                .ok_or_else(|| draft_failed("no draft session was started"))?
+        };
+        thread
+            .join()
+            .unwrap_or_else(|_| Err(draft_failed("the draft session's thread panicked")))
+    }
+
+    fn stop(&self) {
+        self.lock().stopped = true;
+        // Never joins the thread: after `stop_session`, its `run` never returns.
+        self.agents.stop_session();
+    }
+}

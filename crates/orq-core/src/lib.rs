@@ -636,6 +636,8 @@ pub struct PhasePrompt {
     wrong_test: bool,
     /// Item 040: a RED prompt names the `shipcraft red --fix` command.
     shipped_fix: Option<ShippedFix>,
+    /// Item 049: a draft GREEN's prompt.
+    draft: bool,
 }
 impl PhasePrompt {
     /// `brief`: the text of `.shipcraft/briefs/<phase>.md`; `item_path`: the item file, as the caller shows it.
@@ -653,6 +655,7 @@ impl PhasePrompt {
             env_names: Vec::new(),
             wrong_test: false,
             shipped_fix: item.shipped_fix().cloned(),
+            draft: false,
         }
     }
     /// Names only: each entry is cut at its first `=`; empty ones are dropped; sorted, each once.
@@ -673,11 +676,15 @@ impl fmt::Display for PhasePrompt {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let name = self.phase.name();
         let brief_file = format!(".shipcraft/briefs/{name}.md");
-        writeln!(
-            f,
-            "You are the {} session. Follow the phase brief below, for the item after it.",
-            name.to_ascii_uppercase()
-        )?;
+        if self.draft {
+            writeln!(f, "{DRAFT_FIRST_LINE}")?;
+        } else {
+            writeln!(
+                f,
+                "You are the {} session. Follow the phase brief below, for the item after it.",
+                name.to_ascii_uppercase()
+            )?;
+        }
         writeln!(f)?;
         writeln!(f, "----- {brief_file} -----")?;
         writeln!(f, "{}", self.brief)?;
@@ -698,7 +705,12 @@ impl fmt::Display for PhasePrompt {
             None => writeln!(f, "No frozen interface in the item file.")?,
         }
         writeln!(f)?;
-        if self.wrong_test && self.phase == Phase::Green {
+        if self.draft {
+            for line in DRAFT_LINES {
+                writeln!(f, "{line}")?;
+            }
+            writeln!(f)?;
+        } else if self.wrong_test && self.phase == Phase::Green {
             for line in WRONG_TEST_LINES {
                 writeln!(f, "{line}")?;
             }
@@ -1288,7 +1300,7 @@ pub fn run_red(
         base,
         timeout,
         ports,
-        false,
+        None,
         &mut NoRows,
         progress,
     )?;
@@ -1314,6 +1326,10 @@ struct RedDone {
     /// Read only when the caller asked for it, right after the RED brief.
     green_brief: Option<String>,
     tracked: Item,
+    /// Item 049: the draft started beside the RED, if any.
+    draft: Option<Started>,
+    /// Item 049: the RED session's final message, for the join note.
+    red_report: Option<String>,
 }
 impl RedDone {
     fn path(&self) -> &str {
@@ -1475,15 +1491,15 @@ fn red_steps(
     base: &str,
     timeout: Duration,
     ports: &RunPorts<'_>,
-    green: bool,
+    green: Option<&GreenPorts<'_>>,
     rows: &mut dyn Rows,
     progress: &mut dyn FnMut(&str),
 ) -> Result<RedDone, Refusal> {
     let before = Stage::BeforeBranch;
 
     // 2. Lane.
-    let red_role = match (begin.plan.item().lane(), begin.plan.red()) {
-        (Lane::Behavior, Some(role)) => role.clone(),
+    match (begin.plan.item().lane(), begin.plan.red()) {
+        (Lane::Behavior, Some(_)) => {}
         _ => {
             return Err(before.refuse(
                 &format!(
@@ -1494,8 +1510,7 @@ fn red_steps(
                 "commit it directly once its tests pass, as AGENTS.md's mechanical lane says",
             ));
         }
-    };
-    let red_role = &red_role;
+    }
 
     // 3 to 9. The checkout, read before any change (or read already, or resumed).
     let (plan, Checkout { branch, root }, resumed) = begin.checkout(base, ports.vcs)?;
@@ -1541,14 +1556,14 @@ fn red_steps(
                 "run `shipcraft init` (or update Shipcraft) so it writes .shipcraft/briefs/red.md, then run again",
             )
         })?;
-    let green_brief = if green {
+    let green_brief = if green.is_some() {
         Some(green_brief(ports)?)
     } else {
         None
     };
 
     // 11. The branch, and the facts it gives; a resumed item's branch exists already.
-    let mut tracked = match resumed {
+    let tracked = match resumed {
         Some(tracked) => tracked,
         None => {
             ports
@@ -1563,6 +1578,79 @@ fn red_steps(
             tracked
         }
     };
+
+    // Item 049: the draft beside the RED, from the commit the RED starts from.
+    let draft = green.and_then(|g| g.draft);
+    let started = draft.and_then(|draft| {
+        let ask = DraftAsk {
+            role: plan.green(),
+            prompt: PhasePrompt::new(
+                Phase::Green,
+                green_brief.as_deref().unwrap_or_default(),
+                spec,
+                path,
+            )
+            .with_draft()
+            .to_string(),
+            id,
+            timeout,
+        };
+        draft.start(&ask, progress)
+    });
+    let at = RedAt {
+        plan,
+        branch,
+        root,
+        brief,
+        green_brief,
+        tracked,
+    };
+    match red_session(at, base, timeout, ports, rows, progress) {
+        Ok(mut done) => {
+            done.draft = started;
+            Ok(done)
+        }
+        Err(refusal) => {
+            if let (Some(draft), Some(started)) = (draft, &started) {
+                draft.stop(started, progress);
+            }
+            Err(refusal)
+        }
+    }
+}
+
+/// What the RED steps read before the RED session (item 049 splits them there).
+struct RedAt {
+    plan: Plan,
+    branch: String,
+    root: PathBuf,
+    brief: String,
+    green_brief: Option<String>,
+    tracked: Item,
+}
+
+/// Item 006's steps 12 to 19: the RED session, then the RED fact.
+fn red_session(
+    at: RedAt,
+    base: &str,
+    timeout: Duration,
+    ports: &RunPorts<'_>,
+    rows: &mut dyn Rows,
+    progress: &mut dyn FnMut(&str),
+) -> Result<RedDone, Refusal> {
+    let RedAt {
+        plan,
+        branch,
+        root,
+        brief,
+        green_brief,
+        mut tracked,
+    } = at;
+    let spec = plan.item();
+    let path = spec.path().unwrap_or_default();
+    let id = spec.id();
+    // The RED steps refuse an item with no RED role before the branch.
+    let red_role = &plan.red().cloned().unwrap_or_else(|| plan.green().clone());
     let after = Stage::AfterBranch {
         base,
         branch: &branch,
@@ -1585,6 +1673,7 @@ fn red_steps(
     let how = session_how(&end, request.timeout());
     progress(&format!("orq: red ended: {how}"));
     let agent = &red_role.agent;
+    let red_report = end.final_message().map(str::to_owned);
 
     // 14. Still on the item's branch.
     let current = ports.vcs.current_branch().map_err(|e| after.tool(e))?;
@@ -1710,6 +1799,8 @@ fn red_steps(
         lock,
         green_brief,
         tracked,
+        draft: None,
+        red_report,
     })
 }
 
@@ -1733,6 +1824,8 @@ pub struct GreenPorts<'a> {
     run: &'a RunPorts<'a>,
     history: &'a dyn VcsHistory,
     check: Option<&'a dyn ShipcraftCheck>,
+    /// Item 049: the draft beside the RED and the join.
+    draft: Option<DraftPorts<'a>>,
 }
 impl<'a> GreenPorts<'a> {
     pub fn new(run: &'a RunPorts<'a>, history: &'a dyn VcsHistory) -> GreenPorts<'a> {
@@ -1740,6 +1833,7 @@ impl<'a> GreenPorts<'a> {
             run,
             history,
             check: None,
+            draft: None,
         }
     }
     /// Item 048: when a GREEN session that exited 0 within its time committed and left
@@ -1839,7 +1933,7 @@ fn green_steps(
     progress: &mut dyn FnMut(&str),
 ) -> Result<GreenDone, Refusal> {
     // 1 to 3. The RED, with the GREEN brief read before the branch.
-    let red = red_steps(begin, base, timeout, ports.run, true, rows, progress)?;
+    let red = red_steps(begin, base, timeout, ports.run, Some(ports), rows, progress)?;
     green_after_red(red, base, timeout, ports, rows, progress)
 }
 
@@ -1854,6 +1948,42 @@ fn green_after_red(
     rows: &mut dyn Rows,
     progress: &mut dyn FnMut(&str),
 ) -> Result<GreenDone, Refusal> {
+    let mut state = DraftState {
+        pending: red.draft.clone(),
+        joined: None,
+    };
+    let result = green_loop(red, base, timeout, ports, rows, progress, &mut state);
+    if let Some(draft) = ports.draft {
+        // Item 049: a refusal before the join stops the draft; after the joined GREEN's
+        // steps, the draft's folder is removed or kept.
+        if let Some(started) = &state.pending {
+            draft.stop(started, progress);
+        }
+        if let Some((started, left)) = state.joined.take() {
+            draft.after_green(&started, result.is_ok(), &left, progress);
+        }
+    }
+    result
+}
+
+/// Item 049: the draft between the RED and the joined GREEN's end.
+struct DraftState {
+    /// Started and not joined yet.
+    pending: Option<Started>,
+    /// Joined, with the paths the join left out, until the joined GREEN's steps end.
+    joined: Option<(Started, Vec<String>)>,
+}
+
+/// `green_after_red`'s steps, with the draft's join after step 4 of the first GREEN.
+fn green_loop(
+    red: RedDone,
+    base: &str,
+    timeout: Duration,
+    ports: &GreenPorts<'_>,
+    rows: &mut dyn Rows,
+    progress: &mut dyn FnMut(&str),
+    state: &mut DraftState,
+) -> Result<GreenDone, Refusal> {
     let run = ports.run;
     let history = ports.history;
     let RedDone {
@@ -1863,6 +1993,8 @@ fn green_after_red(
         lock,
         green_brief,
         mut tracked,
+        draft: _,
+        red_report,
     } = red;
     let spec = plan.item();
     let id = spec.id();
@@ -1888,6 +2020,30 @@ fn green_after_red(
         rows.ok(Some((&lock, red_commit)))
             .map_err(|e| after.tool(e))?;
 
+        // Item 049: the join, before the first GREEN; every other GREEN of a drafted run
+        // starts from the RED commit.
+        let suffix = match (ports.draft, state.pending.take()) {
+            (Some(draft), Some(started)) => {
+                let at = JoinAt {
+                    root: &root,
+                    branch: &branch,
+                    lock: &lock,
+                    path,
+                    timeout,
+                    red_report: red_report.as_deref(),
+                };
+                match draft.join(&started, &at, progress)? {
+                    Joined::Laid { note, left } => {
+                        state.joined = Some((started, left));
+                        Some(note)
+                    }
+                    Joined::Skipped => Some(RED_START_LINE.to_owned()),
+                }
+            }
+            (Some(_), None) => Some(RED_START_LINE.to_owned()),
+            (None, _) => None,
+        };
+
         // 5 and 6. The GREEN session.
         let green_role = plan.green();
         progress(&format!("orq: green started: {green_role}"));
@@ -1901,6 +2057,10 @@ fn green_after_red(
                     None => prompt.to_string(),
                 }
             }
+        };
+        let prompt = match suffix {
+            Some(suffix) => format!("{prompt}\n\n{suffix}"),
+            None => prompt,
         };
         let request = session_request(
             &*rows,
@@ -1942,6 +2102,9 @@ fn green_after_red(
                 return Err(refusal);
             }
         };
+        if let (Some(draft), Some((started, left))) = (ports.draft, state.joined.take()) {
+            draft.after_green(&started, false, &left, progress);
+        }
 
         // Item 037: the GREEN reported a wrong test; the repair, then a new GREEN.
         let at = ReportAt {
@@ -2401,3 +2564,6 @@ pub use shipped_fix::*;
 
 mod delivery;
 pub use delivery::*;
+
+mod draft;
+pub use draft::*;

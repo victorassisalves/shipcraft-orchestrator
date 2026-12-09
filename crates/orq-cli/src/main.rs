@@ -1,7 +1,7 @@
 //! `orq`: the command line entry point. A thin adapter over the core's
 //! commands (ADR-004); it holds no behavior of its own.
 
-use orq_adapter_agent::{AgentCli, ChildProcesses, SESSION_MARKER};
+use orq_adapter_agent::{AgentCli, ChildProcesses, DraftCli, SESSION_MARKER};
 use orq_adapter_git::GitCli;
 use orq_adapter_github::GhCli;
 use orq_adapter_item_files::{ItemFiles, QueueFile};
@@ -180,8 +180,10 @@ fn signal_name(signal: i32) -> &'static str {
 /// reaches the iterator before the flag is registered is read here, on the main thread,
 /// before this returns: the flag is set before the main thread can reach [`finish`].
 /// With `--notify`, the watcher also stops a running notify program (item 020).
+/// With `--draft`, the watcher stops the draft session first (item 049).
 fn watch_signals(
     agents: Arc<AgentCli>,
+    draft: Option<Arc<DraftCli>>,
     journal: Arc<JournalFiles>,
     notifier: Option<CommandNotifier>,
 ) -> std::io::Result<()> {
@@ -201,6 +203,9 @@ fn watch_signals(
         INTERRUPTED.store(true, Ordering::SeqCst);
         let code = 128 + signal;
         let text = catch_unwind(AssertUnwindSafe(|| {
+            if let Some(draft) = &draft {
+                orq_core::DraftRunner::stop(draft.as_ref());
+            }
             let session = agents.stop_session();
             if let Some(notifier) = &notifier {
                 notifier.stop();
@@ -425,6 +430,8 @@ struct Settings<'a> {
     queue: Option<&'a QueueRun>,
     /// Item 036: the `ORQ_SESSION` value `shipcraft pr` gets, the one `AgentCli` carries.
     session: &'a str,
+    /// Item 049: with `--draft`, the draft session's runner.
+    draft: Option<&'a DraftCli>,
 }
 
 /// What `orq run --queue=<file>` read and built before the run (item 026).
@@ -495,7 +502,10 @@ fn run_item(
         &git,
         session_runner,
     );
-    let green = GreenPorts::new(&ports, &git).with_check(&shipcraft);
+    let mut green = GreenPorts::new(&ports, &git).with_check(&shipcraft);
+    if let Some(draft) = settings.draft {
+        green = green.with_draft(draft, &git, &shipcraft);
+    }
     let pr = PrPorts::new(&green, pr_runner, &gh, &SystemClock);
     let journaled = JournalPorts::new(&pr, &git, journal, journal, &SystemClock);
     let resume = ResumePorts::new(&journaled, agents);
@@ -743,10 +753,47 @@ fn item_lock(
     )
 }
 
+/// Item 049: `--draft`'s refusals before the run: with `--queue`, then on a project whose
+/// `.shipcraft.toml` does not set `[roles] green_start = "beside-red"`.
+fn draft_refusal(
+    draft: bool,
+    queue: bool,
+    project: &str,
+    shipcraft: &ShipcraftCli,
+) -> Option<Refusal> {
+    if !draft {
+        return None;
+    }
+    if queue {
+        return Some(Refusal::new(
+            "orq",
+            "--draft does not run with --queue yet",
+            "a draft session needs a queue session slot of its own, which item 049b adds",
+            "run orq run again without --draft, or without --queue",
+        ));
+    }
+    let p: String = project.chars().filter(|c| !c.is_control()).collect();
+    let why = match shipcraft.draft_allowed() {
+        Ok(true) => return None,
+        Ok(false) => format!(
+            "{p}/.shipcraft.toml does not set [roles] green_start = \"beside-red\", so the AGENTS.md block does not let a GREEN start beside the RED"
+        ),
+        Err(orq_core::ToolError::Failed { detail, .. }) => clean(&detail),
+        Err(other) => clean(&format!("{other:?}")),
+    };
+    Some(Refusal::new(
+        "orq",
+        &format!("--draft needs Shipcraft's [roles] green_start = \"beside-red\" in {p}"),
+        &why,
+        "set [roles] green_start = \"beside-red\" in .shipcraft.toml on the base branch, run shipcraft init (Shipcraft 2.98.0 or later) and commit what it rewrites, or run orq run again without --draft",
+    ))
+}
+
 fn run(args: &[String]) -> ExitCode {
     let mut dry_run = false;
     let mut worktree = false;
     let mut pack = false;
+    let mut draft = false;
     let (mut ci_cap, mut review_cap) = (None, None);
     let (mut merge_wait, mut notify, mut queue) = (None, None, None);
     let mut positional = Vec::new();
@@ -759,6 +806,9 @@ fn run(args: &[String]) -> ExitCode {
             Ok(())
         } else if arg == "--pack" {
             pack = true;
+            Ok(())
+        } else if arg == "--draft" {
+            draft = true;
             Ok(())
         } else if let Some(value) = arg.strip_prefix("--ci-cap=") {
             once(&mut ci_cap, cap_value(value))
@@ -791,6 +841,12 @@ fn run(args: &[String]) -> ExitCode {
     let shipcraft = ShipcraftCli::new(path);
     let items = ItemFiles::new(path);
     if !dry_run {
+        // Item 049: `--draft` is refused with `--queue`, then without the project's opt-in,
+        // before anything else of the run.
+        if let Some(refusal) = draft_refusal(draft, queue.is_some(), project, &shipcraft) {
+            eprintln!("{refusal}");
+            return ExitCode::from(1);
+        }
         // Item 026: the `--queue` checks come first, then item 020's notify program, before
         // anything else of the run.
         let checked = match queue.map(|file| queue_refusal(project, file)).transpose() {
@@ -826,6 +882,8 @@ fn run(args: &[String]) -> ExitCode {
             .map(|spec| spec.id().to_owned())
             .unwrap_or_else(|_| item.to_owned());
         let agents = Arc::new(AgentCli::new().with_item(&session_item));
+        let draft_runner =
+            draft.then(|| Arc::new(DraftCli::new(AgentCli::new().with_item(&session_item))));
         let queue_run = spec.map(|spec| QueueRun {
             slots: SlotFiles::new(&spec.folder(), Arc::clone(&agents) as _),
             spec,
@@ -840,9 +898,15 @@ fn run(args: &[String]) -> ExitCode {
             notifier: notifier.as_ref(),
             queue: queue_run.as_ref(),
             session: &session_item,
+            draft: draft_runner.as_deref(),
         };
         let journal = Arc::new(JournalFiles::new());
-        let watched = watch_signals(Arc::clone(&agents), Arc::clone(&journal), notifier.clone());
+        let watched = watch_signals(
+            Arc::clone(&agents),
+            draft_runner.clone(),
+            Arc::clone(&journal),
+            notifier.clone(),
+        );
         if let Err(error) = watched {
             eprintln!(
                 "{}",

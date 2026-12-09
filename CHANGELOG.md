@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.22.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.21.0...shipcraft-orchestrator-v0.22.0) (2026-12-09)
+
+
+### Features
+
+* item 047, a session's folder is removed only after its process group is gone, and a killed orq's empty claude folders are swept (0.2 Flow) ([#74](https://github.com/victorassisalves/shipcraft-orchestrator/issues/74)) ([f229983](https://github.com/victorassisalves/shipcraft-orchestrator/commit/f229983de9bf92d7e041f162bd98c3ef79ec6138))
+
 ## [0.21.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.20.0...shipcraft-orchestrator-v0.21.0) (2026-12-09)
 
 

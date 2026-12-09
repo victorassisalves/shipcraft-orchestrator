@@ -42,6 +42,8 @@ This is the handover path AGENTS.md already describes for a sandboxed session: t
 
 Run the live checks in `docs/items/item-045-tmp-cut-and-live-check.md` and `docs/items/item-046-claude-sandbox.md` by hand after every codex or claude upgrade. Claude Code 2.1.332 is the lowest version checked; on any other version the live check must pass before orq runs it.
 
+On claude 2.1.332 some expectations of item 046's steps 1 and 2 differ from their first text: the line starting "Measured on claude 2.1.332" in that item's Live check says how (one Bash call per command, gh probed through `sh -c`, no `Applied restrictions` debug line, the agent adapter's claude-fake cases failing inside the sandbox, the Write tool not sandboxed).
+
 ## Samples
 
 | File | What it is |

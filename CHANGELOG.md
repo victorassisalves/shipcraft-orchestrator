@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.24.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.23.0...shipcraft-orchestrator-v0.24.0) (2026-12-09)
+
+
+### Features
+
+* item 049, `orq run --draft` starts a draft GREEN beside the RED in its own worktree and lays its changes over the RED commit (0.2 Flow) ([#78](https://github.com/victorassisalves/shipcraft-orchestrator/issues/78)) ([2f44205](https://github.com/victorassisalves/shipcraft-orchestrator/commit/2f44205433552f5972d9a2fe0f209d55c84338ec))
+
 ## [0.23.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.22.0...shipcraft-orchestrator-v0.23.0) (2026-12-09)
 
 

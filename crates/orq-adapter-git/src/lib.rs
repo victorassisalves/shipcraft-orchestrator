@@ -875,11 +875,22 @@ impl orq_core::VcsStash for GitCli {
     }
 
     fn stash_push(&self, message: &str) -> Result<(), ToolError> {
+        self.stash_push_unstaging(message, &[])
+    }
+
+    fn stash_push_unstaging(&self, message: &str, paths: &[String]) -> Result<(), ToolError> {
         // Item 037, choice 6: the stash never holds the report. A GREEN may have staged
         // it before orq moved it away; its index entry goes back to HEAD's (none), and
         // the other staged work stays staged. Item 042: in any ASCII case, as core's rule.
+        // Item 043: and each given path, literally (the report's other spellings).
         let report = format!(":(top,icase,literal){}", orq_core::WRONG_TEST_FILE);
-        self.stdout("git reset", &["reset", "-q", "--", &report])?;
+        let given: Vec<String> = paths
+            .iter()
+            .map(|path| format!(":(top,literal){path}"))
+            .collect();
+        let mut args = vec!["reset", "-q", "--", report.as_str()];
+        args.extend(given.iter().map(String::as_str));
+        self.stdout("git reset", &args)?;
         self.stdout(
             "git stash push",
             &["stash", "push", "--include-untracked", "-m", message],

@@ -177,6 +177,14 @@ pub(crate) fn repair_lines(lock: &str, red_commit: Option<Sha>) -> [String; 4] {
 pub trait WrongTestFiles {
     /// `<root>/orq-wrong-test.json`: `Ok(None)` when it does not exist.
     fn read(&self, root: &Path) -> Result<Option<WrongTestReport>, ToolError>;
+    /// Item 043: whether the first component of `path` (as git lists it, relative to
+    /// `root`) is the same file as `<root>/orq-wrong-test.json`, by the file system's
+    /// identity without following links, whatever its spelling. `Ok(false)` when either
+    /// is missing; `Err` when orq cannot tell. Default: `Ok(false)`.
+    fn is_report_file(&self, root: &Path, path: &str) -> Result<bool, ToolError> {
+        let _ = (root, path);
+        Ok(false)
+    }
     /// Item 039: read a kept report with the same checks as `read`.
     fn read_kept(&self, path: &Path) -> Result<Option<WrongTestReport>, ToolError> {
         let _ = path;
@@ -217,6 +225,13 @@ pub trait VcsStash {
     fn stash_push(&self, message: &str) -> Result<(), ToolError>;
     /// `git stash apply <stash>`, then the drop of exactly that entry.
     fn stash_restore(&self, stash: &Sha) -> Result<(), ToolError>;
+    /// Item 043: `stash_push`, after the index entry of each of `paths` (paths as git
+    /// lists them, relative to the top of the checkout, matched literally) goes back to
+    /// HEAD's. Default: `stash_push(message)`.
+    fn stash_push_unstaging(&self, message: &str, paths: &[String]) -> Result<(), ToolError> {
+        let _ = paths;
+        self.stash_push(message)
+    }
 }
 
 /// Port: `shipcraft red --redo`. Never gains a required method.

@@ -872,8 +872,7 @@ impl SessionEnd {
 
 /// Port: starts one headless agent session and waits for its end. Never gains a required method.
 pub trait AgentRunner {
-    /// `Err` only when no session ran: no process was started, or (item 044) the agent exited
-    /// at once with empty stdout because it rejected a flag orq gives it; otherwise always `Ok`.
+    /// `Err` only when no session ran: no process was started, or (items 044 and 046) the agent exited at once with empty stdout because it rejected a flag orq gives it or refused to start without a protection orq asks for; otherwise always `Ok`.
     /// In the `SessionEnd`,
     /// `exit_code()` is `None` when a signal ended the process (the timeout's kill among them),
     /// and `timed_out()` is true only when the runner's own timeout kill ended the session.

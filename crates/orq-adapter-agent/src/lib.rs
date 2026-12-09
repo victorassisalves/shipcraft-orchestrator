@@ -45,7 +45,8 @@ struct Running {
     pgid: u32,
     phase: Phase,
     agent: Agent,
-    /// Codex's `-o` folder, which a stopped `run` never removes.
+    /// The session's temporary folder (codex's `-o` folder, claude's `CLAUDE_CODE_TMPDIR`
+    /// folder), which a stopped `run` never removes.
     output: Option<PathBuf>,
     /// The session file naming this session's group, emptied once the group is gone.
     session_file: Option<PathBuf>,
@@ -59,8 +60,9 @@ struct State {
 
 impl AgentCli {
     /// Marks this runner stopped. If it is running a session: sends SIGTERM to the session's
-    /// process group, then SIGKILL to the group after 3 s if anything is left, removes codex's
-    /// `-o` folder, and returns the phase and agent ("codex" or "claude") of that session once
+    /// process group, then SIGKILL to the group after 3 s if anything is left, removes the
+    /// session's temporary folder (codex's `-o` folder, claude's `CLAUDE_CODE_TMPDIR` folder),
+    /// and returns the phase and agent ("codex" or "claude") of that session once
     /// the group is empty or the SIGKILL was sent. Returns `None` at once when no session runs,
     /// and on any call after the first. From the first call on, `run` never returns and starts
     /// no session.
@@ -109,6 +111,7 @@ impl AgentCli {
     /// keeps for its agent (item 044), with `ORQ_SESSION` set as `with_item` says.
     /// A codex child's TMPDIR is its own folder beside its -o file, and its TMPPREFIX is
     /// <that folder>/zsh, whatever orq's are (item 045).
+    /// A claude child's CLAUDE_CODE_TMPDIR is its own 0700 folder orq-c<pid>-<n> in /tmp, removed when the session ends (item 046).
     pub fn new() -> AgentCli {
         Self {
             codex: PathBuf::from("codex"),
@@ -130,6 +133,7 @@ impl AgentCli {
     }
     /// The child's base environment is exactly these variables, minus every SHIPCRAFT_* one.
     /// A codex child's TMPDIR and TMPPREFIX are then replaced by its own folder (item 045).
+    /// A claude child's CLAUDE_CODE_TMPDIR is then replaced by its own folder (item 046).
     pub fn with_environment(mut self, vars: &[(&str, &str)]) -> AgentCli {
         self.environment = Some(
             vars.iter()
@@ -150,7 +154,8 @@ impl AgentCli {
     /// The child's environment. orq's own environment is filtered by `session_keeps`
     /// (item 044); an explicit one from `with_environment` is kept exactly, minus every
     /// SHIPCRAFT_* one. A codex child's TMPDIR and TMPPREFIX are then replaced by its own
-    /// folder `tmp` (given as `tmp`) and `<tmp>/zsh` (item 045).
+    /// folder `tmp` (given as `tmp`) and `<tmp>/zsh` (item 045). A claude child's
+    /// CLAUDE_CODE_TMPDIR is then replaced by its own folder, given as `tmp` (item 046).
     fn child_environment(&self, agent: Agent, tmp: Option<&Path>) -> Vec<(OsString, OsString)> {
         let base = match &self.environment {
             Some(vars) => vars.clone(),
@@ -168,7 +173,11 @@ impl AgentCli {
             .filter(|(name, _)| name != SESSION_MARKER)
             .chain([(OsString::from(SESSION_MARKER), OsString::from(marker))])
             .collect();
-        if let Some(tmp) = tmp {
+        if let (Agent::Claude, Some(tmp)) = (agent, tmp) {
+            vars.retain(|(name, _)| name != CLAUDE_TMP_NAME);
+            vars.push((OsString::from(CLAUDE_TMP_NAME), tmp.as_os_str().to_owned()));
+        }
+        if let (Agent::Codex, Some(tmp)) = (agent, tmp) {
             vars.retain(|(name, _)| name != "TMPDIR" && name != "TMPPREFIX");
             vars.push((OsString::from("TMPDIR"), tmp.as_os_str().to_owned()));
             vars.push((
@@ -296,6 +305,20 @@ impl AgentCli {
             })?),
             Agent::Claude => None,
         };
+        let claude_tmp = match agent {
+            Agent::Codex => None,
+            Agent::Claude => Some(ClaudeTmp::create().map_err(|error| {
+                failed(
+                    agent,
+                    format!("cannot create claude's temporary directory under /tmp: {error}"),
+                )
+            })?),
+        };
+        let session_tmp: Option<PathBuf> = match (&output_dir, &claude_tmp) {
+            (Some(out), _) => Some(out.tmp()),
+            (None, Some(tmp)) => Some(tmp.path.clone()),
+            (None, None) => None,
+        };
         let program = match agent {
             Agent::Codex => &self.codex,
             Agent::Claude => &self.claude,
@@ -312,7 +335,7 @@ impl AgentCli {
             .args(&args)
             .current_dir(&dir)
             .env_clear()
-            .envs(self.child_environment(agent, output_dir.as_ref().map(OutputDir::tmp).as_deref()))
+            .envs(self.child_environment(agent, session_tmp.as_deref()))
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -322,6 +345,7 @@ impl AgentCli {
         if state.stopped {
             drop(state);
             drop(output_dir);
+            drop(claude_tmp);
             wait_forever();
         }
         let started = Instant::now();
@@ -349,7 +373,10 @@ impl AgentCli {
             pgid,
             phase: request.phase(),
             agent,
-            output: output_dir.as_ref().map(|out| out.path.clone()),
+            output: output_dir
+                .as_ref()
+                .map(|out| out.path.clone())
+                .or_else(|| claude_tmp.as_ref().map(|tmp| tmp.path.clone())),
             session_file: match &recorded {
                 Some(Ok(path)) => Some(path.clone()),
                 _ => None,
@@ -361,6 +388,7 @@ impl AgentCli {
             kill_group(pgid);
             let _ = child.wait();
             drop(output_dir);
+            drop(claude_tmp);
             return Ok(SessionEnd::new(None, false).with_error(&format!("session file: {detail}")));
         }
         let session_file = recorded.and_then(Result::ok);
@@ -370,8 +398,13 @@ impl AgentCli {
         if let Some(path) = session_file.as_ref().filter(|_| !self.is_stopped()) {
             empty_session_file(path);
         }
+        if let Some(line) = sandbox_refused(agent, &session) {
+            drop(claude_tmp);
+            return Err(sandbox_failed(&line));
+        }
         if let Some(line) = rejected_flag(agent, &session) {
             drop(output_dir);
+            drop(claude_tmp);
             return Err(flag_rejected(agent, &line));
         }
 
@@ -386,6 +419,7 @@ impl AgentCli {
             Agent::Claude => read_claude(&session),
         };
         drop(output_dir);
+        drop(claude_tmp);
         Ok(end)
     }
 }
@@ -528,7 +562,9 @@ const CODEX_CUTS: [&str; 24] = [
 ];
 
 /// Item 044: the settings every claude session gets, written by hand so the keys keep this order.
-const CLAUDE_SETTINGS: &str = r#"{"permissions":{"deny":["Bash(git push:*)","Bash(gh:*)","Bash(shipcraft pr:*)","Bash(shipcraft merge:*)","Bash(shipcraft red:*)","Bash(orq:*)","WebFetch","WebSearch","SendMessage","ListAgents","RemoteTrigger","CronCreate","PushNotification"]},"disableAllHooks":true,"disableClaudeAiConnectors":true}"#;
+/// Item 046: the last key turns on claude's sandbox for Bash commands, with no network domain,
+/// no unsandboxed command and no exempt command, and claude refuses to start without it.
+const CLAUDE_SETTINGS: &str = r#"{"permissions":{"deny":["Bash(git push:*)","Bash(gh:*)","Bash(shipcraft pr:*)","Bash(shipcraft merge:*)","Bash(shipcraft red:*)","Bash(orq:*)","WebFetch","WebSearch","SendMessage","ListAgents","RemoteTrigger","CronCreate","PushNotification"]},"disableAllHooks":true,"disableClaudeAiConnectors":true,"sandbox":{"enabled":true,"failIfUnavailable":true,"autoAllowBashIfSandboxed":false,"allowUnsandboxedCommands":false,"excludedCommands":[],"network":{"allowedDomains":[],"strictAllowlist":true}}}"#;
 
 /// Item 044: claude's entries after the model and effort: project settings only, no MCP
 /// server, no Chrome bridge, and `CLAUDE_SETTINGS`.
@@ -638,6 +674,46 @@ impl OutputDir {
     }
 }
 impl Drop for OutputDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.path);
+    }
+}
+
+/// The variable naming claude's temporary folder (item 046).
+const CLAUDE_TMP_NAME: &str = "CLAUDE_CODE_TMPDIR";
+
+/// A claude session's own 0700 folder `orq-c<pid>-<n>` directly in the canonical `/tmp`,
+/// short enough for claude to use it (item 046), removed on drop.
+struct ClaudeTmp {
+    path: PathBuf,
+}
+impl ClaudeTmp {
+    fn create() -> std::io::Result<ClaudeTmp> {
+        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let base = fs::canonicalize("/tmp")?;
+        let mut collision = None;
+        for _ in 0..100 {
+            let path = base.join(format!(
+                "orq-c{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            match fs::DirBuilder::new().mode(0o700).create(&path) {
+                Ok(()) => {
+                    let tmp = ClaudeTmp { path };
+                    // A failure here drops `tmp`, which removes the folder.
+                    fs::set_permissions(&tmp.path, fs::Permissions::from_mode(0o700))?;
+                    return Ok(tmp);
+                }
+                Err(error) if error.kind() == ErrorKind::AlreadyExists => collision = Some(error),
+                Err(error) => return Err(error),
+            }
+        }
+        Err(collision.unwrap_or_else(|| ErrorKind::AlreadyExists.into()))
+    }
+}
+impl Drop for ClaudeTmp {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.path);
     }
@@ -1014,6 +1090,41 @@ fn rejected_flag(agent: Agent, session: &Session) -> Option<String> {
                 .trim()
                 .to_owned()
         })
+}
+
+/// The first stderr line saying claude's sandbox cannot start, under `rejected_flag`'s
+/// conditions: claude refused to start without the sandbox orq asks for (item 046).
+/// Codex never gets this check: its sandbox is its own.
+fn sandbox_refused(agent: Agent, session: &Session) -> Option<String> {
+    let code = session.status.and_then(|status| status.code());
+    if agent != Agent::Claude
+        || session.timed_out
+        || code.is_none_or(|code| code == 0)
+        || !session.stdout.trim().is_empty()
+    {
+        return None;
+    }
+    session
+        .stderr
+        .lines()
+        .find(|line| line.contains("sandbox required but unavailable"))
+        .map(|line| {
+            line.chars()
+                .filter(|c| !c.is_control())
+                .collect::<String>()
+                .trim()
+                .to_owned()
+        })
+}
+
+/// The port failure for claude refusing to start without its sandbox (item 046).
+fn sandbox_failed(line: &str) -> ToolError {
+    ToolError::Failed {
+        what: "claude sandbox".into(),
+        detail: format!(
+            "claude cannot start its sandbox: {line}; orq starts claude only with its sandbox on: run orq outside any other sandbox, on macOS or on Linux with bubblewrap and socat"
+        ),
+    }
 }
 
 /// The port failure for a rejected flag (item 044).

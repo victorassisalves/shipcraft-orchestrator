@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.18.0...shipcraft-orchestrator-v0.19.0) (2026-12-09)
+
+
+### Features
+
+* item 044, the sessions orq starts get enforced cuts, not only prompt rules (0.2 Flow) ([#68](https://github.com/victorassisalves/shipcraft-orchestrator/issues/68)) ([8f3ef4a](https://github.com/victorassisalves/shipcraft-orchestrator/commit/8f3ef4a0ae7a61a50cfe8f1eb6fef294693a1373))
+
 ## [0.18.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.17.0...shipcraft-orchestrator-v0.18.0) (2026-12-09)
 
 

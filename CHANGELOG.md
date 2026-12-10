@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.28.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.27.0...shipcraft-orchestrator-v0.28.0) (2026-12-10)
+
+
+### Features
+
+* item 052, the discovery card gates a fresh start from Now (0.2 Flow) ([#84](https://github.com/victorassisalves/shipcraft-orchestrator/issues/84)) ([9200c29](https://github.com/victorassisalves/shipcraft-orchestrator/commit/9200c2932f2f51f8bd1a03d8ba56a9bbc978e770))
+
 ## [0.27.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.26.0...shipcraft-orchestrator-v0.27.0) (2026-12-10)
 
 

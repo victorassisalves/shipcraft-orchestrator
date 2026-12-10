@@ -380,9 +380,10 @@ impl AgentCli {
         };
         // Resolved before anything is created: a program not found starts nothing (item 058).
         let child_vars = self.child_environment(agent, None);
+        // The last PATH wins, as it does in `Command::envs`, so the lookup sees the child's.
         let child_path = child_vars
             .iter()
-            .find(|(name, _)| name == "PATH")
+            .rfind(|(name, _)| name == "PATH")
             .map(|(_, value)| value.as_os_str());
         let resolved = match resolve_program(program, child_path) {
             Ok(resolved) => resolved,

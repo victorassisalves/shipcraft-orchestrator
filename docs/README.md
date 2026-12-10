@@ -12,6 +12,7 @@ This folder is a snapshot taken on 2026-12-05; the roadmap's Shipped lines are a
 | `bdr/` | BDR-001: the rules the product respects whatever the implementation |
 | `specs/` | The four specs of version 0.1 (item pipeline, journal and resume, context pack, command line) and spec-05 of version 0.2 (queue, limits and area lock) |
 | `items/` | One file per item ready for a RED: discovery card, behavior, frozen interface, countable criteria |
+| `escapes/` | Defects that passed review and were found later, each with its reproduction and pre-fix sha, kept as a benchmark |
 | `architecture.md` | The blueprint explained (`architecture/blueprint.toml` is enforced by tests) |
 
 ## Reading order for a new session

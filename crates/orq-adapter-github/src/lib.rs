@@ -12,6 +12,7 @@ use std::ffi::OsString;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 const VIEW: &str = "gh pr view";
 const API: &str = "gh api";
@@ -24,8 +25,18 @@ pub struct GhCli {
     program: PathBuf,
     /// `None`: orq's own environment, read when a child starts.
     environment: Option<Vec<(OsString, OsString)>>,
+    /// Item 055: once set, no gh starts; the calling thread parks instead.
+    stop: Option<&'static AtomicBool>,
 }
 impl GhCli {
+    /// Item 055: once `stop` is set, every call that would start gh parks the calling thread
+    /// for good instead, and no gh starts. The flag is read at each call. Only for a process
+    /// whose signal watcher exits it (orq run).
+    pub fn with_stop(mut self, stop: &'static AtomicBool) -> GhCli {
+        self.stop = Some(stop);
+        self
+    }
+
     /// `gh` from PATH, run in `project`; a missing one is `Missing { program: "gh" }`.
     pub fn new(project: &Path) -> GhCli {
         Self::with_program(project, Path::new("gh"))
@@ -36,6 +47,7 @@ impl GhCli {
             project: project.to_owned(),
             program: program.to_owned(),
             environment: None,
+            stop: None,
         }
     }
     /// The children's base environment is exactly these variables, minus every `GIT_*` one,
@@ -71,6 +83,12 @@ impl GhCli {
             Some(vars) => vars.clone(),
             None => std::env::vars_os().collect(),
         };
+        // Item 055: after the signal no gh starts; the watcher ends the process.
+        if self.stop.is_some_and(|stop| stop.load(Ordering::SeqCst)) {
+            loop {
+                std::thread::park();
+            }
+        }
         let mut command = Command::new(&self.program);
         command
             .args(args)

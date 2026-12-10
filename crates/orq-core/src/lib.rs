@@ -386,6 +386,7 @@ pub struct ItemSpec {
     path: Option<String>,
     areas: Areas,
     shipped_fix: Option<ShippedFix>,
+    card: DiscoveryCard,
 }
 impl ItemSpec {
     pub fn new(id: &str, title: &str, lane: Lane, interface: Option<&str>) -> ItemSpec {
@@ -397,7 +398,17 @@ impl ItemSpec {
             path: None,
             areas: Areas::whole(),
             shipped_fix: None,
+            card: DiscoveryCard::new(false, false, false, 0),
         }
+    }
+    /// Replaces the card. `ItemSpec::new` sets `DiscoveryCard::new(false, false, false, 0)`.
+    pub fn with_card(mut self, card: DiscoveryCard) -> ItemSpec {
+        self.card = card;
+        self
+    }
+    /// The item file's discovery card (item 052).
+    pub fn card(&self) -> &DiscoveryCard {
+        &self.card
     }
     pub fn with_shipped_fix(mut self, fix: ShippedFix) -> ItemSpec {
         self.shipped_fix = Some(fix);
@@ -2516,6 +2527,8 @@ mod stale_base;
 pub use stale_base::*;
 mod lock_areas;
 pub use lock_areas::*;
+mod card;
+pub use card::*;
 mod pending;
 pub use pending::*;
 

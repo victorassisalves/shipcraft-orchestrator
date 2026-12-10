@@ -2,7 +2,9 @@
 //! core's `ItemSource` port, and the TOML queue file behind its `QueueSource` port
 //! (item 024).
 
-use orq_core::{Areas, ItemError, ItemSource, ItemSpec, Lane, ReleaseTag, ReportedAt, ShippedFix};
+use orq_core::{
+    Areas, DiscoveryCard, ItemError, ItemSource, ItemSpec, Lane, ReleaseTag, ReportedAt, ShippedFix,
+};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
@@ -163,11 +165,124 @@ fn parse(id: &str, text: &str) -> Result<ItemSpec, String> {
     let interface = interface.map(|lines| lines.join("\n").trim().to_owned());
     let areas = areas(text)?;
     let shipped_fix = shipped_fix(text, lane)?;
-    let spec = ItemSpec::new(id, title, lane, interface.as_deref()).with_areas(areas);
+    let spec = ItemSpec::new(id, title, lane, interface.as_deref())
+        .with_areas(areas)
+        .with_card(card(text));
     Ok(match shipped_fix {
         Some(fix) => spec.with_shipped_fix(fix),
         None => spec,
     })
+}
+
+/// Where the card reader is: before, inside or after a section.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Section {
+    NotSeen,
+    Inside,
+    Ended,
+}
+
+/// Item 052: the line is the heading `heading`, alone or followed by a space, trailing
+/// spaces and tabs removed.
+fn is_heading(line: &str, heading: &str) -> bool {
+    let line = line.trim_end_matches([' ', '\t']);
+    line.strip_prefix(heading)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
+}
+
+/// Item 052: the line starts with `label` and the next character is not an ASCII letter or
+/// digit; returns its text on the line (after the first `:` when there is one).
+fn bullet_text<'a>(line: &'a str, label: &str) -> Option<&'a str> {
+    let rest = line.strip_prefix(label)?;
+    if rest
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_alphanumeric())
+    {
+        return None;
+    }
+    Some(rest.split_once(':').map_or(rest, |(_, after)| after))
+}
+
+/// Item 052: 1 to 3 ASCII digits, at most one ASCII lowercase letter, `. `, then a character
+/// that is not a space.
+fn is_criterion(line: &str) -> bool {
+    let digits = line.len() - line.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    if !(1..=3).contains(&digits) {
+        return false;
+    }
+    let rest = &line[digits..];
+    let rest = rest
+        .strip_prefix(|c: char| c.is_ascii_lowercase())
+        .unwrap_or(rest);
+    rest.strip_prefix(". ")
+        .and_then(|after| after.chars().next())
+        .is_some_and(|c| c != ' ')
+}
+
+fn has_text(text: &str) -> bool {
+    text.chars().any(char::is_alphanumeric)
+}
+
+/// Item 052: the discovery card, by the rule of the item's Behavior. Never refuses.
+fn card(text: &str) -> DiscoveryCard {
+    const PROBLEM: &str = "- Problem";
+    const SIGNAL: &str = "- Success signal";
+    let mut card_section = Section::NotSeen;
+    let mut criteria_section = Section::NotSeen;
+    let (mut problem, mut signal, mut criteria) = (false, false, 0u32);
+    // The bullet whose text continues on the following indented lines: true for Problem.
+    let mut bullet: Option<bool> = None;
+    let mut fences = Fences::default();
+    for line in text.lines() {
+        if fences.fenced(line) {
+            bullet = None;
+            continue;
+        }
+        if line.starts_with("## ") {
+            bullet = None;
+            for (section, heading) in [
+                (&mut card_section, "## Discovery card"),
+                (&mut criteria_section, "## Acceptance criteria"),
+            ] {
+                *section = match *section {
+                    Section::Inside => Section::Ended,
+                    Section::NotSeen if is_heading(line, heading) => Section::Inside,
+                    other => other,
+                };
+            }
+            continue;
+        }
+        if card_section == Section::Inside {
+            let continues =
+                (line.starts_with(' ') || line.starts_with('\t')) && !line.trim().is_empty();
+            match bullet {
+                Some(is_problem) if continues => {
+                    if has_text(line) {
+                        if is_problem {
+                            problem = true;
+                        } else {
+                            signal = true;
+                        }
+                    }
+                }
+                _ => {
+                    bullet = None;
+                    if let Some(rest) = bullet_text(line, PROBLEM) {
+                        problem |= has_text(rest);
+                        bullet = Some(true);
+                    } else if let Some(rest) = bullet_text(line, SIGNAL) {
+                        signal |= has_text(rest);
+                        bullet = Some(false);
+                    }
+                }
+            }
+        }
+        if criteria_section == Section::Inside && is_criterion(line) {
+            criteria = criteria.saturating_add(1);
+        }
+    }
+    DiscoveryCard::new(card_section != Section::NotSeen, problem, signal, criteria)
 }
 
 /// Item 040: the header's `Fixes release:` and `Reported at:` lines, by the `Area:` rules

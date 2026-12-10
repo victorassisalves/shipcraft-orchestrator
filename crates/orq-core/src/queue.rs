@@ -1,5 +1,5 @@
 //! Item 022: the queue's values and its pure planner.
-use crate::{AttemptResult, JournalRow, Phase};
+use crate::{AttemptResult, DiscoveryCard, DiscoveryGap, JournalRow, Phase};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -39,6 +39,7 @@ pub struct QueueProject {
     name: String,
     wip: u32,
     path: Option<PathBuf>,
+    card_gate: bool,
 }
 impl QueueProject {
     pub fn new(name: &str, wip: u32) -> Self {
@@ -46,7 +47,17 @@ impl QueueProject {
             name: name.into(),
             wip,
             path: None,
+            card_gate: false,
         }
+    }
+    /// The queue file's `card_gate = true`: a fresh item of this project needs a complete card.
+    pub fn with_card_gate(mut self) -> QueueProject {
+        self.card_gate = true;
+        self
+    }
+    /// `false` unless `with_card_gate` was called.
+    pub fn card_gate(&self) -> bool {
+        self.card_gate
     }
     /// Sets the project's canonical folder; a second call replaces it.
     pub fn with_path(mut self, path: &Path) -> QueueProject {
@@ -151,6 +162,7 @@ pub struct ItemFacts {
     recorded_areas: Option<Areas>,
     areas: Areas,
     rows: Vec<JournalRow>,
+    card: Option<DiscoveryCard>,
 }
 impl ItemFacts {
     pub fn new(id: &str) -> Self {
@@ -164,10 +176,16 @@ impl ItemFacts {
             recorded_areas: None,
             areas: Areas::whole(),
             rows: Vec::new(),
+            card: None,
         }
     }
     pub fn id(&self) -> &str {
         &self.id
+    }
+    /// The item's card. Without it, a gated fresh start waits as `Unread`.
+    pub fn with_card(mut self, card: DiscoveryCard) -> Self {
+        self.card = Some(card);
+        self
     }
     pub fn with_worktree(mut self) -> Self {
         self.worktree = true;
@@ -291,9 +309,22 @@ pub enum WaitReason {
     NotInNow,
     StartedAlready,
     StaleBase,
-    AreaHeld { holder: String, area: String },
-    ProjectLimit { used: u32, allowed: u32 },
-    OverallLimit { used: u32, allowed: u32 },
+    AreaHeld {
+        holder: String,
+        area: String,
+    },
+    ProjectLimit {
+        used: u32,
+        allowed: u32,
+    },
+    OverallLimit {
+        used: u32,
+        allowed: u32,
+    },
+    /// Item 052: a gated project's fresh item whose discovery card has gaps.
+    Card {
+        gaps: Vec<DiscoveryGap>,
+    },
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -366,6 +397,12 @@ fn merge_item(into: &mut ItemFacts, other: &ItemFacts) {
     if into.rows.is_empty() {
         into.rows = other.rows.clone();
     }
+    // Item 052: a recorded card wins over none; among them, the first incomplete one.
+    into.card = match (into.card.take(), &other.card) {
+        (None, b) => b.clone(),
+        (Some(a), Some(b)) if a.complete() && !b.complete() => Some(b.clone()),
+        (Some(a), _) => Some(a),
+    };
 }
 
 struct MergedProject {
@@ -495,12 +532,13 @@ pub fn plan_queue(
     started_here: &[StartedHere],
 ) -> QueuePlan {
     let merged = merge_facts(facts);
-    let mut allowed_by_project: BTreeMap<&str, u32> = BTreeMap::new();
+    let mut allowed_by_project: BTreeMap<&str, (u32, bool)> = BTreeMap::new();
     for project in projects {
         let allowed = allowed_by_project
             .entry(&project.name)
-            .or_insert(project.wip);
-        *allowed = (*allowed).min(project.wip);
+            .or_insert((project.wip, false));
+        allowed.0 = allowed.0.min(project.wip);
+        allowed.1 |= project.card_gate;
     }
 
     // What is held before any entry (steps 1 and 2).
@@ -595,7 +633,7 @@ pub fn plan_queue(
 #[allow(clippy::too_many_arguments)]
 fn decide(
     entry: &QueueEntry,
-    allowed_by_project: &BTreeMap<&str, u32>,
+    allowed_by_project: &BTreeMap<&str, (u32, bool)>,
     merged: &BTreeMap<String, MergedProject>,
     limits: &QueueLimits,
     started_here: &[StartedHere],
@@ -605,7 +643,7 @@ fn decide(
 ) -> EntryState {
     let key = (entry.project.clone(), entry.item.clone());
     // 1. Unknown project.
-    let Some(&allowed) = allowed_by_project.get(entry.project.as_str()) else {
+    let Some(&(allowed, gated)) = allowed_by_project.get(entry.project.as_str()) else {
         return EntryState::Waits(WaitReason::UnknownProject);
     };
     let project = merged.get(&entry.project);
@@ -657,6 +695,22 @@ fn decide(
         .any(|here| here.start.project == entry.project && here.start.item == entry.item)
     {
         return EntryState::Waits(WaitReason::StartedAlready);
+    }
+    // 10a. The discovery card (item 052): a gated project's fresh start needs a complete one.
+    if !resume && gated {
+        match &item.card {
+            Some(card) if card.complete() => {}
+            Some(card) => {
+                return EntryState::Waits(WaitReason::Card {
+                    gaps: card.gaps().to_vec(),
+                });
+            }
+            None => {
+                return EntryState::Waits(WaitReason::Card {
+                    gaps: vec![DiscoveryGap::Unread],
+                });
+            }
+        }
     }
     // 11. The stale base.
     if !resume && project.stale_base {

@@ -766,6 +766,29 @@ fn item_lock(
     )
 }
 
+/// Item 052: `orq run --queue`'s discovery card gate. `None` when the project in the queue
+/// file is not gated, the start is not fresh, or the card is complete.
+fn card_gate_refusal(
+    spec: &QueueSpec,
+    name: &str,
+    project: &str,
+    item: &str,
+    worktree: bool,
+) -> Option<Refusal> {
+    let gated = spec
+        .projects()
+        .iter()
+        .any(|listed| listed.name() == name && listed.card_gate());
+    if !gated {
+        return None;
+    }
+    let files = ItemFiles::new(Path::new(project));
+    let git = GitCli::new(Path::new(project));
+    let base = worktree.then_some(BASE);
+    let start = orq_core::start_spec(&files, &git, &git, &files, item, base)?;
+    orq_core::card_refusal(&start, name, spec.file())
+}
+
 /// Item 049: `--draft`'s refusal before the run, on a project whose `.shipcraft.toml` does
 /// not set `[roles] green_start = "beside-red"` (item 050: `--queue` runs it too).
 fn draft_refusal(draft: bool, project: &str, shipcraft: &ShipcraftCli) -> Option<Refusal> {
@@ -863,6 +886,15 @@ fn run(args: &[String]) -> ExitCode {
                 return ExitCode::from(1);
             }
         };
+        // Item 052: a gated project's fresh item starts only with a complete discovery card,
+        // read from the file its sessions will read; checked before the item lock.
+        if let Some(refusal) = checked
+            .as_ref()
+            .and_then(|(spec, name, _)| card_gate_refusal(spec, name, project, item, worktree))
+        {
+            eprintln!("{refusal}");
+            return ExitCode::from(1);
+        }
         // Item 027: right after those checks, a `--queue` run takes its item lock. The guard
         // is never dropped: its open file keeps the lock until the process exits, however it
         // exits, and the text stays.
@@ -1599,6 +1631,12 @@ fn item_status_json(folder: &Path, project: &str, item: &ItemStatus) -> Value {
         "run_lock": run_lock,
         "run_lock_error": item.run_lock_error(),
         "last_row": item.rows().last().map_or(Value::Null, row_json),
+        "card": {
+            "complete": item.card().complete(),
+            "criteria": item.card().criteria(),
+            "gaps": item.card().gaps().iter().map(|gap| gap.name()).collect::<Vec<_>>(),
+            "text": item.card().text(),
+        },
     })
 }
 
@@ -1633,6 +1671,7 @@ fn status_json(spec: &QueueSpec, view: &StatusView) -> Value {
                 "name": name,
                 "path": project.path().display().to_string(),
                 "problem": project.problem(),
+                "card_gate": project.card_gate(),
                 "stale_base": match (project.base_state(), project.base_error()) {
                     (Some(state), _) => state.name(),
                     (None, Some(_)) => "unknown",

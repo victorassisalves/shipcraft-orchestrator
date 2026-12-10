@@ -67,6 +67,20 @@ Tags: spec, v0.2
   - Its JSON carries a schema version.
 - orq never merges (ADR-009). No session receives a write command of orq: `orq queue` refuses to run when `ORQ_SESSION` is set, and every agent session gets that variable. orq sets `ORQ_SESSION=<item id>` on `shipcraft pr`, and Shipcraft 2.97.0 passes it to the review session, its local CI and `gh` (item 036, measured). Refusals are three lines: what, why, and next.
 
+### The discovery card gate
+
+Item 052. A project's table in the queue file may set `card_gate = true` (a TOML boolean, default `false`; any other type is refused in three lines, `projects.<name>.card_gate must be a boolean`). In a gated project, a fresh item starts from Now only when its item file has a complete discovery card. Without the key, nothing below applies.
+
+- The card, read from the item file (fenced lines are never a heading, a bullet or a criterion, and end a bullet's text):
+  - a `## Discovery card` section (the heading alone or followed by a space; it ends at the next `## ` line);
+  - in it, a `- Problem` bullet and a `- Success signal` bullet, each with text: on its line after its first `:`, or on the indented lines that follow it, up to a blank line;
+  - under `## Acceptance criteria`, at least one numbered line: 1 to 3 digits, at most one lowercase letter, `. `, then text.
+  orq counts these parts; it does not judge their text. Reading the card never refuses an item file.
+- The gaps and their texts: `unread` (the item file cannot be read), `section` (`no ## Discovery card section`), `problem` (`no Problem bullet with text under ## Discovery card`), `signal` (`no Success signal bullet with text under ## Discovery card`) and `criteria` (`no numbered line under ## Acceptance criteria`).
+- The planner's step, after "started already" and before the stale base, the area lock and the limits: a fresh start (no worktree) in a gated project whose card has gaps waits, with the reason `waits: discovery card: <gaps>`. A file that cannot be read waits as `unread`. A resume, a running item and an item that waits for a person are not gated. An item that waits on its card holds nothing.
+- The queue reads the project checkout's item file, and prints `orq queue: <project> <id> waits: discovery card: <gaps>`, again only when the text changes. When the card is the only reason left and no child runs, it exits 0 with its done line.
+- A child `orq run --queue` (not `--dry-run`) of a gated project checks the file its sessions will read, before its item lock: the checkout's without `--worktree`; with `--worktree` and no item branch, the file at `main` (so a card must be committed). A missing card, a file that cannot be read at `main`, or a branch check that fails is refused in three lines (`orq refused: item <id> has no complete discovery card`), with no item lock, worktree or journal row. A run without `--queue` is never gated.
+
 ### Running by hand
 
 What a person must watch while the queue runs, from the rules above.
@@ -115,7 +129,7 @@ All criteria use fake `shipcraft`, `gh`, `git` remotes, `codex` and `claude`, as
 
 - Editing the queue from orq (add, move, remove): a person edits the file.
 - Limits and areas for a hand run without `--queue`: it counts toward work in progress only through its worktree or checked-out branch, and it takes no slot.
-- The discovery card gate, the inbox with `orq pending` and `orq answer`, the board, and fairness between projects. These are later 0.2 specs.
+- The check that the RED covers each criterion of the discovery card (item 052, Choice 9), the inbox with `orq pending` and `orq answer`, the board, and fairness between projects. These are later 0.2 specs.
 - Areas derived from the paths an item changes.
 - Moving or pulling `main`, an automatic merge, release, a daemon, and more than one machine.
 

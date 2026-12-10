@@ -579,7 +579,10 @@ impl Run<'_, '_> {
             };
             if !matches!(
                 reason,
-                WaitReason::AreaHeld { .. } | WaitReason::NoFacts | WaitReason::UnknownProject
+                WaitReason::AreaHeld { .. }
+                    | WaitReason::NoFacts
+                    | WaitReason::UnknownProject
+                    | WaitReason::Card { .. }
             ) {
                 continue;
             }

@@ -87,6 +87,7 @@ Enforced by: item 055 (E1). A hostile-environment test checks the two bounds and
 
 Rule for the base:
 - orq refuses a symlink on `refs/remotes`, on `refs/remotes/origin`, or on any part of the base name below it (each folder of `<base>` and the ref file), in the common git dir, wherever it points. It fails closed.
+- Under point 3, the same refusal covers `refs/heads` and any part of the base name below it, since the fetch's write of `refs/remotes/origin/<base>` can reach `refs/heads/<base>` through them (item 061).
 - The project's fresh items then wait for their base with item 031's existing line for a base that cannot be read, `orq queue: project <p> waits for its base: <e>; nothing fresh starts in <p> until it can be read`, and `main` never moves.
 
 Rule for `<project>.orq`:

@@ -15,3 +15,4 @@ Severity is one of crash, data_or_access, wrong_result or message. Release is th
 | [D10-poc057](D10-poc057.md): a closed stderr or stdout makes orq panic and exit 101 | 0cc585e78760 | 4e6f01e7d4ec (POC-057 B1, on main) | none (found on main) | crash | shipcraft-orchestrator-v0.1.0 | item 063 |
 | [pr8-65711026657a-F1](pr8-65711026657a-F1.md): a non-UTF-8 argument makes orq panic (exit 101) | a39c229a5727 | 65711026657a | 519d5208829d | crash | shipcraft-orchestrator-v0.1.0 | item 057 |
 | [pr27-f74be279a81f-F1](pr27-f74be279a81f-F1.md): the replay cap refusal's count is clamped to the run's cap | a39c229a5727 | f74be279a81f | f77bb62c33d6 | message | shipcraft-orchestrator-v0.2.0 | item 062 |
+| [pr46-fc32c57b9eae-F1](pr46-fc32c57b9eae-F1.md): the base fetch moves `main` through a symlinked `refs/remotes/origin` | a39c229a5727 | fc32c57b9eae | 7c763b1a5d15 | data_or_access | shipcraft-orchestrator-v0.9.0 | item 061 |

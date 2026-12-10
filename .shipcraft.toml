@@ -28,9 +28,6 @@ red = { agent = "codex", model = "gpt-6.1-sol", effort = "medium" }
 # model and effort named because item 044 stops sessions from reading ~/.claude/settings.json; the same values as before
 green = { agent = "claude", model = "opus", effort = "medium" }
 review = { agent = "codex", model = "gpt-6.1-sol", effort = "medium" }
-# POC-054 draft trial (items 049 to 051): the GREEN may start beside the RED. Revert rules: README.md, section Queue.
-# Revert: drop this line, run `shipcraft init` and commit what it rewrites, while no lock is open.
-green_start = "beside-red"
 
 [review]
 # seconds; optional project spec included in the brief: spec = "docs/spec.md"

@@ -55,10 +55,11 @@ fn snap(root: &Path) -> Vec<Stamp> {
 }
 
 const FETCH: &str = "fetch --refmap= --no-tags --no-prune --no-write-fetch-head --no-recurse-submodules --no-auto-maintenance --quiet origin +refs/heads/main:refs/remotes/origin/main";
-const READS: [&str; 6] = [
+const READS: [&str; 7] = [
     "remote get-url origin",
     "symbolic-ref --quiet refs/remotes/origin/main",
     "for-each-ref --format=%(refname) %(symref) refs/heads",
+    "rev-parse --path-format=absolute --git-common-dir",
     "rev-parse --verify --quiet refs/remotes/origin/main^{commit}",
     "rev-parse --verify --quiet refs/heads/main^{commit}",
     "rev-list --count refs/heads/main..refs/remotes/origin/main --",
@@ -201,7 +202,7 @@ fn base_state_reads_no_origin_unfetched_current_ahead_and_diverged_without_write
     let before = snap(&f.p);
     assert_eq!(f.git(&f.p).base_state("main"), Ok(BaseState::Current));
     assert_eq!(f.lines("calls"), READS);
-    assert_eq!(f.lines("envs"), [NOENV; 6]);
+    assert_eq!(f.lines("envs"), [NOENV; 7]);
     assert_eq!(snap(&f.p), before);
     f.sh(&f.p, &["commit", "--allow-empty", "-m", "local"]);
     assert_eq!(f.git(&f.p).base_state("main"), Ok(BaseState::Current));
@@ -268,6 +269,7 @@ fn fetch_updates_only_remote_main_even_with_local_branch_refmap_and_tag_config()
         "remote get-url origin",
         "symbolic-ref --quiet refs/remotes/origin/main",
         "for-each-ref --format=%(refname) %(symref) refs/heads",
+        "rev-parse --path-format=absolute --git-common-dir",
         FETCH,
     ]
     .into_iter()
@@ -280,7 +282,9 @@ fn fetch_updates_only_remote_main_even_with_local_branch_refmap_and_tag_config()
             NOENV,
             NOENV,
             NOENV,
+            NOENV,
             "0 1 credential.interactive false",
+            NOENV,
             NOENV,
             NOENV,
             NOENV,

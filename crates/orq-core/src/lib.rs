@@ -2516,6 +2516,8 @@ mod stale_base;
 pub use stale_base::*;
 mod lock_areas;
 pub use lock_areas::*;
+mod pending;
+pub use pending::*;
 
 /// The default round caps for a run.
 pub const DEFAULT_CAPS: Caps = Caps { ci: 2, review: 2 };

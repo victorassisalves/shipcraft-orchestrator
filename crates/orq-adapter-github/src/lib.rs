@@ -12,6 +12,7 @@ use std::ffi::OsString;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::sync::atomic::AtomicBool;
 
 const VIEW: &str = "gh pr view";
 const API: &str = "gh api";
@@ -26,6 +27,11 @@ pub struct GhCli {
     environment: Option<Vec<(OsString, OsString)>>,
 }
 impl GhCli {
+    /// Item 055: configure the run's stop flag (RED stub).
+    pub fn with_stop(self, _stop: &'static AtomicBool) -> GhCli {
+        self
+    }
+
     /// `gh` from PATH, run in `project`; a missing one is `Missing { program: "gh" }`.
     pub fn new(project: &Path) -> GhCli {
         Self::with_program(project, Path::new("gh"))

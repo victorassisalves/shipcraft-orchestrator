@@ -5,6 +5,7 @@ use orq_core::{ProjectStatus, Refusal, Role, Roles, ShipcraftRead, ToolError};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::AtomicBool;
 
 const CONFIG: &str = ".shipcraft.toml";
 const STATUS: &str = "shipcraft status";
@@ -16,6 +17,11 @@ pub struct ShipcraftCli {
     marker: Option<(String, String)>,
 }
 impl ShipcraftCli {
+    /// Item 055: configure the run's stop flag (RED stub).
+    pub fn with_stop(self, _stop: &'static AtomicBool) -> ShipcraftCli {
+        self
+    }
+
     /// Item 036: `shipcraft pr` runs with `<name>=<value>` in its environment, replacing an
     /// inherited value; an empty value gives `1`. `status`, `red`, `red --redo` and `check`
     /// do not get it. A later call replaces an earlier one.

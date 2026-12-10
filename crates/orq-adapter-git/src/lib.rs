@@ -9,6 +9,7 @@ use std::ffi::OsString;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::sync::atomic::AtomicBool;
 
 /// Runs `git` in the project, with every `GIT_*` variable removed from its environment
 /// and `GIT_CEILING_DIRECTORIES` set to the canonical parent of the project.
@@ -19,6 +20,11 @@ pub struct GitCli {
     environment: Option<Vec<(OsString, OsString)>>,
 }
 impl GitCli {
+    /// Item 055: configure the run's stop flag (RED stub).
+    pub fn with_stop(self, _stop: &'static AtomicBool) -> GitCli {
+        self
+    }
+
     /// `git` from PATH, with orq's environment as the base; a missing one is `Missing { program: "git" }`.
     pub fn new(project: &Path) -> GitCli {
         Self::with_program(project, Path::new("git"))

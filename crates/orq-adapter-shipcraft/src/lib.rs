@@ -146,7 +146,9 @@ impl ShipcraftRead for ShipcraftCli {
         let path = self.project.join(CONFIG);
         let text = match std::fs::read_to_string(&path) {
             Ok(text) => text,
-            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+                return Ok(None);
+            }
             Err(e) => {
                 return Err(config_failed(format!(
                     "cannot read {}: {e}",

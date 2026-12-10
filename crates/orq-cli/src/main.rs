@@ -36,6 +36,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+mod pending;
+
 const USAGE: &str = "orq: usage: orq run <project> <item> [--dry-run] | orq --version";
 /// `orq report`'s own usage line (item 019); `USAGE` stays as it is.
 const REPORT_USAGE: &str = "orq: usage: orq report <project> [<item>] [--json]";
@@ -1265,6 +1267,7 @@ fn main() -> ExitCode {
         Some("report") => report(&args[1..]),
         Some("status") => status(&args[1..]),
         Some("queue") => queue(&args[1..]),
+        Some("pending") => pending::pending(&args[1..]),
         _ => usage(),
     }
 }

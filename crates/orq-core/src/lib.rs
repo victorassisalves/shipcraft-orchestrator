@@ -2529,6 +2529,8 @@ mod lock_areas;
 pub use lock_areas::*;
 mod card;
 pub use card::*;
+mod pending;
+pub use pending::*;
 
 /// The default round caps for a run.
 pub const DEFAULT_CAPS: Caps = Caps { ci: 2, review: 2 };

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.34.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.33.0...shipcraft-orchestrator-v0.34.0) (2026-12-10)
+
+
+### Features
+
+* item 061, a symlinked ref folder holds the base, and `main` never moves (0.2 Flow) ([#103](https://github.com/victorassisalves/shipcraft-orchestrator/issues/103)) ([3031081](https://github.com/victorassisalves/shipcraft-orchestrator/commit/30310819d13db70135bc8a14dd3150ed2407ff4a))
+
 ## [0.33.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.32.0...shipcraft-orchestrator-v0.33.0) (2026-12-10)
 
 

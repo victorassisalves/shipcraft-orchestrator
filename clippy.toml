@@ -1,0 +1,4 @@
+# Item 057 (spec-06 point 1): `std::env::args` panics on an argument that is not UTF-8.
+disallowed-methods = [
+    { path = "std::env::args", reason = "it panics on an argument that is not UTF-8; read std::env::args_os and decode each argument (spec-06 point 1)" },
+]

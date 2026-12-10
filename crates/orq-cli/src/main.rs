@@ -37,6 +37,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+mod argv;
 mod pending;
 
 const USAGE: &str = "orq: usage: orq run <project> <item> [--dry-run] | orq --version";
@@ -1336,7 +1337,10 @@ fn outside_waits_json(numbers: &Numbers) -> Option<Value> {
 }
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args = match argv::decode(std::env::args_os().skip(1)) {
+        Ok(args) => args,
+        Err(code) => return code,
+    };
     match args.first().map(String::as_str) {
         Some("--version") if args.len() == 1 => {
             println!("orq {}", env!("ORQ_VERSION"));

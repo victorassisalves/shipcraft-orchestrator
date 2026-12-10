@@ -70,7 +70,7 @@ pub(crate) fn pending(args: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn usage() -> ExitCode {
+pub(crate) fn usage() -> ExitCode {
     eprintln!("{PENDING_USAGE}");
     ExitCode::from(2)
 }

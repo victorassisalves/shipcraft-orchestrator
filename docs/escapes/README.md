@@ -13,3 +13,4 @@ Severity is one of crash, data_or_access, wrong_result or message. Release is th
 | [pr8-ce87472bf484-F3](pr8-ce87472bf484-F3.md), with pr8-65711026657a-F2: a file named as the project gives ".shipcraft.toml failed" | a39c229a5727 | ce87472bf484, 65711026657a | 519d5208829d | message | shipcraft-orchestrator-v0.1.0 | item 056 |
 | [pr13-b858b2475231-F1](pr13-b858b2475231-F1.md): after SIGTERM with a blocked stderr, orq commits the RED and starts the next step | a39c229a5727 | b858b2475231 | 68d253878771 | wrong_result | shipcraft-orchestrator-v0.1.0 | item 055 |
 | [D10-poc057](D10-poc057.md): a closed stderr or stdout makes orq panic and exit 101 | 0cc585e78760 | 4e6f01e7d4ec (POC-057 B1, on main) | none (found on main) | crash | shipcraft-orchestrator-v0.1.0 | item 063 |
+| [pr8-65711026657a-F1](pr8-65711026657a-F1.md): a non-UTF-8 argument makes orq panic (exit 101) | a39c229a5727 | 65711026657a | 519d5208829d | crash | shipcraft-orchestrator-v0.1.0 | item 057 |

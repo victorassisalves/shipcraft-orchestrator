@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.26.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.25.0...shipcraft-orchestrator-v0.26.0) (2026-12-10)
+
+
+### Features
+
+* item 051, `orq report` prints each drafted item's `draft:` line and the draft trial's numbers (0.2 Flow) ([#82](https://github.com/victorassisalves/shipcraft-orchestrator/issues/82)) ([5747a92](https://github.com/victorassisalves/shipcraft-orchestrator/commit/5747a92930609df02e292c6f03368679150990a9))
+
 ## [0.25.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.24.0...shipcraft-orchestrator-v0.25.0) (2026-12-09)
 
 

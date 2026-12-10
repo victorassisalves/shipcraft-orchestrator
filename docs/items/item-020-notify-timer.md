@@ -157,7 +157,7 @@ The caps. With `with_caps(caps)`, the run uses `caps` wherever it used `CAPS` (f
 - the Why and Next lines are item 015's, unchanged.
 
 The replay cap. In the PR stage's judgment (`Judge::found`, fact 4), when the fix hook is present and the item is `Waiting` right after the replay, orq prints the line `orq: pr #<n> <url> at <h>` as today and then, with no `statuses` call and no round line:
-1. the reason is CI when `rounds().ci_failures >= caps.ci`, else review; `<k>` is that reason's count (`ci_failures` or `review`) and `<cap>` its cap;
+1. the reason is CI when `rounds().ci_failures >= caps.ci`, else review; `<k>` is the journal's count for that reason: the peak of its count (`ci_failures` or `review`) while the same fix rows are replayed with no cap, never below `rounds()` (amended by item 062, spec-06 point 8); `<cap>` is that reason's cap;
 2. the cap notice (below), with the live head `<h>`;
 3. this refusal for CI, `<k> failures` written `1 failure` when `<k>` is 1:
    - `orq refused: item <id> reached its CI round cap on PR #<n> (<k> failures in a row)`

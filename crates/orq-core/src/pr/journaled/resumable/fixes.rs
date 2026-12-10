@@ -62,12 +62,12 @@ fn ended_at(rows: &[JournalRow], item: &str, head: Sha) -> Option<(u32, AttemptR
 }
 
 impl Fixes for JournalRows<'_> {
-    fn replay(&mut self, tracked: &mut Item, head: Sha) {
+    fn replay(&mut self, tracked: &mut Item, head: Sha) -> Rounds {
         let Some(fix) = self.fix.as_mut() else {
-            return;
+            return tracked.rounds();
         };
         if fix.replayed {
-            return;
+            return tracked.rounds();
         }
         fix.replayed = true;
         let item = self.item.as_str();
@@ -84,32 +84,55 @@ impl Fixes for JournalRows<'_> {
                 _ => None,
             })
             .collect();
+        // Item 062: a twin with no cap, fed the same reports, gives the journal's peak counts.
+        // Not `Item::tracked`: a fresh tracked item is `Queued` and ignores every head.
+        let mut twin = Item {
+            lane: tracked.lane,
+            state: tracked.state,
+            tracking: Some(Tracking {
+                caps: Caps {
+                    ci: u8::MAX,
+                    review: u8::MAX,
+                },
+                head: tracked.head(),
+                rounds: tracked.rounds(),
+            }),
+        };
+        let mut peaks = tracked.rounds();
+        let mut report = |report: Report| {
+            tracked.report(report);
+            twin.report(report);
+            let counts = twin.rounds();
+            peaks.ci_failures = peaks.ci_failures.max(counts.ci_failures);
+            peaks.review = peaks.review.max(counts.review);
+        };
         for (i, &(reason, judged)) in rows.iter().enumerate() {
             // Item 016 choice 1: only the newest row of each head counts.
             if judged == head || rows[i + 1..].iter().any(|&(_, later)| later == judged) {
                 continue;
             }
-            tracked.report(Report::Head(judged));
+            report(Report::Head(judged));
             match reason {
                 // A review is judged only after CI passed.
                 FixReason::Review => {
-                    tracked.report(Report::Ci {
+                    report(Report::Ci {
                         sha: judged,
                         passed: true,
                     });
-                    tracked.report(Report::Review {
+                    report(Report::Review {
                         sha: judged,
                         approved: false,
                     });
                 }
                 _ => {
-                    tracked.report(Report::Ci {
+                    report(Report::Ci {
                         sha: judged,
                         passed: false,
                     });
                 }
             }
         }
+        peaks
     }
 
     fn ci_record(&mut self, branch: &str, head: Sha) -> Result<Option<CiRecord>, ToolError> {

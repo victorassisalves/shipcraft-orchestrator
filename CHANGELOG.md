@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.30.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.29.0...shipcraft-orchestrator-v0.30.0) (2026-12-10)
+
+
+### Features
+
+* item 054, `orq report` measures the waits outside orq per item, and says that human minutes stay not measured (0.2 Flow) ([#90](https://github.com/victorassisalves/shipcraft-orchestrator/issues/90)) ([233b6c4](https://github.com/victorassisalves/shipcraft-orchestrator/commit/233b6c408dca681cc010e943b0a03f88020b6b3e))
+
 ## [0.29.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.28.0...shipcraft-orchestrator-v0.29.0) (2026-12-10)
 
 

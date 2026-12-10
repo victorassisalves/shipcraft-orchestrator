@@ -6,7 +6,7 @@ use orq_adapter_git::GitCli;
 use orq_adapter_item_files::{ItemFiles, QueueFile};
 use orq_core::{
     ItemSource, PENDING_SCHEMA, PENDING_VERSION, PendingEntry, PendingEvidence, PendingView, Phase,
-    QueueSource, ToolError, VcsDirs, pending_view, status_view,
+    QueueSource, ToolError, VcsDirs, pending_view,
 };
 use serde_json::{Value, json};
 use std::io::Write;
@@ -52,8 +52,7 @@ pub(crate) fn pending(args: &[String]) -> ExitCode {
             return ExitCode::from(1);
         }
     };
-    let (projects, sessions, runners) = crate::gather_queue(&spec, &[]);
-    let view = status_view(&spec, &projects, &sessions, &runners);
+    let view = crate::queue_view(&spec);
     let program = std::env::current_exe()
         .and_then(std::fs::canonicalize)
         .unwrap_or_else(|_| PathBuf::from("orq"));

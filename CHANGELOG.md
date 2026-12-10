@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.33.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.32.0...shipcraft-orchestrator-v0.33.0) (2026-12-10)
+
+
+### Features
+
+* item 059, a git step that fails after it changed the repository says so (0.2 Flow) ([#101](https://github.com/victorassisalves/shipcraft-orchestrator/issues/101)) ([ee59a1e](https://github.com/victorassisalves/shipcraft-orchestrator/commit/ee59a1e5f471c08f34078e35719cf00addc7a94a))
+* item 060, a symlinked `<project>.orq` is followed, so orq knows its own worktree (0.2 Flow) ([#99](https://github.com/victorassisalves/shipcraft-orchestrator/issues/99)) ([e996436](https://github.com/victorassisalves/shipcraft-orchestrator/commit/e9964360bafb857024ad051fbb22b003d85693dc))
+* item 063, a failed write to stderr or stdout keeps orq's exit code (0.2 Flow) ([#102](https://github.com/victorassisalves/shipcraft-orchestrator/issues/102)) ([65b1b48](https://github.com/victorassisalves/shipcraft-orchestrator/commit/65b1b48212d5be298bf89957164db948826f4a22))
+
 ## [0.32.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.31.0...shipcraft-orchestrator-v0.32.0) (2026-12-10)
 
 

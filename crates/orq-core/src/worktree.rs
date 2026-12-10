@@ -70,6 +70,13 @@ pub trait Worktrees {
     fn delete_branch(&self, branch: &str, at: &Sha) -> Result<(), ToolError>;
     /// Whether the tip of the branch `branch` holds the file `path` (relative to the top folder).
     fn holds(&self, branch: &str, path: &str) -> Result<bool, ToolError>;
+    /// Item 060: `path` with its parent folder's symlinks resolved, joined with its last part,
+    /// which is never followed; `path` unchanged when the parent cannot be resolved. Two paths
+    /// name the same worktree folder when their results are equal. Never fails and runs no git.
+    /// The default is `path`.
+    fn resolve(&self, path: &Path) -> PathBuf {
+        path.to_path_buf()
+    }
 }
 /// What `ItemCheckout::run` runs: built by `run_in_worktree` only.
 #[derive(Debug, Clone, PartialEq, Eq)]

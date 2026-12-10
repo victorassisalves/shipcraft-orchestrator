@@ -521,8 +521,8 @@ impl AttemptNumbers {
 }
 
 impl ItemNumbers {
-    /// The item's block under Behavior.
-    fn write(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    /// The item's block under Behavior, with its waits outside orq (item 054) when given.
+    fn write(&self, f: &mut fmt::Formatter<'_>, waits: Option<&OutsideWaits>) -> fmt::Result {
         let in_phase = |phase: Phase| {
             self.attempts
                 .iter()
@@ -571,6 +571,9 @@ impl ItemNumbers {
         write!(f, "\n  locks orq recorded: {locks}")?;
         write!(f, "\n  total: ")?;
         self.total.write(f)?;
+        if let Some(waits) = waits {
+            waits.write(f)?;
+        }
         write!(f, "\n  human minutes: not measured")?;
         if let Some(draft) = crate::draft_trial::item_draft(self) {
             write!(f, "\n  {}", draft.line())?;
@@ -598,10 +601,14 @@ impl fmt::Display for Numbers {
             "\norq report: items {}, attempts {attempts}, skipped lines {skipped}",
             self.items.len()
         )?;
+        let waits = self.outside_waits();
+        if waits.iter().any(Option::is_some) {
+            outside_median(&waits).write(f)?;
+        }
         let delivery = self.delivery.as_ref().filter(|d| d.used());
         for (index, item) in self.items.iter().enumerate() {
             f.write_str("\n")?;
-            item.write(f)?;
+            item.write(f, waits.get(index).and_then(Option::as_ref))?;
             if let Some(joined) = delivery.and_then(|d| d.items().get(index)) {
                 joined.write(f)?;
             }

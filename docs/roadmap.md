@@ -46,7 +46,7 @@ Goal: G1. CI failure and Blocking review findings go back to the branch owner au
 
 ### Idea: Numbers per item
 Goal: G1, G2, G5. Human minutes, rounds per phase, tokens and estimated cost per item, from the first pilot item.
-- Human minutes per item
+- Human minutes per item: waits outside orq measured (item 054); effort stays not measured
 - Rounds of RED, CI and review per item, with the reason of each return
 - Tokens and estimated cost per phase
 - One text and one JSON report

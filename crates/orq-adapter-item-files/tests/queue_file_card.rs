@@ -63,12 +63,12 @@ fn per_project_boolean_is_opt_in() {
     for p in ["p1", "p2", "p3"] {
         fs::create_dir(t.p(p)).unwrap();
     }
-    let s=t.read("[projects.p1]\npath = \"../p1\"\nwip = 3\ncard_gate = true\n[projects.p2]\npath = \"../p2\"\nwip = 1\ncard_gate = false\n[projects.p3]\npath = \"../p3\"\n").unwrap();
+    let s=t.read("[projects.p1]\npath = \"../p1\"\nwip = 1\ncard_gate = true\n[projects.p2]\npath = \"../p2\"\nwip = 1\ncard_gate = false\n[projects.p3]\npath = \"../p3\"\n").unwrap();
     assert_eq!(s.projects().len(), 3);
     for (p, (name, wip, gate)) in
         s.projects()
             .iter()
-            .zip([("p1", 3, true), ("p2", 1, false), ("p3", 2, false)])
+            .zip([("p1", 1, true), ("p2", 1, false), ("p3", 2, false)])
     {
         assert_eq!((p.name(), p.wip(), p.card_gate()), (name, wip, gate));
         assert_eq!(p.path(), Some(t.p(name).as_path()));

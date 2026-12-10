@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.29.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.28.0...shipcraft-orchestrator-v0.29.0) (2026-12-10)
+
+
+### Features
+
+* item 056, a file named as the project is refused as not a Shipcraft project (0.2 Flow) ([#88](https://github.com/victorassisalves/shipcraft-orchestrator/issues/88)) ([36c5534](https://github.com/victorassisalves/shipcraft-orchestrator/commit/36c5534b622f1b461af89dbbd1a2db7c0406e5a2))
+
 ## [0.28.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.27.0...shipcraft-orchestrator-v0.28.0) (2026-12-10)
 
 

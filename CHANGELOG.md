@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.31.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.30.0...shipcraft-orchestrator-v0.31.0) (2026-12-10)
+
+
+### Features
+
+* item 055, after a signal, orq starts no new step, even with a blocked stderr (0.2 Flow) ([#91](https://github.com/victorassisalves/shipcraft-orchestrator/issues/91)) ([5ef4265](https://github.com/victorassisalves/shipcraft-orchestrator/commit/5ef42655097a4625cf229a178b98d21970f575e7))
+* item 057, a non-UTF-8 argument gets usage or a refusal, never a panic (0.2 Flow) ([#94](https://github.com/victorassisalves/shipcraft-orchestrator/issues/94)) ([686ffcd](https://github.com/victorassisalves/shipcraft-orchestrator/commit/686ffcdc348b77c886c7530d12413a296d0cc27f))
+
 ## [0.30.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.29.0...shipcraft-orchestrator-v0.30.0) (2026-12-10)
 
 

@@ -796,8 +796,22 @@ fn lock_line(line: &serde_json::Map<String, serde_json::Value>) -> Option<orq_co
     if let Some(secs) = red_to_merge {
         row = row.with_red_to_merge(secs);
     }
+    // Item 054: optional; anything but a non-negative integer is unknown, never a skip.
+    if let Some(secs) = line
+        .get("merge_at")
+        .and_then(uint)
+        .filter(|s| *s <= MAX_MERGE_AT)
+    {
+        row = row.with_merge_at(secs);
+    }
+    if let Some(secs) = line.get("waiting").and_then(uint) {
+        row = row.with_waiting(secs);
+    }
     Some(row)
 }
+
+/// The last second `Timestamp` writes (9999-12-31T23:59:59Z).
+const MAX_MERGE_AT: u64 = 253_402_300_799;
 
 /// A `merged_pr` line with every key orq reads, each with its type.
 fn pr_line(line: &serde_json::Map<String, serde_json::Value>) -> Option<orq_core::PrDelivery> {

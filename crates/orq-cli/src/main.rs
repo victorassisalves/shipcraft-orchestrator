@@ -11,10 +11,11 @@ use orq_adapter_shipcraft::ShipcraftCli;
 use orq_core::{
     AgentRunner, Areas, AttemptEnd, AttemptNumbers, AttemptResult, AttemptStart, Caps, CheckoutRun,
     Clock, DraftRunner, FixPorts, GreenPorts, ItemCheckout, ItemLockGuard, ItemNumbers, ItemRun,
-    ItemSource, JournalPorts, NOT_MEASURED, Numbers, PrPorts, QueueSource, QueueSpec, Refusal,
-    ResumePorts, RunPorts, Sha, ShipcraftPr, SlotPorts, SlottedAgents, SlottedDraft, SlottedPr,
-    Sums, Timestamp, Tokens, WallClock, WorktreePorts, interrupted_fix_refusal,
-    interrupted_pr_refusal, interrupted_refusal, interrupted_repair_refusal, take_item_lock,
+    ItemSource, JournalPorts, NOT_MEASURED, Numbers, OUTSIDE_EFFORT, OutsideWaitStart,
+    OutsideWaits, PrPorts, QueueSource, QueueSpec, Refusal, ResumePorts, RunPorts, Sha,
+    ShipcraftPr, SlotPorts, SlottedAgents, SlottedDraft, SlottedPr, Sums, Timestamp, Tokens,
+    WallClock, WorktreePorts, interrupted_fix_refusal, interrupted_pr_refusal, interrupted_refusal,
+    interrupted_repair_refusal, outside_median, take_item_lock,
 };
 use orq_core::{
     ItemHolder, ItemStatus, JournalRow, Phase, ProjectView, QueueEntry, STATUS_SCHEMA,
@@ -1245,7 +1246,7 @@ fn delivery_json(delivery: Option<&orq_core::DeliveryNumbers>) -> Value {
 /// `orq report --json`'s document, version 1 (item 019, "The JSON document"; item 041
 /// adds `"shipcraft"`).
 fn report_json(numbers: &Numbers) -> Value {
-    json!({
+    let mut doc = json!({
         "schema": "orq-report",
         "version": 1,
         "journal": numbers.path(),
@@ -1253,7 +1254,81 @@ fn report_json(numbers: &Numbers) -> Value {
         "items": numbers.items().iter().map(item_json).collect::<Vec<_>>(),
         "not_measured": NOT_MEASURED,
         "shipcraft": delivery_json(numbers.delivery()),
-    })
+    });
+    if let (Some(waits), Value::Object(map)) = (outside_waits_json(numbers), &mut doc) {
+        map.insert("outside_waits".into(), waits);
+    }
+    doc
+}
+
+/// Item 054: the `outside_waits` key, `None` when no item has an entry.
+fn outside_waits_json(numbers: &Numbers) -> Option<Value> {
+    let all = numbers.outside_waits();
+    let entries: Vec<&OutsideWaits> = all.iter().flatten().collect();
+    if entries.is_empty() {
+        return None;
+    }
+    let median = outside_median(&all);
+    let items: Vec<Value> = entries
+        .iter()
+        .map(|entry| {
+            let waits: Vec<Value> = entry
+                .waits()
+                .iter()
+                .map(|wait| {
+                    let (phase, attempt, result, lock) = match wait.start() {
+                        OutsideWaitStart::Stop {
+                            phase,
+                            attempt,
+                            result,
+                        } => (
+                            Some(phase.name()),
+                            Some(*attempt),
+                            Some(result.name()),
+                            None,
+                        ),
+                        OutsideWaitStart::Merge { lock } => (None, None, None, Some(lock.as_str())),
+                        _ => (None, None, None, None),
+                    };
+                    json!({
+                        "kind": wait.start().kind(),
+                        "phase": phase,
+                        "attempt": attempt,
+                        "result": result,
+                        "lock": lock,
+                        "from": wait.from().to_string(),
+                        "until": wait.until().map(|t| t.to_string()),
+                        "ended_by": wait.end().name(),
+                        "ms": wait.ms(),
+                    })
+                })
+                .collect();
+            json!({
+                "item": entry.item(),
+                "waits": waits,
+                "waited_ms": entry.waited_ms(),
+                "open": entry.open(),
+                "merge_waits_unknown": entry.merge_waits_unknown(),
+                "outside_actions": {
+                    "merges": entry.merges(),
+                    "reruns": entry.reruns(),
+                    "hand_repairs": entry.hand_repairs(),
+                },
+                "orq_actions": {
+                    "sessions": entry.sessions(),
+                    "repairs": entry.repairs(),
+                },
+            })
+        })
+        .collect();
+    Some(json!({
+        "median_ms": median.median_ms(),
+        "median_items": median.items(),
+        "left_out_open": median.open_items(),
+        "left_out_merge_wait_unknown": median.unknown_items(),
+        "effort_not_measured": OUTSIDE_EFFORT,
+        "items": items,
+    }))
 }
 
 fn main() -> ExitCode {

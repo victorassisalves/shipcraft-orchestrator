@@ -191,6 +191,23 @@ fn assert_item902(item: &Value) {
         json!({"item":"902","human_minutes":null,"attempts":[{"phase":"green","attempt":1,"agent":"claude","model":null,"effort":null,"pack":"none","guides":null,"reason":null,"head":null,"locks":[],"started":"2026-12-06T10:01:00.000Z","ended":"2026-12-06T10:03:20.000Z","result":"ok","wall_ms":140000,"tokens":{"input":4,"cache_read":400,"cache_write":40,"output":40,"reasoning":4},"cost_usd":0.5,"fix_commit":null}],"phases":[green902],"rounds":[],"ci_fix_rounds":0,"review_fix_rounds":0,"locks":[],"total":s902()})
     );
 }
+fn with_outside_text(text: &str, median: &str, merged: u32, waits: &str) -> String {
+    let mut out = Vec::new();
+    let mut inserted = false;
+    for line in text.split('\n') {
+        if !inserted && line == "  human minutes: not measured" {
+            out.push(waits.to_owned());
+            inserted = true;
+        }
+        out.push(line.to_owned());
+        if line.starts_with("orq report: items ") {
+            out.push(format!("orq report: waits outside orq: median {median} over {merged} merged items; left out: 0 with an open wait, 0 merged with no wait from Shipcraft (latency, not effort; a merge wait counts from the last passed CI, so it includes the review)"));
+            out.push("orq report: human minutes: not measured: orq knows when an item stopped and when it moved again, not when a person worked".into());
+        }
+    }
+    assert!(inserted);
+    out.join("\n")
+}
 #[test] // 9: text on main and a linked worktree; reads the same common journal.
 fn measured_text_joins_real_item_and_runs_shipcraft_once_in_each_checkout() {
     let c = Case::new("041-text-real");
@@ -199,9 +216,16 @@ fn measured_text_joins_real_item_and_runs_shipcraft_once_in_each_checkout() {
     fixture_fake(&c);
     let j = put(&c, REAL);
     let p = c.project.to_str().unwrap();
-    let expected = ins(
-        &TEXT_REAL_017.replace("<path>", j.to_str().unwrap()),
-        &[INS_REAL],
+    let expected = with_outside_text(
+        &ins(
+            &TEXT_REAL_017.replace("<path>", j.to_str().unwrap()),
+            &[INS_REAL],
+        ),
+        "21m 29s",
+        1,
+        r#"  wait outside orq 1: fix 1 refused at 2026-12-06T23:15:09.231Z, until the merge at 2026-12-06T23:36:39.000Z: 21m 29s
+  wait outside orq 2: merge of lock 2f681901527c, from its last passed CI at 2026-12-06T23:33:06.000Z, until the merge at 2026-12-06T23:36:39.000Z: 3m 33s
+  waits outside orq: 21m 29s in all over 2 waits, overlaps counted once; open 0; merge waits unknown 0; actions outside orq: merges 1, reruns 0, hand repairs 0; orq sessions 3, repairs 0"#,
     ) + "\n";
     successful(&report(&c, &[p, "017"]), &expected, SN);
     assert_eq!(
@@ -267,9 +291,15 @@ fn measured_edge_json_preserves_item_objects_and_text_inserts_after_human_minute
     assert_eq!(v["shipcraft"], serde_json::from_str::<Value>(SC_E).unwrap());
     successful(
         &report(&c, &[p]),
-        &(ins(
-            &TEXT_E.replace("<path>", j.to_str().unwrap()),
-            &[&format!("{E901}\n{NO_PR}"), NO_LOCK],
+        &(with_outside_text(
+            &ins(
+                &TEXT_E.replace("<path>", j.to_str().unwrap()),
+                &[&format!("{E901}\n{NO_PR}"), NO_LOCK],
+            ),
+            "unknown",
+            0,
+            r#"  wait outside orq 1: fix 1 failed at 2026-12-06T10:12:30.500Z, until the rerun at 2026-12-06T10:20:00.000Z: 7m 29s
+  waits outside orq: 7m 29s in all over 1 waits, overlaps counted once; open 0; merge waits unknown 0; actions outside orq: merges 0, reruns 1, hand repairs 0; orq sessions 6, repairs 0"#,
         ) + "\n"),
         &stderr,
     );

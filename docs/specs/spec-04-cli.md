@@ -24,7 +24,7 @@ Working name of the command: `orq`. The name is an open question.
 - `orq report <project> [<item>] [--json]`: attempts, the fix rounds orq started, attempt time, tokens and known cost per item, from the journal (item 019), and, beside each item, Shipcraft's lock and pull request numbers from `shipcraft report --json`, joined by lock (item 041), and, for a journal with a draft attempt, each drafted item's `draft:` line and the `draft trial:` lines (item 051).
 - `orq doctor`: checks agents, accounts, Shipcraft version, git and runner.
 - Every JSON output has a schema version.
-- Exit codes: 0 ok, 1 refused with a reason and a next step, 2 usage, 128 + the signal's number when orq run is interrupted by SIGINT, SIGTERM or SIGHUP (after the three-line refusal), and when `orq queue` is stopped by one of them, after its `keeps running` and `stopped by` lines on stdout, with no refusal (item 032).
+- Exit codes: 0 ok, 1 refused with a reason and a next step, 2 usage, 128 + the signal's number when orq run is interrupted by SIGINT, SIGTERM or SIGHUP (after the three-line refusal), and when `orq queue` is stopped by one of them, after its `keeps running` and `stopped by` lines on stdout, with no refusal (item 032). After the signal, `orq run` starts no new git, gh or shipcraft process and prints no new progress line; a call already running finishes. It then exits within 3 s with no session running and within 15 s with sessions (spec-06 point 4; item 055).
 - Refusals are three lines, as in Shipcraft: what was refused, why, what to do next.
 
 ### The queue commands, as shipped (0.2)

@@ -5,7 +5,7 @@ use orq_core::{ProjectStatus, Refusal, Role, Roles, ShipcraftRead, ToolError};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 const CONFIG: &str = ".shipcraft.toml";
 const STATUS: &str = "shipcraft status";
@@ -15,11 +15,27 @@ pub struct ShipcraftCli {
     program: PathBuf,
     temp_dir: Option<PathBuf>,
     marker: Option<(String, String)>,
+    /// Item 055: once set, no shipcraft starts; the calling thread parks instead.
+    stop: Option<&'static AtomicBool>,
 }
 impl ShipcraftCli {
-    /// Item 055: configure the run's stop flag (RED stub).
-    pub fn with_stop(self, _stop: &'static AtomicBool) -> ShipcraftCli {
-        self
+    /// Item 055: once `stop` is set, every call that would start shipcraft parks the calling
+    /// thread for good instead, and no shipcraft starts; a stopped `pr` writes no body. The
+    /// flag is read at each call. Only for a process whose signal watcher exits it (orq run).
+    pub fn with_stop(self, stop: &'static AtomicBool) -> ShipcraftCli {
+        Self {
+            stop: Some(stop),
+            ..self
+        }
+    }
+
+    /// Item 055: parks the calling thread for good once the stop flag is set.
+    fn gate(&self) {
+        if self.stop.is_some_and(|stop| stop.load(Ordering::SeqCst)) {
+            loop {
+                std::thread::park();
+            }
+        }
     }
 
     /// Item 036: `shipcraft pr` runs with `<name>=<value>` in its environment, replacing an
@@ -44,6 +60,7 @@ impl ShipcraftCli {
             program: program.to_owned(),
             temp_dir: None,
             marker: None,
+            stop: None,
         }
     }
     /// The body's folder goes under `dir` instead of `std::env::temp_dir()`.
@@ -172,6 +189,7 @@ impl ShipcraftRead for ShipcraftCli {
                 self.project.display()
             )));
         }
+        self.gate();
         let output = match Command::new(&self.program)
             .arg("status")
             .current_dir(&self.project)
@@ -254,6 +272,7 @@ impl ShipcraftCli {
                 format!("{} is not a directory", self.project.display()),
             ));
         }
+        self.gate();
         let output = match Command::new(&self.program)
             .arg("red")
             .args(args)
@@ -446,6 +465,7 @@ impl orq_core::ShipcraftPr for ShipcraftCli {
                 self.project.display()
             )));
         }
+        self.gate();
         let base = match &self.temp_dir {
             Some(dir) => dir.clone(),
             None => std::env::temp_dir(),
@@ -673,6 +693,7 @@ impl orq_core::ShipcraftRedo for ShipcraftCli {
                 self.project.display()
             )));
         }
+        self.gate();
         let output = match Command::new(&self.program)
             .args(["red", "--redo"])
             .current_dir(&self.project)
@@ -921,6 +942,7 @@ impl orq_core::ShipcraftReport for ShipcraftCli {
                 )));
             }
         }
+        self.gate();
         let output = match Command::new(&self.program)
             .args(["report", "--json"])
             .current_dir(&self.project)
@@ -1001,6 +1023,7 @@ impl orq_core::ShipcraftCheck for ShipcraftCli {
                 self.project.display()
             )));
         }
+        self.gate();
         let output = match Command::new(&self.program)
             .arg("check")
             .current_dir(&self.project)

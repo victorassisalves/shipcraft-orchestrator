@@ -457,6 +457,23 @@ fn slot_notice(line: &str) {
 /// checkout and kept by the journal (item 018); the caps, the merge-wait limit and the
 /// notifier the flags gave (item 020). With `--queue`, each agent session and each
 /// `shipcraft pr` call takes its slots first (item 026).
+/// `orq run`'s progress line: written to stdout under its lock, then kept by `follow`.
+/// Item 055: once the signal came, the line is not written; stdout's lock is released, the
+/// line still goes to `follow` (it reports a step already done), and the thread parks for
+/// good, so the watcher's lines are the last ones and it ends the process.
+fn progress_line(line: &str) {
+    let mut stdout = std::io::stdout().lock();
+    if INTERRUPTED.load(Ordering::SeqCst) {
+        drop(stdout);
+        follow(line);
+        wait_forever();
+    }
+    let _ = writeln!(stdout, "{line}");
+    let _ = stdout.flush();
+    drop(stdout);
+    follow(line);
+}
+
 fn run_item(
     dir: &str,
     item: &str,
@@ -467,10 +484,13 @@ fn run_item(
     progress: &mut dyn FnMut(&str),
 ) -> Result<ItemRun, Refusal> {
     let path = Path::new(dir);
-    let shipcraft = ShipcraftCli::new(path).with_session_marker(SESSION_MARKER, settings.session);
+    // Item 055: after the signal, no git, gh or shipcraft starts; the call parks.
+    let shipcraft = ShipcraftCli::new(path)
+        .with_session_marker(SESSION_MARKER, settings.session)
+        .with_stop(&INTERRUPTED);
     let items = ItemFiles::new(path);
-    let git = GitCli::new(path);
-    let gh = GhCli::new(path);
+    let git = GitCli::new(path).with_stop(&INTERRUPTED);
+    let gh = GhCli::new(path).with_stop(&INTERRUPTED);
     let slot_ports = settings.queue.map(|queue| {
         SlotPorts::new(
             &queue.slots,
@@ -953,18 +973,8 @@ fn run(args: &[String]) -> ExitCode {
         }
         let result = if worktree {
             *lock(&WORKTREE_RUN) = Some((project.to_owned(), item.to_owned()));
-            let mut progress = |line: &str| {
-                let mut stdout = std::io::stdout().lock();
-                // After a signal, the watcher's lines are the last ones (item 017).
-                if INTERRUPTED.load(Ordering::SeqCst) {
-                    return;
-                }
-                let _ = writeln!(stdout, "{line}");
-                let _ = stdout.flush();
-                drop(stdout);
-                follow(line);
-            };
-            let git = GitCli::new(path);
+            let mut progress = |line: &str| progress_line(line);
+            let git = GitCli::new(path).with_stop(&INTERRUPTED);
             let lock = JournalFiles::new();
             let checkout = Checkout {
                 agents: &agents,
@@ -974,13 +984,7 @@ fn run(args: &[String]) -> ExitCode {
             let ports = WorktreePorts::new(&items, &git, &git, &lock, &SystemClock, &checkout);
             orq_core::run_in_worktree(project, item, BASE, &ports, &mut progress)
         } else {
-            let mut progress = |line: &str| {
-                let mut stdout = std::io::stdout().lock();
-                let _ = writeln!(stdout, "{line}");
-                let _ = stdout.flush();
-                drop(stdout);
-                follow(line);
-            };
+            let mut progress = |line: &str| progress_line(line);
             run_item(
                 project,
                 item,

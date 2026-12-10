@@ -9,7 +9,7 @@ use std::ffi::OsString;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Runs `git` in the project, with every `GIT_*` variable removed from its environment
 /// and `GIT_CEILING_DIRECTORIES` set to the canonical parent of the project.
@@ -18,11 +18,27 @@ pub struct GitCli {
     program: PathBuf,
     /// `None`: orq's own environment, read when a child starts.
     environment: Option<Vec<(OsString, OsString)>>,
+    /// Item 055: once set, no git starts; the calling thread parks instead.
+    stop: Option<&'static AtomicBool>,
 }
 impl GitCli {
-    /// Item 055: configure the run's stop flag (RED stub).
-    pub fn with_stop(self, _stop: &'static AtomicBool) -> GitCli {
+    /// Item 055: once `stop` is set, every call that would start git parks the calling thread
+    /// for good instead, and no git starts; orq's signal watcher then ends the process. The
+    /// flag is read at each call. Values this one makes for another folder keep the flag.
+    /// Only for a process whose signal watcher exits it (orq run); a caller without one must
+    /// not pass a flag.
+    pub fn with_stop(mut self, stop: &'static AtomicBool) -> GitCli {
+        self.stop = Some(stop);
         self
+    }
+
+    /// Item 055: parks the calling thread for good once the stop flag is set.
+    fn gate(&self) {
+        if self.stop.is_some_and(|stop| stop.load(Ordering::SeqCst)) {
+            loop {
+                std::thread::park();
+            }
+        }
     }
 
     /// `git` from PATH, with orq's environment as the base; a missing one is `Missing { program: "git" }`.
@@ -35,6 +51,7 @@ impl GitCli {
             project: project.to_owned(),
             program: program.to_owned(),
             environment: None,
+            stop: None,
         }
     }
     /// The children's base environment is exactly these variables, minus every `GIT_*` one,
@@ -93,6 +110,7 @@ impl GitCli {
             Some(vars) => vars.clone(),
             None => std::env::vars_os().collect(),
         };
+        self.gate();
         let mut command = Command::new(&self.program);
         command
             .args(args)
@@ -150,6 +168,7 @@ impl GitCli {
             project: path.to_owned(),
             program: self.program.clone(),
             environment: self.environment.clone(),
+            stop: self.stop,
         }
     }
 
@@ -634,6 +653,7 @@ impl orq_core::Worktrees for GitCli {
             project: path.to_owned(),
             program: self.program.clone(),
             environment: self.environment.clone(),
+            stop: self.stop,
         };
         worktree.rev_parse_dir("--git-dir")
     }

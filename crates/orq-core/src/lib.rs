@@ -2501,6 +2501,7 @@ pub use pack::*;
 
 mod numbers;
 pub use numbers::*;
+mod draft_trial;
 mod slots;
 pub use slots::*;
 mod slotted;

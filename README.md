@@ -53,8 +53,27 @@ flags = ["--pack", "--ci-cap=3"]   # only --pack, --draft, --ci-cap=, --review-c
 #   that project.
 # - Set [limits] sessions = 2 (with 1, every draft ends not_started). A draft starts only when
 #   no other item of the queue holds a session at that moment. Keep "--draft" in flags until
-#   `orq report` prints `draft trial: items with a started draft 10` (that line comes with
-#   item 051); items whose draft did not start do not count.
+#   `orq report` prints `draft trial: items with a started draft` 10 or more; items whose
+#   draft did not start do not count.
+# - Revert (the two steps below) when any of these holds; each reads `orq report`:
+#   - rule 1: for any of the first 3 items, in the report's order, whose `draft:` line says
+#     `laid`, `skipped` or `apply_failed` and has a known `critical path`, that critical path
+#     is longer than the no-draft median on the `draft trial: critical path median` line, the
+#     second time there (the one right before `over <k> items with no draft`; when it is
+#     `unknown`, rule 1 cannot be read from the report) (it already includes the join time, so
+#     this is the join costing more than the time it removed);
+#   - rule 2: more than 3 of 10 items needed more after the join (`draft trial: items with a
+#     started draft that needed more after the join`);
+#   - rule 3: more than 2 wrong-test redos in 10 (`repair REDs after the join` on that line
+#     counts orq's; a redo run by hand shows only in the item's Shipcraft lines);
+#   - rule 4: an escape traces back to a draft reading the lock forced the GREEN to keep
+#     (counted by hand).
+# - Stop the trial (drop "--draft"; keep green_start) when a started draft's `draft:` line is
+#   `skipped (the draft session could not be waited for: …)`, or `skipped (the draft session
+#   ended: exit …)` and the kept draft folder shows a setup failure (a login or an env var,
+#   codex or claude missing or too old for a flag orq passes, an MCP it needs). Also check any
+#   `laid` line with `laid 0, conflicts 0`: the draft laid no path. Fix it, add "--draft" again
+#   and count the 10 by hand from the next started draft.
 # - Reverting is two steps: drop "--draft" from flags, then one mechanical commit that removes
 #   green_start from [roles], runs `shipcraft init` and commits what it rewrites, while no lock
 #   is open (`shipcraft status`: `AGENTS.md block: current`, and no `green start: beside the

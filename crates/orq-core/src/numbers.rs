@@ -386,7 +386,7 @@ impl ItemNumbers {
             .into_iter()
             .map(|(key, start, end)| AttemptNumbers::new(key, start, end))
             .collect();
-        let phases = [Phase::Red, Phase::Green, Phase::Fix]
+        let phases = [Phase::Red, Phase::Green, Phase::Fix, Phase::Draft]
             .into_iter()
             .filter(|phase| attempts.iter().any(|a| a.key().phase() == *phase))
             .map(|phase| {
@@ -571,7 +571,11 @@ impl ItemNumbers {
         write!(f, "\n  locks orq recorded: {locks}")?;
         write!(f, "\n  total: ")?;
         self.total.write(f)?;
-        write!(f, "\n  human minutes: not measured")
+        write!(f, "\n  human minutes: not measured")?;
+        if let Some(draft) = crate::draft_trial::item_draft(self) {
+            write!(f, "\n  {}", draft.line())?;
+        }
+        Ok(())
     }
 }
 
@@ -602,6 +606,7 @@ impl fmt::Display for Numbers {
                 joined.write(f)?;
             }
         }
+        crate::draft_trial::write_trial(&self.items, f)?;
         for line in NOT_MEASURED {
             write!(f, "\nnot measured: {line}")?;
         }

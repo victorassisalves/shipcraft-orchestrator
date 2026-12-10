@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.32.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.31.0...shipcraft-orchestrator-v0.32.0) (2026-12-10)
+
+
+### Features
+
+* item 058, orq resolves the agent program itself, and a found program that cannot start is Failed (0.2 Flow) ([#98](https://github.com/victorassisalves/shipcraft-orchestrator/issues/98)) ([6a13392](https://github.com/victorassisalves/shipcraft-orchestrator/commit/6a133927a782a8ce2fe61fb5b379ffa2c55cf045))
+* item 062, the replay cap refusal counts the journal's peak streak (0.2 Flow) ([#95](https://github.com/victorassisalves/shipcraft-orchestrator/issues/95)) ([4e47713](https://github.com/victorassisalves/shipcraft-orchestrator/commit/4e477131d6d5e75ab9076723b14acc9a46885511))
+* item 064, orq status and orq pending count the held item locks that orq queue counts (0.2 Flow) ([#97](https://github.com/victorassisalves/shipcraft-orchestrator/issues/97)) ([d651c80](https://github.com/victorassisalves/shipcraft-orchestrator/commit/d651c80351c5b6c1fdba0bea7237d7856eff9b18))
+
 ## [0.31.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.30.0...shipcraft-orchestrator-v0.31.0) (2026-12-10)
 
 

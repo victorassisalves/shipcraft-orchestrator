@@ -116,9 +116,13 @@ impl AgentCli {
         self.lock().stopped
     }
 
-    /// `codex` and `claude` from the PATH of the child's environment (`Missing { program: "codex" }`
-    /// or `"claude"`); the child gets the variables of orq's environment that `session_keeps`
-    /// keeps for its agent (item 044), with `ORQ_SESSION` set as `with_item` says.
+    /// `codex` and `claude`, looked up by orq before the start in the PATH of the child's
+    /// environment, skipping empty and relative entries; the child gets that PATH unchanged,
+    /// and the bare name as argv[0]. None found, no PATH, or an empty one:
+    /// `Missing { program: "codex" }` or `"claude"`. A name found that cannot start is
+    /// `Failed { what: "<agent> session", .. }` (item 058). The child gets the variables of
+    /// orq's environment that `session_keeps` keeps for its agent (item 044), with
+    /// `ORQ_SESSION` set as `with_item` says.
     /// A codex child's TMPDIR is its own folder beside its -o file, and its TMPPREFIX is
     /// <that folder>/zsh, whatever orq's are (item 045).
     /// A claude child's CLAUDE_CODE_TMPDIR is its own 0700 folder orq-c<pid>-<n> in /tmp, removed when the session ends (item 046).
@@ -131,7 +135,11 @@ impl AgentCli {
             state: Mutex::default(),
         }
     }
-    /// Runs these programs; a missing one is `Missing { program: <that path> }`.
+    /// Runs these programs. A path with a `/` is made absolute against orq's working
+    /// directory at each run (`std::path::absolute`); a name with no `/` is looked up as
+    /// `new` does. A path with no file is `Missing { program: <the absolute path> }`; a
+    /// file that exists but cannot start is `Failed { what: "<agent> session", .. }`
+    /// (item 058).
     pub fn with_programs(codex: &Path, claude: &Path) -> AgentCli {
         Self {
             codex: codex.to_owned(),
@@ -144,6 +152,8 @@ impl AgentCli {
     /// The child's base environment is exactly these variables, minus every SHIPCRAFT_* one.
     /// A codex child's TMPDIR and TMPPREFIX are then replaced by its own folder (item 045).
     /// A claude child's CLAUDE_CODE_TMPDIR is then replaced by its own folder (item 046).
+    /// Its PATH, if any, is where orq looks up a bare program name; with no PATH, orq finds
+    /// none (item 058).
     pub fn with_environment(mut self, vars: &[(&str, &str)]) -> AgentCli {
         self.environment = Some(
             vars.iter()
@@ -229,6 +239,64 @@ fn failed(agent: Agent, detail: String) -> ToolError {
     }
 }
 
+/// A program orq resolved before the start (item 058).
+struct Resolved {
+    /// The absolute path orq spawns.
+    path: PathBuf,
+    /// Found on PATH by its bare name, which stays the child's argv[0].
+    bare: bool,
+}
+
+/// Why a program could not be resolved.
+enum Unresolved {
+    /// No `/`, and nothing to start: an empty name, `.`, `..`, or no PATH entry holds it.
+    Missing,
+    /// `std::path::absolute` failed (orq's working directory cannot be read).
+    Absolute(std::io::Error),
+}
+
+/// Resolves a program to an absolute path (spec-06 point 6, item 058). A program with a `/` is
+/// made absolute against orq's working directory. A bare name is looked up in `path` (the
+/// child's PATH), skipping empty and relative entries: the first executable regular file, else
+/// the first entry where the name exists, else `Missing`. Uses nothing of `AgentCli`.
+fn resolve_program(program: &Path, path: Option<&OsStr>) -> Result<Resolved, Unresolved> {
+    use std::os::unix::fs::PermissionsExt;
+    let text = program.as_os_str().as_encoded_bytes();
+    if text.contains(&b'/') {
+        return std::path::absolute(program)
+            .map(|path| Resolved { path, bare: false })
+            .map_err(Unresolved::Absolute);
+    }
+    if text.is_empty() || text == b"." || text == b".." {
+        return Err(Unresolved::Missing);
+    }
+    let Some(path) = path.filter(|path| !path.is_empty()) else {
+        return Err(Unresolved::Missing);
+    };
+    let mut existing = None;
+    for entry in std::env::split_paths(path) {
+        if entry.as_os_str().is_empty() || !entry.is_absolute() {
+            continue;
+        }
+        let candidate = entry.join(program);
+        let Ok(metadata) = fs::metadata(&candidate) else {
+            continue;
+        };
+        if metadata.is_file() && metadata.permissions().mode() & 0o111 != 0 {
+            return Ok(Resolved {
+                path: candidate,
+                bare: true,
+            });
+        }
+        if existing.is_none() {
+            existing = Some(candidate);
+        }
+    }
+    existing
+        .map(|path| Resolved { path, bare: true })
+        .ok_or(Unresolved::Missing)
+}
+
 /// A role's model or effort, unless it is absent or blank.
 fn option(value: &Option<String>) -> Option<&str> {
     value.as_deref().filter(|text| !text.trim().is_empty())
@@ -306,6 +374,32 @@ impl AgentCli {
             }
         };
 
+        let program = match agent {
+            Agent::Codex => &self.codex,
+            Agent::Claude => &self.claude,
+        };
+        // Resolved before anything is created: a program not found starts nothing (item 058).
+        let child_vars = self.child_environment(agent, None);
+        // The last PATH wins, as it does in `Command::envs`, so the lookup sees the child's.
+        let child_path = child_vars
+            .iter()
+            .rfind(|(name, _)| name == "PATH")
+            .map(|(_, value)| value.as_os_str());
+        let resolved = match resolve_program(program, child_path) {
+            Ok(resolved) => resolved,
+            Err(Unresolved::Missing) => {
+                return Err(ToolError::Missing {
+                    program: program.to_string_lossy().into_owned(),
+                });
+            }
+            Err(Unresolved::Absolute(error)) => {
+                return Err(failed(
+                    agent,
+                    format!("cannot resolve {}: {error}", program.display()),
+                ));
+            }
+        };
+
         let output_dir = match agent {
             Agent::Codex => Some(OutputDir::create().map_err(|error| {
                 failed(
@@ -329,10 +423,6 @@ impl AgentCli {
             (None, Some(tmp)) => Some(tmp.path.clone()),
             (None, None) => None,
         };
-        let program = match agent {
-            Agent::Codex => &self.codex,
-            Agent::Claude => &self.claude,
-        };
         let args = arguments(agent, request, &dir, output_dir.as_ref());
         // Prepared before the spawn: a failure here starts no process (item 013 choice 8).
         let session_file = match request.session_dir() {
@@ -340,7 +430,10 @@ impl AgentCli {
             None => None,
         };
 
-        let mut command = Command::new(program);
+        let mut command = Command::new(&resolved.path);
+        if resolved.bare {
+            command.arg0(program);
+        }
         command
             .args(&args)
             .current_dir(&dir)
@@ -366,14 +459,24 @@ impl AgentCli {
                 if let Some(file) = session_file {
                     file.discard();
                 }
+                let path = &resolved.path;
                 if error.kind() == ErrorKind::NotFound {
-                    return Err(ToolError::Missing {
-                        program: program.to_string_lossy().into_owned(),
-                    });
+                    if fs::metadata(path).is_err() {
+                        return Err(ToolError::Missing {
+                            program: path.to_string_lossy().into_owned(),
+                        });
+                    }
+                    return Err(failed(
+                        agent,
+                        format!(
+                            "cannot start {}: {error}; the file exists, so its #! interpreter or its loader may be missing",
+                            path.display()
+                        ),
+                    ));
                 }
                 return Err(failed(
                     agent,
-                    format!("cannot start {}: {error}", program.display()),
+                    format!("cannot start {}: {error}", path.display()),
                 ));
             }
         };

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.27.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.26.0...shipcraft-orchestrator-v0.27.0) (2026-12-10)
+
+
+### Features
+
+* item 053, `orq pending`, the read-only inbox of what waits for a person (0.2 Flow) ([#85](https://github.com/victorassisalves/shipcraft-orchestrator/issues/85)) ([4e6f01e](https://github.com/victorassisalves/shipcraft-orchestrator/commit/4e6f01e7d4ecbd2fc7fe1e5507dd8b4c112ef6f5))
+
 ## [0.26.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.25.0...shipcraft-orchestrator-v0.26.0) (2026-12-10)
 
 

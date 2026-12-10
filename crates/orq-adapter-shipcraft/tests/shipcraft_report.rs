@@ -14,6 +14,8 @@ fn k2f() -> LockDelivery {
         .with_reviews(1, 2, 0)
         .with_first_review_approved(false)
         .with_red_to_merge(2737)
+        .with_merge_at(1796600199)
+        .with_waiting(213)
 }
 fn p24() -> PrDelivery {
     PrDelivery::new(24, &["2f681901527c", "607770c8f440", "dd9d9491528a"], 3, 2)
@@ -28,16 +30,22 @@ fn dfx() -> DeliveryRead {
             LockDelivery::new("607770c8f440", "feature", "merged")
                 .with_reviews(1, 1, 0)
                 .with_first_review_approved(false)
-                .with_red_to_merge(1052),
+                .with_red_to_merge(1052)
+                .with_merge_at(1796600199)
+                .with_waiting(213),
             LockDelivery::new("dd9d9491528a", "feature", "merged")
                 .with_reviews(1, 0, 0)
                 .with_first_review_approved(true)
-                .with_red_to_merge(407),
+                .with_red_to_merge(407)
+                .with_merge_at(1796600199)
+                .with_waiting(213),
             LockDelivery::new("0f3aa6f2593d", "fix", "merged")
                 .with_fixes_release("shipcraft-orchestrator-v0.2.0")
                 .with_reviews(1, 1, 0)
                 .with_first_review_approved(false)
-                .with_red_to_merge(5095),
+                .with_red_to_merge(5095)
+                .with_merge_at(1796675750)
+                .with_waiting(4222),
         ],
         vec![
             p24(),

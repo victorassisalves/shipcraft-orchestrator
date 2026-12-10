@@ -15,6 +15,8 @@ pub struct LockDelivery {
     first_review_approved: Option<bool>,
     red_to_merge: Option<u64>,
     unobserved: Vec<String>,
+    merge_at: Option<u64>,
+    waiting: Option<u64>,
 }
 impl LockDelivery {
     pub fn new(lock: &str, change_kind: &str, state: &str) -> Self {
@@ -28,7 +30,25 @@ impl LockDelivery {
             first_review_approved: None,
             red_to_merge: None,
             unobserved: vec![],
+            merge_at: None,
+            waiting: None,
         }
+    }
+    /// Shipcraft's `merge_at`, unix seconds.
+    pub fn with_merge_at(mut self, secs: u64) -> Self {
+        self.merge_at = Some(secs);
+        self
+    }
+    /// Shipcraft's `waiting`, seconds from the last passed CI to the merge.
+    pub fn with_waiting(mut self, secs: u64) -> Self {
+        self.waiting = Some(secs);
+        self
+    }
+    pub fn merge_at(&self) -> Option<u64> {
+        self.merge_at
+    }
+    pub fn waiting(&self) -> Option<u64> {
+        self.waiting
     }
     pub fn with_fixes_release(mut self, release: &str) -> Self {
         self.fixes_release = Some(release.into());

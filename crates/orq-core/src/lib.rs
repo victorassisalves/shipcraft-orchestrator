@@ -2608,6 +2608,8 @@ pub use shipped_fix::*;
 
 mod delivery;
 pub use delivery::*;
+mod outside_waits;
+pub use outside_waits::*;
 
 mod draft;
 pub use draft::*;

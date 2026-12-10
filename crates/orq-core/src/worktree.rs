@@ -391,10 +391,7 @@ impl Tree<'_, '_> {
                     "orq",
                     &format!("{} failed", clean(&what)),
                     &clean(&detail),
-                    &format!(
-                        "fix what {} reported (move or delete {w} if nothing in it is yours), then run {again} again",
-                        clean(&what)
-                    ),
+                    &self.made(&clean(&what), from.is_some()),
                 ),
                 other => before.tool(other),
             })?;
@@ -534,6 +531,43 @@ impl Tree<'_, '_> {
             clean(self.base),
             self.again()
         )
+    }
+
+    /// Item 059: the Next line of a failed `git worktree add`, from what git made before it
+    /// failed: (H) when a record holds the branch, (M) when only a new branch exists, else
+    /// today's line. A locked or prunable record, or a read that fails, keeps today's line.
+    fn made(&self, what: &str, fresh: bool) -> String {
+        let (w, b, again) = (self.w(), self.b(), self.again());
+        let today = format!(
+            "fix what {what} reported (move or delete {w} if nothing in it is yours), then run {again} again"
+        );
+        let Ok(records) = self.ports.trees.list() else {
+            return today;
+        };
+        let record = records
+            .iter()
+            .find(|record| record.branch() == Some(self.branch.as_str()));
+        match record {
+            Some(record) if record.locked().is_some() || record.prunable() => today,
+            Some(_) => {
+                let undo = if fresh {
+                    format!(
+                        "git worktree remove {w} && git branch -D {b} (this drops every commit on {b})"
+                    )
+                } else {
+                    format!("git worktree remove {w} ({b} and its commits stay)")
+                };
+                format!(
+                    "git made the worktree {w} for {b} before it failed; fix what {what} reported, then run {again} again to go on in {w}, or, to undo it: {undo}"
+                )
+            }
+            None if fresh && matches!(self.ports.vcs.branch_exists(&self.branch), Ok(true)) => {
+                format!(
+                    "git made the branch {b} before it failed, and no worktree; fix what {what} reported (move or delete {w} if nothing in it is yours), then run {again} again, which adds {w} for {b}, or, to undo it: git branch -D {b} (this drops every commit on {b})"
+                )
+            }
+            None => today,
+        }
     }
 }
 

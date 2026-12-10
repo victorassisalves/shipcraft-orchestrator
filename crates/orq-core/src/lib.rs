@@ -1083,6 +1083,18 @@ impl Stage<'_> {
     }
 }
 
+/// A failed `create_branch` (item 059): a `Failed` switch that left `branch` checked out is
+/// refused after the branch; anything else, or a read that fails, before it.
+fn switch_refusal(error: ToolError, vcs: &dyn VcsRead, base: &str, branch: &str) -> Refusal {
+    let made = matches!(error, ToolError::Failed { .. })
+        && vcs.current_branch().is_ok_and(|current| current == branch);
+    if made {
+        Stage::AfterBranch { base, branch }.tool(error)
+    } else {
+        Stage::BeforeBranch.tool(error)
+    }
+}
+
 /// `item-<id>-<slug>.md` with a non-empty slug: the slug.
 fn slug<'p>(file_name: &'p str, id: &str) -> Option<&'p str> {
     file_name
@@ -1593,7 +1605,7 @@ fn red_steps(
             ports
                 .vcs_write
                 .create_branch(&branch)
-                .map_err(|e| before.tool(e))?;
+                .map_err(|e| switch_refusal(e, ports.vcs, base, &branch))?;
             let mut tracked = Item::tracked(Lane::Behavior, rows.caps());
             progress(&format!("orq: item {id}: {}", spec.title()));
             progress(&format!("orq: branch {branch} created from {base}"));

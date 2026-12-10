@@ -4,7 +4,7 @@ This folder records defects that got past orq's RED, GREEN and review and were f
 
 Why: each fix can later be reverted on a copy of the repository. The pre-fix sha and the reproduction then give a benchmark of real defects, and a new review or test method can be scored on whether it catches them. So a record keeps its reproduction and its pre-fix sha after the fix lands.
 
-A record is `<escape id>.md`. The id is `pr<PR number>-<probe sha, 12 hex>-F<finding>`. When two findings are one defect, one record holds both and the table names both.
+A record is `<escape id>.md`. The id is `pr<PR number>-<probe sha, 12 hex>-F<finding>`. When two findings are one defect, one record holds both and the table names both. A defect found by a POC run on main has the id `<defect key>-poc<POC number>`; its Probe sha is the main the POC ran on, and its PR final sha is `none (found on main)`.
 
 Severity is one of crash, data_or_access, wrong_result or message. Release is the first release that shipped the defect, the tag the fixing item's `Fixes release:` line names.
 
@@ -12,3 +12,4 @@ Severity is one of crash, data_or_access, wrong_result or message. Release is th
 |---|---|---|---|---|---|---|
 | [pr8-ce87472bf484-F3](pr8-ce87472bf484-F3.md), with pr8-65711026657a-F2: a file named as the project gives ".shipcraft.toml failed" | a39c229a5727 | ce87472bf484, 65711026657a | 519d5208829d | message | shipcraft-orchestrator-v0.1.0 | item 056 |
 | [pr13-b858b2475231-F1](pr13-b858b2475231-F1.md): after SIGTERM with a blocked stderr, orq commits the RED and starts the next step | a39c229a5727 | b858b2475231 | 68d253878771 | wrong_result | shipcraft-orchestrator-v0.1.0 | item 055 |
+| [D10-poc057](D10-poc057.md): a closed stderr or stdout makes orq panic and exit 101 | 0cc585e78760 | 4e6f01e7d4ec (POC-057 B1, on main) | none (found on main) | crash | shipcraft-orchestrator-v0.1.0 | item 063 |

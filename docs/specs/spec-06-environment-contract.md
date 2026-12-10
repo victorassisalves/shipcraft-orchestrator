@@ -4,7 +4,7 @@ Tags: spec, v0.2
 
 What orq promises in a hostile but legal environment: odd argv bytes, symlinks, failing hooks, signals, relative paths, and files where folders are expected. The contract is the oracle for a hostile-environment matrix: each rule below says what a test checks.
 
-On 2026-12-09 the owner accepted every recommended default of the contract draft. Each point gives the rule as decided, what main `a39c229` does that breaks it, and the item that enforces it. The escapes are defects that passed review and were found later by a probe; each was rechecked on main `a39c229`, which is the pre-fix sha for every one of them. Every enforcing item fixes shipped behavior, so its RED runs `shipcraft red --fix` with the release that shipped the defect.
+On 2026-12-09 the owner accepted every recommended default of the contract draft. Each point gives the rule as decided, what main `a39c229` does that breaks it, and the item that enforces it. The escapes are defects that passed review and were found later by a probe; each was rechecked on main `a39c229`, which is the pre-fix sha for every one of them except D10-poc057, whose record names its own. Every enforcing item fixes shipped behavior, so its RED runs `shipcraft red --fix` with the release that shipped the defect.
 
 | Item | Escapes | Point |
 |---|---|---|
@@ -16,6 +16,7 @@ On 2026-12-09 the owner accepted every recommended default of the contract draft
 | 060 (E6): a symlinked `<project>.orq` | pr24-8caf67c1f4fc-F1 | 5 |
 | 061 (E7): a symlinked `refs/remotes/origin` holds the base, and `main` never moves | pr46-fc32c57b9eae-F1 | 5 |
 | 062 (E8): the replay cap refusal counts the journal | pr27-f74be279a81f-F1 | 8 |
+| 063 (D10-poc057): a closed stderr or stdout keeps orq's exit code | D10-poc057 | 1 |
 
 Line numbers below are at `a39c229`.
 
@@ -32,7 +33,7 @@ Rule:
 
 Today: any non-UTF-8 argument panics in `std::env::args()` before dispatch and orq exits 101 (`crates/orq-cli/src/main.rs:1226`; pr8-65711026657a-F1).
 
-Enforced by: item 057 (E3), including the clippy ban. Item 057 freezes the refusal's three lines.
+Enforced by: item 057 (E3), including the clippy ban, for argv; item 063 (D10-poc057) for a failed write to stderr or stdout. Item 057 freezes the refusal's three lines.
 
 ### 2. A refusal describes the state it leaves
 

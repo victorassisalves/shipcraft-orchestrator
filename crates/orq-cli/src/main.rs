@@ -20,10 +20,10 @@ use orq_core::{
 use orq_core::{
     ItemHolder, ItemStatus, JournalRow, Phase, ProjectView, QueueEntry, STATUS_SCHEMA,
     STATUS_VERSION, SlotKind, SlotProbe, SlotState, StatusPorts, StatusView, gather_project,
-    status_view,
+    gather_unlisted, status_view, status_view_locks_unlisted,
 };
 use orq_core::{
-    QueueFacts, QueueFactsRead, QueuePorts, QueueStop, queue_facts_of, queue_loop,
+    ItemLockList, QueueFacts, QueueFactsRead, QueuePorts, QueueStop, queue_facts_of, queue_loop,
     queue_session_refusal,
 };
 use serde_json::{Map, Value, json};
@@ -1379,8 +1379,7 @@ fn status(args: &[String]) -> ExitCode {
             return ExitCode::from(1);
         }
     };
-    let (projects, sessions, runners) = gather_queue(&spec, &[]);
-    let view = status_view(&spec, &projects, &sessions, &runners);
+    let view = queue_view(&spec);
     let text = if json {
         serde_json::to_string_pretty(&status_json(&spec, &view)).unwrap_or_default()
     } else {
@@ -1396,6 +1395,26 @@ fn status(args: &[String]) -> ExitCode {
 fn status_usage() -> ExitCode {
     eprintln!("{STATUS_USAGE}");
     ExitCode::from(2)
+}
+
+/// The view `orq status` and `orq pending` read: the queue file's projects gathered with the
+/// held item locks of its folder, as the loop gathers them (item 064). When the locks cannot
+/// be listed, the view fails closed, as the loop does.
+pub(crate) fn queue_view(spec: &QueueSpec) -> StatusView {
+    match ItemLockFiles::new(&spec.folder()).held_items() {
+        Ok(held) => {
+            let extra: Vec<(&str, &str)> = held
+                .iter()
+                .map(|(project, item)| (project.as_str(), item.as_str()))
+                .collect();
+            let (projects, sessions, runners) = gather_queue(spec, &extra);
+            status_view(spec, &projects, &sessions, &runners)
+        }
+        Err(e) => {
+            let (projects, sessions, runners) = gather_queue(spec, &[]);
+            status_view_locks_unlisted(spec, &projects, &sessions, &runners, &e)
+        }
+    }
 }
 
 /// Gathers every project of the queue file and probes its slots, all without writing
@@ -1438,12 +1457,14 @@ impl orq_core::BaseFetch for GitBaseFetch {
 }
 
 /// `gather_queue`'s project part: every project of the queue file, read without writing and
-/// with no slot probe (items 028 and 030).
+/// with no slot probe (items 028 and 030), then each project of `extra` the file does not
+/// name, as a project that cannot be read (items 030 and 064).
 fn gather_projects(spec: &QueueSpec, extra: &[(&str, &str)]) -> Vec<ProjectView> {
     let folder = spec.folder();
     let item_locks = ItemLockFiles::new(&folder);
     let journal = JournalFiles::new();
-    spec.projects()
+    let mut views: Vec<ProjectView> = spec
+        .projects()
         .iter()
         .map(|project| {
             let name = project.name();
@@ -1469,7 +1490,24 @@ fn gather_projects(spec: &QueueSpec, extra: &[(&str, &str)]) -> Vec<ProjectView>
                     .with_base_read(&git),
             )
         })
-        .collect()
+        .collect();
+    // A held item lock of a project the file no longer names (for example removed while
+    // its run goes on) still counts toward overall work in progress, but its facts cannot
+    // be gathered: fail closed, as for a project that cannot be read.
+    let mut unlisted: Vec<(&str, Vec<&str>)> = Vec::new();
+    for (project, item) in extra {
+        if spec.projects().iter().any(|p| p.name() == *project) {
+            continue;
+        }
+        match unlisted.iter_mut().find(|(p, _)| p == project) {
+            Some((_, items)) => items.push(item),
+            None => unlisted.push((project, vec![item])),
+        }
+    }
+    for (project, items) in unlisted {
+        views.push(gather_unlisted(project, &items, &item_locks));
+    }
+    views
 }
 
 /// The queue's facts: item 028's gathering, without slot probes, through `queue_facts_of`
@@ -1481,33 +1519,7 @@ impl QueueFacts for GatheredFacts {
             .iter()
             .map(|(project, item)| (project.as_str(), item.as_str()))
             .collect();
-        let mut read = queue_facts_of(&gather_projects(spec, &extra));
-        // A held item lock of a project the file no longer names (for example removed
-        // while its run goes on) still counts toward overall work in progress, but its
-        // facts cannot be gathered: fail closed, as for a project that cannot be read.
-        let mut orphans: Vec<(&str, Vec<&str>)> = Vec::new();
-        for (project, item) in &extra {
-            if spec.projects().iter().any(|p| p.name() == *project) {
-                continue;
-            }
-            match orphans.iter_mut().find(|(p, _)| p == project) {
-                Some((_, items)) => items.push(item),
-                None => orphans.push((project, vec![item])),
-            }
-        }
-        for (project, items) in orphans {
-            let which = match items[..] {
-                [one] => format!("item {one}"),
-                _ => format!("items {}", items.join(", ")),
-            };
-            read = read.with_problem(
-                project,
-                &format!(
-                    "the queue file does not name it, but it holds the item lock of {which}, so its work in progress cannot be gathered"
-                ),
-            );
-        }
-        read
+        queue_facts_of(&gather_projects(spec, &extra))
     }
 }
 
@@ -1816,5 +1828,6 @@ fn status_json(spec: &QueueSpec, view: &StatusView) -> Value {
         "projects": projects,
         "slots": {"sessions": slots(SlotKind::Session), "runners": slots(SlotKind::Runner)},
         "entries": entries,
+        "item_locks_error": view.item_locks_error(),
     })
 }

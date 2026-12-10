@@ -290,6 +290,8 @@ pub struct ProjectView {
     base_state: Option<crate::BaseState>,
     base_error: Option<String>,
     card_gate: bool,
+    /// A project the queue file does not name, gathered from its held item locks (item 064).
+    unlisted: bool,
 }
 impl ProjectView {
     /// The project's `QueueProject::card_gate()`.
@@ -393,7 +395,15 @@ fn probe_item_lock(
     project: &str,
     id: &str,
 ) -> (Option<ItemLockState>, Option<String>) {
-    match ports.item_locks.probe(project, id) {
+    probe_lock(ports.item_locks, project, id)
+}
+
+fn probe_lock(
+    locks: &dyn ItemLocks,
+    project: &str,
+    id: &str,
+) -> (Option<ItemLockState>, Option<String>) {
+    match locks.probe(project, id) {
         Ok(state) => (state, None),
         Err(e) => (None, Some(tool(&e))),
     }
@@ -587,6 +597,7 @@ pub fn gather_project(
         base_state: None,
         base_error: None,
         card_gate: project.card_gate(),
+        unlisted: false,
     };
     match read_project(project, ids, ports) {
         Ok(read) => {
@@ -603,22 +614,60 @@ pub fn gather_project(
             }
         }
         Err(problem) => {
-            let mut sorted: Vec<&str> = ids.to_vec();
-            sorted.sort_unstable();
-            sorted.dedup();
-            view.items = sorted
-                .into_iter()
-                .map(|id| {
-                    let mut item = ItemStatus::bare(id);
-                    (item.item_lock, item.item_lock_error) =
-                        probe_item_lock(ports, project.name(), id);
-                    item
-                })
-                .collect();
+            view.items = probed_bare(ports.item_locks, project.name(), ids);
             view.problem = Some(problem);
         }
     }
     view
+}
+
+/// Each id (sorted, deduplicated) as a bare item with its item-lock probe.
+fn probed_bare(locks: &dyn ItemLocks, project: &str, ids: &[&str]) -> Vec<ItemStatus> {
+    let mut sorted: Vec<&str> = ids.to_vec();
+    sorted.sort_unstable();
+    sorted.dedup();
+    sorted
+        .into_iter()
+        .map(|id| {
+            let mut item = ItemStatus::bare(id);
+            (item.item_lock, item.item_lock_error) = probe_lock(locks, project, id);
+            item
+        })
+        .collect()
+}
+
+/// Item 064: the problem of a project the queue file does not name while it holds the item
+/// locks of `ids` (item 030's text, moved from `orq-cli` unchanged).
+pub fn unlisted_problem(ids: &[&str]) -> String {
+    let which = match ids {
+        [one] => format!("item {one}"),
+        _ => format!("items {}", ids.join(", ")),
+    };
+    format!(
+        "the queue file does not name it, but it holds the item lock of {which}, so its work in \
+         progress cannot be gathered"
+    )
+}
+
+/// Item 064: the view of such a project: empty path, limit 0, each id (sorted, deduplicated)
+/// with its item-lock probe through `locks.probe`, and `unlisted_problem` of those ids.
+/// It calls nothing but `locks.probe`.
+pub fn gather_unlisted(name: &str, ids: &[&str], locks: &dyn ItemLocks) -> ProjectView {
+    let items = probed_bare(locks, name, ids);
+    let sorted: Vec<&str> = items.iter().map(|item| item.id.as_str()).collect();
+    let problem = unlisted_problem(&sorted);
+    ProjectView {
+        name: name.into(),
+        path: PathBuf::new(),
+        wip: 0,
+        problem: Some(problem),
+        items,
+        main_branch: None,
+        base_state: None,
+        base_error: None,
+        card_gate: false,
+        unlisted: true,
+    }
 }
 
 /// One queue entry as the view shows it (item 028).
@@ -711,8 +760,14 @@ pub struct StatusView {
     in_progress: Vec<(String, String)>,
     sessions: Vec<SlotState>,
     runners: Vec<SlotState>,
+    /// Why the held item locks cannot be listed (item 064).
+    item_locks_error: Option<String>,
 }
 impl StatusView {
+    /// Item 064: why the held item locks cannot be listed; `None` from `status_view`.
+    pub fn item_locks_error(&self) -> Option<&str> {
+        self.item_locks_error.as_deref()
+    }
     pub fn file(&self) -> &Path {
         &self.file
     }
@@ -734,14 +789,14 @@ impl StatusView {
         &self.in_progress
     }
     pub fn wip_used(&self) -> Option<u32> {
-        if self.unread {
+        if self.unread || self.item_locks_error.is_some() {
             return None;
         }
         Some(count(self.in_progress.len()))
     }
     pub fn project_wip_used(&self, name: &str) -> Option<u32> {
         let project = self.projects.iter().find(|project| project.name == name)?;
-        if project.problem.is_some() {
+        if project.problem.is_some() || self.item_locks_error.is_some() {
             return None;
         }
         Some(count(
@@ -806,7 +861,18 @@ impl fmt::Display for StatusView {
             self.slots_used(SlotKind::Runner),
             self.limits.runners()
         ));
+        if let Some(error) = &self.item_locks_error {
+            lines.push(format!("item locks cannot be listed: {}", shown(error)));
+        }
         for (project, allowed) in self.projects.iter().zip(&self.allowed) {
+            if project.unlisted {
+                lines.push(format!(
+                    "project {}: cannot be read: {}",
+                    shown(&project.name),
+                    shown(project.problem.as_deref().unwrap_or_default())
+                ));
+                continue;
+            }
             let head = format!(
                 "project {} {}",
                 shown(&project.name),
@@ -830,7 +896,12 @@ impl fmt::Display for StatusView {
                     format!("{} ({})", shown(id), shown(&areas))
                 })
                 .collect();
-            let mut line = format!("{head}: work in progress {} of {allowed}", held.len());
+            let used = if self.item_locks_error.is_some() {
+                "?".to_string()
+            } else {
+                held.len().to_string()
+            };
+            let mut line = format!("{head}: work in progress {used} of {allowed}");
             if !held.is_empty() {
                 line.push_str(": ");
                 line.push_str(&held.join(", "));
@@ -986,6 +1057,7 @@ fn status_entry(
     planned: &PlannedEntry,
     project: Option<&ProjectView>,
     first_unread: Option<&str>,
+    locks_unlisted: bool,
 ) -> StatusEntry {
     let entry = planned.entry();
     let item = project.and_then(|project| project.item(entry.item()));
@@ -1022,6 +1094,11 @@ fn status_entry(
                     "waits: overall work in progress unknown, project {} cannot be read",
                     first_unread.unwrap_or_default()
                 ),
+            ),
+            WaitReason::OverallLimit { .. } if locks_unlisted => StatusEntry::waits(
+                entry,
+                "overall_unknown",
+                "waits: overall work in progress unknown, item locks cannot be listed".into(),
             ),
             WaitReason::StaleBase => {
                 StatusEntry::waits(entry, "stale_base", stale_base_text(project))
@@ -1132,11 +1209,35 @@ pub fn status_view(
     sessions: &[SlotState],
     runners: &[SlotState],
 ) -> StatusView {
+    build_view(spec, projects, sessions, runners, None)
+}
+
+/// Item 064: `status_view` when the held item locks cannot be listed: work in progress
+/// unknown, overall and per project, and an entry held by the overall limit waits with
+/// reason `overall_unknown`.
+pub fn status_view_locks_unlisted(
+    spec: &QueueSpec,
+    projects: &[ProjectView],
+    sessions: &[SlotState],
+    runners: &[SlotState],
+    error: &ToolError,
+) -> StatusView {
+    build_view(spec, projects, sessions, runners, Some(tool(error)))
+}
+
+fn build_view(
+    spec: &QueueSpec,
+    projects: &[ProjectView],
+    sessions: &[SlotState],
+    runners: &[SlotState],
+    item_locks_error: Option<String>,
+) -> StatusView {
     let first_unread = projects
         .iter()
         .find(|project| project.problem.is_some())
         .map(|project| project.name.as_str());
     let unread = first_unread.is_some();
+    let locks_unlisted = item_locks_error.is_some();
     let facts: Vec<ProjectFacts> = projects.iter().filter_map(ProjectView::facts).collect();
     let plan = plan_queue_failing_closed(
         spec.entries(),
@@ -1144,13 +1245,20 @@ pub fn status_view(
         &facts,
         &spec.limits(),
         &[],
-        unread,
+        unread || locks_unlisted,
     );
     let find = |name: &str| projects.iter().find(|project| project.name == name);
     let entries = plan
         .entries()
         .iter()
-        .map(|planned| status_entry(planned, find(planned.entry().project()), first_unread))
+        .map(|planned| {
+            status_entry(
+                planned,
+                find(planned.entry().project()),
+                first_unread,
+                locks_unlisted,
+            )
+        })
         .collect();
     let allowed = projects
         .iter()
@@ -1171,5 +1279,6 @@ pub fn status_view(
         in_progress: plan.in_progress().to_vec(),
         sessions: sessions.into(),
         runners: runners.into(),
+        item_locks_error,
     }
 }

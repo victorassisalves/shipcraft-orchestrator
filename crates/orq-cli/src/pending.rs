@@ -48,7 +48,7 @@ pub(crate) fn pending(args: &[String]) -> ExitCode {
     let spec = match QueueFile::new().read(Path::new(file)) {
         Ok(spec) => spec,
         Err(refused) => {
-            eprintln!("{}", refused.refusal());
+            crate::say(refused.refusal());
             return ExitCode::from(1);
         }
     };
@@ -70,7 +70,7 @@ pub(crate) fn pending(args: &[String]) -> ExitCode {
 }
 
 pub(crate) fn usage() -> ExitCode {
-    eprintln!("{PENDING_USAGE}");
+    crate::say(PENDING_USAGE);
     ExitCode::from(2)
 }
 

@@ -694,6 +694,18 @@ impl orq_core::Worktrees for GitCli {
             _ => false,
         })
     }
+
+    /// Item 060: the parent canonicalized, joined with the last part, which is never followed;
+    /// `path` unchanged when either is missing or the parent cannot be canonicalized.
+    fn resolve(&self, path: &Path) -> PathBuf {
+        match (path.parent(), path.file_name()) {
+            (Some(parent), Some(last)) => match std::fs::canonicalize(parent) {
+                Ok(folder) => folder.join(last),
+                Err(_) => path.to_path_buf(),
+            },
+            _ => path.to_path_buf(),
+        }
+    }
 }
 
 /// Item 028: the local branches under `refs/heads/item/`, read with one `git for-each-ref`.

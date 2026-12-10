@@ -497,27 +497,35 @@ fn read_project(
         }
         _ => None,
     };
-    let mut worktrees: Vec<(String, &WorktreeEntry)> = Vec::new();
+    // Item 060: a record is an item worktree when its path is the folder orq builds for its
+    // last part, or resolves to what that folder resolves to; the item's worktree is the built one.
+    let mut worktrees: Vec<(String, &WorktreeEntry, PathBuf)> = Vec::new();
     for record in records.iter().skip(1) {
+        let Some(orq_dir) = orq_dir.as_deref() else {
+            break;
+        };
         let path = record.path();
-        if orq_dir.is_none() || path.parent() != orq_dir.as_deref() {
+        let Some(file) = path.file_name() else {
             continue;
-        }
-        let Some(id) = path
-            .file_name()
-            .and_then(|file| file.to_str())
+        };
+        let Some(id) = file
+            .to_str()
             .and_then(|file| file.strip_prefix("item-"))
             .filter(|id| is_item_id(id))
         else {
             continue;
         };
-        if !worktrees.iter().any(|(known, _)| known == id) {
-            worktrees.push((id.to_string(), record));
+        let built = orq_dir.join(file);
+        if path != built && git.resolve(path) != git.resolve(&built) {
+            continue;
+        }
+        if !worktrees.iter().any(|(known, _, _)| known == id) {
+            worktrees.push((id.to_string(), record, built));
         }
     }
     // 10.
     let mut all: Vec<String> = ids.iter().map(|id| (*id).to_string()).collect();
-    all.extend(worktrees.iter().map(|(id, _)| id.clone()));
+    all.extend(worktrees.iter().map(|(id, _, _)| id.clone()));
     all.extend(old_layout.iter().cloned());
     all.extend(main_lock.iter().map(|(id, _)| id.clone()));
     all.sort();
@@ -528,10 +536,8 @@ fn read_project(
         .map(|id| {
             let mut item = ItemStatus::bare(id);
             (item.item_lock, item.item_lock_error) = probe_item_lock(ports, name, id);
-            let record = worktrees
-                .iter()
-                .find(|(known, _)| known == id)
-                .map(|(_, record)| *record);
+            let found = worktrees.iter().find(|(known, _, _)| known == id);
+            let record = found.map(|(_, record, _)| *record);
             if let Some(record) = record
                 && !record.prunable()
                 && !item.item_lock_counts()
@@ -551,7 +557,7 @@ fn read_project(
                 }
                 Err(e) => item.item_file_error = Some(item_file_error(id, &e)),
             }
-            item.worktree = record.map(|record| record.path().to_path_buf());
+            item.worktree = found.map(|(_, _, built)| built.clone());
             item.old_layout = old_layout.as_deref() == Some(id.as_str());
             let prefix = format!("item/{id}-");
             item.branches = branches

@@ -172,12 +172,16 @@ pub fn run_in_worktree(
     })?;
     let mut folder = main.path().as_os_str().to_owned();
     folder.push(".orq");
+    let at = PathBuf::from(folder).join(format!("item-{}", spec.id()));
+    // Item 060: `W` resolved once; a record is `W` when its path is `W` or resolves the same.
+    let resolved = ports.trees.resolve(&at);
     let tree = Tree {
         ports,
         project,
         id: spec.id(),
         base,
-        at: PathBuf::from(folder).join(format!("item-{}", spec.id())),
+        at,
+        resolved,
         branch,
     };
     // 4. Choice 4's rows 2 to 9.
@@ -250,9 +254,15 @@ struct Tree<'t, 'p> {
     id: &'t str,
     base: &'t str,
     at: PathBuf,
+    /// `W` through `Worktrees::resolve` (item 060).
+    resolved: PathBuf,
     branch: String,
 }
 impl Tree<'_, '_> {
+    /// Whether a record's path names `W`: it is `W`, or it resolves to what `W` resolves to.
+    fn is_w(&self, path: &Path) -> bool {
+        path == self.at || self.ports.trees.resolve(path) == self.resolved
+    }
     /// `W`, as lines and refusals write it.
     fn w(&self) -> String {
         clean(&self.at.display().to_string())
@@ -273,7 +283,11 @@ impl Tree<'_, '_> {
             .iter()
             .find(|record| record.branch() == Some(self.branch.as_str()));
         if let Some(record) = mine {
-            let at = clean(&record.path().display().to_string());
+            let at = if self.is_w(record.path()) {
+                w.clone()
+            } else {
+                clean(&record.path().display().to_string())
+            };
             if let Some(reason) = record.locked() {
                 let reason = if reason.is_empty() {
                     "no reason given".to_owned()
@@ -304,7 +318,7 @@ impl Tree<'_, '_> {
         }
         if let Some(other) = records
             .iter()
-            .find(|record| record.path() == self.at && record.branch() != Some(&self.branch))
+            .find(|record| record.branch() != Some(&self.branch) && self.is_w(record.path()))
         {
             let holds = match other.branch() {
                 Some(name) => clean(name),
@@ -325,7 +339,7 @@ impl Tree<'_, '_> {
         let Some(record) = mine else {
             return Ok(Row::Add);
         };
-        if record.path() == self.at {
+        if self.is_w(record.path()) {
             return Ok(Row::Reuse);
         }
         if record.path() == root {
@@ -426,7 +440,7 @@ impl Tree<'_, '_> {
 
     /// Whether `record` is `W` with the item's branch.
     fn on_branch(&self, record: &WorktreeEntry) -> bool {
-        record.path() == self.at && record.branch() == Some(self.branch.as_str())
+        record.branch() == Some(self.branch.as_str()) && self.is_w(record.path())
     }
 
     /// Whether the list's record of `W` has the item's branch at `head`.

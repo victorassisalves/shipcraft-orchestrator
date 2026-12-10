@@ -1,35 +1,58 @@
-use crate::{Phase, QueueSpec, StatusView, ToolError};
-use std::{
-    fmt,
-    path::{Path, PathBuf},
-};
+//! Item 053: `orq pending`, the read-only inbox of what waits for a person, built on
+//! `orq status`'s view.
+use crate::*;
+use std::fmt;
+use std::path::{Path, PathBuf};
+
 pub const PENDING_SCHEMA: &str = "orq-pending";
 pub const PENDING_VERSION: u32 = 1;
+
+/// Port: the read-only file facts `orq pending` lists as evidence (item 053).
 pub trait PendingEvidence {
+    /// The absolute common dir of the project checkout at `project`.
     fn common_dir(&self, project: &Path) -> Result<PathBuf, ToolError>;
+    /// The absolute path of the item's one item file, `None` when it cannot be loaded.
     fn item_file(&self, project: &Path, item: &str) -> Option<PathBuf>;
+    /// Whether `path` is a regular file, symbolic links followed.
     fn is_file(&self, path: &Path) -> bool;
 }
+
+/// One argument as a POSIX shell reads it back: as it is when it holds only safe bytes,
+/// else in single quotes with each `'` written `'\''`.
 pub fn pending_shell_quote(arg: &str) -> String {
-    arg.into()
+    let safe = |b: u8| b.is_ascii_alphanumeric() || b"_-./=:,+@%".contains(&b);
+    if !arg.is_empty() && arg.bytes().all(safe) {
+        arg.to_owned()
+    } else {
+        format!("'{}'", arg.replace('\'', "'\\''"))
+    }
 }
+
+/// The one command that clears a wait (item 053, "Actions").
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingCommand {
     argv: Vec<String>,
 }
 impl PendingCommand {
-    pub fn new(argv: &[&str]) -> Self {
+    pub fn new(argv: &[&str]) -> PendingCommand {
         Self {
-            argv: argv.iter().map(|s| (*s).into()).collect(),
+            argv: argv.iter().map(|arg| (*arg).to_owned()).collect(),
         }
     }
     pub fn argv(&self) -> &[String] {
         &self.argv
     }
+    /// Each argument through `pending_shell_quote`, joined by single spaces.
     pub fn text(&self) -> String {
-        String::new()
+        self.argv
+            .iter()
+            .map(|arg| pending_shell_quote(arg))
+            .collect::<Vec<_>>()
+            .join(" ")
     }
 }
+
+/// One wait for a person: an item of the queue file, or a project (item 053).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingEntry {
     id: String,
@@ -52,6 +75,29 @@ pub struct PendingEntry {
     wrong_test_report: Option<PathBuf>,
 }
 impl PendingEntry {
+    /// A project entry: no item, list, phase, attempt, evidence, branch or test.
+    fn of_project(project: &str, reason: &str, why: String, action: Action) -> Self {
+        Self {
+            id: format!("{project}/{reason}"),
+            project: project.into(),
+            item: None,
+            list: None,
+            reason: reason.into(),
+            phase: None,
+            attempt: None,
+            why,
+            action: action.word,
+            next: action.next,
+            command: action.command,
+            wrong_test: None,
+            branches: Vec::new(),
+            item_file: None,
+            journal: None,
+            log: None,
+            worktree: None,
+            wrong_test_report: None,
+        }
+    }
     pub fn id(&self) -> &str {
         &self.id
     }
@@ -107,6 +153,8 @@ impl PendingEntry {
         self.wrong_test_report.as_deref()
     }
 }
+
+/// `orq pending`'s view (item 053).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingView {
     file: PathBuf,
@@ -120,19 +168,279 @@ impl PendingView {
         &self.entries
     }
 }
-impl fmt::Display for PendingView {
-    fn fmt(&self, _f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        Ok(())
+
+/// An entry's action word, `next` text and command (item 053, "Actions").
+struct Action {
+    word: &'static str,
+    next: String,
+    command: Option<PendingCommand>,
+}
+impl Action {
+    fn new(word: &'static str, next: String, command: Option<PendingCommand>) -> Self {
+        Self {
+            word,
+            next,
+            command,
+        }
     }
 }
+
+const RERUN_NEXT: &str = "read the evidence below; once the cause is fixed, run the command, which resumes the item or refuses again";
+const REPAIR: &str = "if it is, repair it by hand as AGENTS.md says (a new RED session runs shipcraft red --redo on the item's branch); if not, finish the GREEN by hand, or fix the item file and start over on a new branch; orq run does not run this repair again, so no command is given";
+const OK_END_NEXT: &str = "the PR stage stopped; merge the item's PR yourself once its checks pass (shipcraft merge <n>, where <n> is the PR's number; orq never merges), then run the command, which sees the merge, ends the item and removes its worktree; run it before the merge and it waits for the merge again, starts a paid fix or review, or refuses again";
+
+/// The facts the action table reads for one item entry.
+struct EntryFacts<'a> {
+    reason: &'a str,
+    wrong_test: Option<&'a str>,
+    branches: &'a [String],
+    rerun: PendingCommand,
+    status: PendingCommand,
+}
+
+fn item_action(facts: &EntryFacts<'_>) -> Action {
+    let branches = facts.branches.join(", ");
+    match facts.reason {
+        "refused" | "failed" | "two_interrupts" | "no_rows" => {
+            Action::new("rerun", RERUN_NEXT.into(), Some(facts.rerun.clone()))
+        }
+        "wrong_test" => {
+            let next = match facts.wrong_test {
+                Some(test) => format!(
+                    "decide whether test {test} is wrong; the report says why the GREEN thinks so; {REPAIR}"
+                ),
+                None => format!(
+                    "decide whether the reported test is wrong; the log says why the GREEN thinks so; {REPAIR}"
+                ),
+            };
+            Action::new("judge_test", next, None)
+        }
+        "ok_end" => Action::new("pr_stage", OK_END_NEXT.into(), Some(facts.rerun.clone())),
+        "branch_exists" => Action::new(
+            "clean_branch",
+            format!(
+                "delete branch {branches} once its work is merged, or start the item by hand; orq queue never starts an item whose branch has no worktree"
+            ),
+            None,
+        ),
+        "old_layout" => Action::new(
+            "switch_back",
+            format!(
+                "finish the work of branch {branches} in the project checkout, then switch it back to main; the item holds the whole project until then"
+            ),
+            None,
+        ),
+        _ => Action::new(
+            "read_status",
+            "orq pending does not know this reason; orq status shows it".into(),
+            Some(facts.status.clone()),
+        ),
+    }
+}
+
+/// The reasons whose last journal row names the attempt.
+fn row_reason(reason: &str) -> bool {
+    matches!(
+        reason,
+        "refused" | "failed" | "wrong_test" | "ok_end" | "two_interrupts"
+    )
+}
+
+/// The entries of `view` that wait for a person, with their evidence (item 053).
 pub fn pending_view(
     spec: &QueueSpec,
-    _view: &StatusView,
-    _evidence: &dyn PendingEvidence,
-    _program: &Path,
+    view: &StatusView,
+    evidence: &dyn PendingEvidence,
+    program: &Path,
 ) -> PendingView {
+    let file = spec.file();
+    let folder = spec.folder();
+    let program = program.display().to_string();
+    let file_text = file.display().to_string();
+    let status = PendingCommand::new(&[&program, "status", &file_text]);
+    let listed = |path: PathBuf| evidence.is_file(&path).then_some(path);
+    let mut entries = Vec::new();
+    for e in view.entries() {
+        if e.word() != "waits_for_person" {
+            continue;
+        }
+        let project = e.entry().project();
+        let item = e.entry().item();
+        let reason = e.reason().unwrap_or("unknown");
+        let phase = e.phase();
+        let pv = view.projects().iter().find(|pv| pv.name() == project);
+        let is = pv.and_then(|pv| pv.items().iter().find(|is| is.id() == item));
+        let last = is.and_then(|is| is.rows().last());
+        let attempt = last
+            .filter(|_| row_reason(reason))
+            .map(|row| row.key().attempt());
+        let mut id = format!("{project}/{item}/{reason}");
+        if let (Some(phase), Some(attempt)) = (phase, attempt) {
+            id.push_str(&format!("/{}-{attempt}", phase.name()));
+        }
+        let path = pv.map(ProjectView::path);
+        let journal = path
+            .and_then(|p| evidence.common_dir(p).ok())
+            .map(|dir| dir.join("orq").join("journal.jsonl"))
+            .and_then(listed);
+        let log = listed(folder.join("logs").join(format!("{project}-{item}.log")));
+        let item_file = path
+            .and_then(|p| evidence.item_file(p, item))
+            .and_then(listed);
+        let branches: Vec<String> = is.map(|is| is.branches().to_vec()).unwrap_or_default();
+        let end = match last {
+            Some(JournalRow::End(end)) if reason == "wrong_test" => Some(end),
+            _ => None,
+        };
+        let wrong_test = end.and_then(AttemptEnd::wrong_test).map(str::to_owned);
+        let wrong_test_report = end
+            .and_then(AttemptEnd::wrong_test_report)
+            .map(PathBuf::from)
+            .and_then(listed);
+        let project_text = path.map(|p| p.display().to_string()).unwrap_or_default();
+        let queue = format!("--queue={file_text}");
+        let mut rerun: Vec<&str> = vec![&program, "run", &project_text, item, "--worktree", &queue];
+        rerun.extend(spec.flags().iter().map(String::as_str));
+        let action = item_action(&EntryFacts {
+            reason,
+            wrong_test: wrong_test.as_deref(),
+            branches: &branches,
+            rerun: PendingCommand::new(&rerun),
+            status: status.clone(),
+        });
+        entries.push(PendingEntry {
+            id,
+            project: project.into(),
+            item: Some(item.into()),
+            list: Some(e.list()),
+            reason: reason.into(),
+            phase,
+            attempt,
+            why: e.text().into(),
+            action: action.word,
+            next: action.next,
+            command: action.command,
+            wrong_test,
+            branches,
+            item_file,
+            journal,
+            log,
+            worktree: is.and_then(ItemStatus::worktree).map(Path::to_path_buf),
+            wrong_test_report,
+        });
+    }
+    for pv in view.projects() {
+        let name = pv.name();
+        if let Some(problem) = pv.problem() {
+            entries.push(PendingEntry::of_project(
+                name,
+                "project_unread",
+                format!("cannot be read: {problem}"),
+                Action::new(
+                    "fix_project",
+                    "fix what the line above says; while a project of the file cannot be read, nothing fresh starts in any project of the file".into(),
+                    None,
+                ),
+            ));
+            continue;
+        }
+        let Some(stale) = view
+            .entries()
+            .iter()
+            .find(|e| e.entry().project() == name && e.reason() == Some("stale_base"))
+        else {
+            continue;
+        };
+        let action = if matches!(pv.base_state(), Some(BaseState::Behind(_))) {
+            let path = pv.path().display().to_string();
+            Action::new(
+                "pull",
+                format!("fresh items of {name} wait for this pull; run the command"),
+                Some(PendingCommand::new(&[
+                    "git",
+                    "-C",
+                    &path,
+                    "pull",
+                    "--ff-only",
+                    "origin",
+                    BASE_BRANCH,
+                ])),
+            )
+        } else {
+            Action::new(
+                "fix_base",
+                format!(
+                    "fix what the line above says; fresh items of {name} wait until its base can be read"
+                ),
+                None,
+            )
+        };
+        entries.push(PendingEntry::of_project(
+            name,
+            "stale_base",
+            stale.text().into(),
+            action,
+        ));
+    }
     PendingView {
-        file: spec.file().into(),
-        entries: vec![],
+        file: file.to_path_buf(),
+        entries,
+    }
+}
+
+/// Every control character but tab dropped, as `orq status` shows outside texts.
+fn shown(text: &str) -> String {
+    crate::resume::clean(text)
+}
+
+fn shown_path(path: &Path) -> String {
+    shown(&path.display().to_string())
+}
+
+impl fmt::Display for PendingView {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let file = shown_path(&self.file);
+        writeln!(f, "orq pending of {file}")?;
+        for entry in &self.entries {
+            writeln!(f, "{}: {}", shown(&entry.id), shown(&entry.why))?;
+            writeln!(f, "  next: {}", shown(&entry.next))?;
+            if let Some(command) = &entry.command {
+                if command
+                    .argv
+                    .iter()
+                    .any(|arg| arg.chars().any(char::is_control))
+                {
+                    writeln!(
+                        f,
+                        "  run: left out, an argument holds a control character; see command.argv in --json"
+                    )?;
+                } else {
+                    writeln!(f, "  run: {}", command.text())?;
+                }
+            }
+            if let Some(test) = &entry.wrong_test {
+                writeln!(f, "  test: {}", shown(test))?;
+            }
+            if !entry.branches.is_empty() {
+                writeln!(f, "  branches: {}", shown(&entry.branches.join(", ")))?;
+            }
+            let paths = [
+                ("item file", &entry.item_file),
+                ("journal", &entry.journal),
+                ("log", &entry.log),
+                ("worktree", &entry.worktree),
+                ("wrong-test report", &entry.wrong_test_report),
+            ];
+            for (label, path) in paths {
+                if let Some(path) = path {
+                    writeln!(f, "  {label}: {}", shown_path(path))?;
+                }
+            }
+        }
+        write!(
+            f,
+            "pending: {} waiting for a person; orq status {file} shows the rest",
+            self.entries.len()
+        )
     }
 }

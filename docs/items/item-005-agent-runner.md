@@ -94,6 +94,7 @@ Do this phase only, and start no other session.
 - Whether codex may write its `-o` file under `temp_dir()`, outside its `-s workspace-write` sandbox, was not measured by item 004 (the file is likely written by codex's own process, not a sandboxed command). Item 006's first live run confirms it; the fallback is a directory beside the worktree.
 - `process_group(0)` takes each session out of the terminal's foreground group, so Ctrl-C on orq does not reach the sessions. Item 006 kills the running session's group when orq is interrupted.
 - When tests run as threads of one process (`cargo test`), a fake written and started at once can hit `ETXTBSY` (Text file busy) on Linux. Under nextest (one process per test: the hook and CI) it does not happen. Item 003's fakes share the pattern.
+- Corrected by item 058: orq looks up the agent program itself (relative paths against orq's working directory, PATH without relative or empty entries); `Missing` carries the absolute path for a path, and a found program that cannot start is `Failed`.
 
 ### Samples the fakes replay
 

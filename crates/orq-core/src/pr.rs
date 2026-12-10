@@ -252,8 +252,10 @@ pub(crate) struct RoundAt<'r> {
 pub(crate) trait Fixes {
     /// Once per run, right before the PR stage's first judgement: the item's fix rows since its
     /// last green start, the newest row of each head, replayed into `tracked`, except the rows at
-    /// `head` (item 015 choice 13, item 016 choice 1).
-    fn replay(&mut self, tracked: &mut Item, head: Sha);
+    /// `head` (item 015 choice 13, item 016 choice 1). Returns the peak count of each reason over
+    /// the same rows replayed with no cap, never below `tracked.rounds()` (item 062); the tracked
+    /// item's `rounds()` when it does not replay.
+    fn replay(&mut self, tracked: &mut Item, head: Sha) -> Rounds;
     /// Shipcraft's CI record at `head`, which a `shipcraft/ci` error is judged by (choice 4).
     fn ci_record(&mut self, branch: &str, head: Sha) -> Result<Option<CiRecord>, ToolError>;
     /// A round in state fix: the same-head check, the evidence, the session and its facts.
@@ -438,19 +440,29 @@ impl Judge<'_> {
             ));
         }
         // Item 015 choice 13: the rounds rebuilt from the journal, once, before this head.
-        if let Some(fixes) = rows.fixes() {
-            fixes.replay(tracked, head);
-        }
+        // Item 062: the journal's count of each reason, the peak over an uncapped replay.
+        let peaks = rows
+            .fixes()
+            .map_or(tracked.rounds(), |fixes| fixes.replay(tracked, head));
         tracked.report(Report::Head(head));
         progress(&format!("orq: pr #{n} {url} at {h}"));
 
         // Item 020: the replay alone reached this run's cap; no status is read.
         if rows.fixes().is_some() && tracked.state() == State::Waiting {
             let (caps, rounds) = (rows.caps(), tracked.rounds());
+            // The capped counts pick the reason; the peaks give `<k>` (item 062 choice 2).
             let (reason, count, cap) = if rounds.ci_failures >= caps.ci {
-                (FixReason::Ci, rounds.ci_failures, caps.ci)
+                (
+                    FixReason::Ci,
+                    peaks.ci_failures.max(rounds.ci_failures),
+                    caps.ci,
+                )
             } else {
-                (FixReason::Review, rounds.review, caps.review)
+                (
+                    FixReason::Review,
+                    peaks.review.max(rounds.review),
+                    caps.review,
+                )
             };
             return Err(Stop::Replayed(Box::new(Replayed {
                 reason,

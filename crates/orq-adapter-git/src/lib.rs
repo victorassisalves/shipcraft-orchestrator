@@ -819,6 +819,60 @@ impl GitCli {
         }
     }
 
+    /// Refuses a filesystem symlink on the ref paths the base fetch writes through (item 061):
+    /// `refs/remotes`, `refs/remotes/origin` and each part of `refs/remotes/origin/<base>`, then
+    /// `refs/heads` and each part of `refs/heads/<base>`, in the common git dir, wherever it
+    /// points. A missing part, or a part below a regular file, ends that list.
+    fn no_symlinked_base_refs(&self, base: &str) -> Result<(), ToolError> {
+        const WHAT: &str = "git refs";
+        let failed = |detail: String| ToolError::Failed {
+            what: WHAT.into(),
+            detail,
+        };
+        let common = self.rev_parse_dir("--git-common-dir")?;
+        let usable = common.is_absolute()
+            && std::fs::metadata(common.join("refs")).is_ok_and(|meta| meta.is_dir());
+        if !usable {
+            return Err(failed(format!(
+                "cannot use the common git dir git printed: {}",
+                common.display()
+            )));
+        }
+        // Each list: its first folder under `refs`, then each part below it, as relative names.
+        let walk = |start: &[&str]| -> Vec<String> {
+            let mut name = String::from("refs");
+            start
+                .iter()
+                .copied()
+                .chain(base.split('/'))
+                .map(|part| {
+                    name = format!("{name}/{part}");
+                    name.clone()
+                })
+                .collect()
+        };
+        for names in [walk(&["remotes", "origin"]), walk(&["heads"])] {
+            for name in names {
+                match std::fs::symlink_metadata(common.join(&name)) {
+                    Ok(meta) if meta.file_type().is_symlink() => {
+                        return Err(failed(format!("{name} is a symlink")));
+                    }
+                    Ok(_) => {}
+                    Err(error)
+                        if matches!(
+                            error.kind(),
+                            std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+                        ) =>
+                    {
+                        break;
+                    }
+                    Err(error) => return Err(failed(format!("cannot read {name}: {error}"))),
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// `git rev-parse --verify --quiet <name>^{commit}`: `Ok(false)` on exit 1.
     fn ref_exists(&self, name: &str) -> Result<bool, ToolError> {
         let what = "git rev-parse";
@@ -860,6 +914,7 @@ impl orq_core::BaseRead for GitCli {
         }
         self.remote_base_not_symbolic(base)?;
         self.no_symbolic_local_branch()?;
+        self.no_symlinked_base_refs(base)?;
         let remote = format!("refs/remotes/origin/{base}");
         let local = format!("refs/heads/{base}");
         if !self.ref_exists(&remote)? {
@@ -905,6 +960,7 @@ impl orq_core::RemoteBase for GitCli {
         }
         self.remote_base_not_symbolic(base)?;
         self.no_symbolic_local_branch()?;
+        self.no_symlinked_base_refs(base)?;
         let what = "git fetch";
         let refspec = format!("+refs/heads/{base}:refs/remotes/origin/{base}");
         let output = self.run_with(

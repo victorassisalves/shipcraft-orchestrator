@@ -35,6 +35,7 @@ Write the queue file outside every project and outside every `<project>.orq` fol
 [projects.app]
 path = "../projects/app"   # relative to this file's folder, or absolute; `~` is not expanded
 wip = 2                    # this project's work in progress, 1 to 2
+card_gate = true           # a fresh item starts only with a complete discovery card (item 052)
 
 [projects.site]
 path = "../projects/site"

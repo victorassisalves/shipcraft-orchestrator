@@ -53,7 +53,7 @@ Goal: G1, G2, G5. Human minutes, rounds per phase, tokens and estimated cost per
 
 ## Version 0.2 "Flow" (Next), target 2027-01-16
 
-Shipped from v0.3.0 to v0.10.0 (see `CHANGELOG.md`): the queue, its limits, the area and item locks, the stale-base gate, signals and restart, and the status view. How to run it: `README.md`, section Queue. Still open: the discovery card gate, the inbox and the board.
+Shipped from v0.3.0 to v0.10.0 (see `CHANGELOG.md`): the queue, its limits, the area and item locks, the stale-base gate, signals and restart, and the status view. How to run it: `README.md`, section Queue. Still open: the RED coverage check of the discovery card, the inbox and the board.
 
 ### Idea: Queue with Now, Next and Later
 The pipeline pulls from Now, top to bottom. Queue size is separate from the work-in-progress limit.
@@ -85,7 +85,8 @@ One read-only view of what runs, what waits and why.
 
 ### Idea: Discovery card as the gate to Now
 An item enters Now only with problem, countable acceptance criteria and a success signal. The RED must cover each criterion.
-- Open
+- Shipped: the gate, opt-in per project with card_gate = true (item 052, <its release>)
+- Open: the check that the RED covers each criterion
 
 ### Idea: Inbox of what needs Victor
 Only what code and the product manager role could not solve, each with the evidence needed to decide, plus notifications.

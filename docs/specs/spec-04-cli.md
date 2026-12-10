@@ -37,8 +37,9 @@ The queue file and its rules are in spec-05. This section lists the flags, exit 
 - Exit codes: 0 with the view, 1 when the queue file is refused (three lines on stderr), 2 usage.
 - The text view starts with `orq status of <file>` and `limits: work in progress <used> of <wip>, sessions <used> of <sessions>, runners <used> of <runners>`. Then one line per project, `project <project> <path>: work in progress <n> of <wip>`, followed by the items in progress and their areas, for example `: 003 (cli), 004 (docs)`, and `; stale base: main is <n> commit behind the last fetched origin/main` when it is behind. A project whose path cannot be read prints `project <project> <path>: cannot be read: <why>`. Then one `slot <session|runner>-<n>: <state>` line per slot in use, for example `slot session-1: held by pid <pid>` or `kept by pid <pid>, ...`.
 - One line per entry: `<list> <project> <id>: <state>; areas <areas>`, and `; last <phase> <attempt> <result>` when the item has a journal row, and `; item file: <why>`, `; item lock: <why>` or `; run lock: <why>` when one cannot be read. The state is one of `running (pid <pid>)`, `can start (fresh)` or `can start (resume)`, `waits: <reason>`, `waits for a person: <reason>` or `done`. For example `now app 003: waits: shares area cli with item 001; areas cli`.
+- With `card_gate = true` in a project's table (item 052, spec-05): a fresh Now item whose card has gaps shows `waits: discovery card: <gaps>`, reason `card` in the JSON. Every other `waits` or `can start` entry of that project whose card has gaps gets `; card: <gaps>` after `; last ...` and before `; item file: ...`, for example `next app 003: waits: not in Now; areas cli; card: no ## Discovery card section, no numbered line under ## Acceptance criteria`.
 - The last line is `stale base: checked against the last fetched origin/main; orq status never fetches`, or `stale base: not checked; orq status never fetches`.
-- `--json` prints one document with `"schema": "orq-status"` and `"version": 1`, and the keys `file`, `limits`, `projects`, `slots` and `entries`.
+- `--json` prints one document with `"schema": "orq-status"` and `"version": 1`, and the keys `file`, `limits`, `projects`, `slots` and `entries`. Each project has `card_gate` (a boolean), and each item `card`: `{"complete": <bool>, "criteria": <n>, "gaps": [<names>], "text": <text>}`, in every project (item 052).
 
 `orq queue <file> [--once]`
 
@@ -49,7 +50,7 @@ The queue file and its rules are in spec-05. This section lists the flags, exit 
   - `orq queue: started <project> <id> (fresh), pid <pid>, log <log>`; `(resume)` for a resumed worktree.
   - `orq queue: <project> <id> ended with exit <n>, pid <pid>, log <log>`; `signal <n>` in place of `exit <n>` when a signal ended the child.
   - `orq queue: project <project> waits for its base: main is <n> commit behind the last fetched origin/main; nothing fresh starts in <project> until git -C <path> pull --ff-only` (`commits` when more than one).
-  - `orq queue: <project> <id> waits: <reason>`, with `orq status`'s reason text for an area, no facts or an unknown project, printed again only when the reason changes (item 036).
+  - `orq queue: <project> <id> waits: <reason>`, with `orq status`'s reason text for an area, no facts, an unknown project or, in a gated project, a discovery card (item 052), printed again only when the reason changes (item 036).
   - `orq queue: waiting for item locks: <project>/<id>, ...; orq status <file> shows their holders`.
   - `orq queue: done: no child runs, no item lock is held, and nothing in Now can start that this orq queue has not started already; orq status <file> says why the others wait`.
   - With `--once`: `orq queue: done (--once): every child this orq queue started has ended`.
@@ -62,6 +63,7 @@ The queue file and its rules are in spec-05. This section lists the flags, exit 
 - `<project>` is the project's path, and it must be the path of a project in the file. `<item>` must be an item id; otherwise it is a usage error, exit 2.
 - `orq queue` starts it with `--worktree` and the file's `[run] flags`.
 - When no slot is free it prints `orq: no free session slot in <file> (limit <n>); orq run waits and tries again every 5 s` (`runner` for a runner slot).
+- In a project with `card_gate = true`, a fresh item whose sessions would read a file without a complete card is refused before the item lock, exit 1, in three lines: `orq refused: item <id> has no complete discovery card`, a Why that names `projects.<project>.card_gate = true in <file>` and the item file's gaps, and a Next that says to write the missing parts and commit them, or to set `card_gate = false` (item 052).
 - A second run of the same item is refused with `orq refused: another orq run holds item <id> of project <project> (pid <pid>, since <time>)`, exit 1.
 
 ## Acceptance criteria

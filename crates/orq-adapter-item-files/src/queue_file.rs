@@ -173,7 +173,14 @@ fn check(
 
     let queue_projects: Vec<QueueProject> = projects
         .iter()
-        .map(|p| QueueProject::new(&p.name, p.wip).with_path(&p.path))
+        .map(|p| {
+            let project = QueueProject::new(&p.name, p.wip).with_path(&p.path);
+            if p.card_gate {
+                project.with_card_gate()
+            } else {
+                project
+            }
+        })
         .collect();
     let flags: Vec<&str> = flags.iter().map(String::as_str).collect();
     Ok(QueueSpec::new(
@@ -264,6 +271,8 @@ struct Project {
     name: String,
     wip: u32,
     path: PathBuf,
+    /// Item 052: `card_gate = true`.
+    card_gate: bool,
     /// The folders a queue file and a `--notify` program must stay out of, in order.
     folders: Vec<PathBuf>,
 }
@@ -296,7 +305,12 @@ fn projects(f: &str, folder: &Path, table: &toml::Table) -> Result<Vec<Project>,
         let toml::Value::Table(project) = value else {
             return Err(invalid(f, &format!("projects.{name} must be a table")));
         };
-        unknown_key(f, project, &format!("projects.{name}"), &["path", "wip"])?;
+        unknown_key(
+            f,
+            project,
+            &format!("projects.{name}"),
+            &["path", "wip", "card_gate"],
+        )?;
         let written = match project.get("path") {
             None => return Err(invalid(f, &format!("projects.{name} has no path"))),
             Some(toml::Value::String(path)) if path.is_empty() => {
@@ -324,6 +338,16 @@ fn projects(f: &str, folder: &Path, table: &toml::Table) -> Result<Vec<Project>,
                 )
             })?;
         let wip = bounded(f, project, "wip", &format!("projects.{name}.wip"), 2, 2)?;
+        let card_gate = match project.get("card_gate") {
+            None => false,
+            Some(toml::Value::Boolean(gate)) => *gate,
+            Some(_) => {
+                return Err(invalid(
+                    f,
+                    &format!("projects.{name}.card_gate must be a boolean"),
+                ));
+            }
+        };
         let dot_orq = with_orq(&path);
         let mut folders = vec![path.clone(), dot_orq.clone()];
         folders.extend(fs::canonicalize(&dot_orq).ok());
@@ -333,6 +357,7 @@ fn projects(f: &str, folder: &Path, table: &toml::Table) -> Result<Vec<Project>,
             name: name.clone(),
             wip,
             path,
+            card_gate,
             folders,
         });
     }

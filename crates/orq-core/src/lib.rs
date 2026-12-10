@@ -379,7 +379,6 @@ pub trait ShipcraftRead {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ItemSpec {
-    card: DiscoveryCard,
     id: String,
     title: String,
     lane: Lane,
@@ -387,18 +386,11 @@ pub struct ItemSpec {
     path: Option<String>,
     areas: Areas,
     shipped_fix: Option<ShippedFix>,
+    card: DiscoveryCard,
 }
 impl ItemSpec {
-    pub fn with_card(self, _card: DiscoveryCard) -> ItemSpec {
-        self
-    }
-    pub fn card(&self) -> &DiscoveryCard {
-        &self.card
-    }
-
     pub fn new(id: &str, title: &str, lane: Lane, interface: Option<&str>) -> ItemSpec {
         Self {
-            card: DiscoveryCard::new(false, false, false, 0),
             id: id.into(),
             title: title.into(),
             lane,
@@ -406,7 +398,17 @@ impl ItemSpec {
             path: None,
             areas: Areas::whole(),
             shipped_fix: None,
+            card: DiscoveryCard::new(false, false, false, 0),
         }
+    }
+    /// Replaces the card. `ItemSpec::new` sets `DiscoveryCard::new(false, false, false, 0)`.
+    pub fn with_card(mut self, card: DiscoveryCard) -> ItemSpec {
+        self.card = card;
+        self
+    }
+    /// The item file's discovery card (item 052).
+    pub fn card(&self) -> &DiscoveryCard {
+        &self.card
     }
     pub fn with_shipped_fix(mut self, fix: ShippedFix) -> ItemSpec {
         self.shipped_fix = Some(fix);
@@ -2525,6 +2527,8 @@ mod stale_base;
 pub use stale_base::*;
 mod lock_areas;
 pub use lock_areas::*;
+mod card;
+pub use card::*;
 
 /// The default round caps for a run.
 pub const DEFAULT_CAPS: Caps = Caps { ci: 2, review: 2 };
@@ -2605,6 +2609,3 @@ pub use delivery::*;
 
 mod draft;
 pub use draft::*;
-
-mod card;
-pub use card::*;

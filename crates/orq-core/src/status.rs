@@ -168,7 +168,6 @@ impl<'a> StatusPorts<'a> {
 /// One item of a project as the view sees it (item 028).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ItemStatus {
-    card: DiscoveryCard,
     id: String,
     areas: Areas,
     item_file_error: Option<String>,
@@ -181,15 +180,14 @@ pub struct ItemStatus {
     run_lock_error: Option<String>,
     held_areas: Option<Areas>,
     rows: Vec<JournalRow>,
+    card: DiscoveryCard,
+    /// Whether its project is gated: only then does `facts` pass the card (item 052).
+    card_gate: bool,
 }
 impl ItemStatus {
-    pub fn card(&self) -> &DiscoveryCard {
-        &self.card
-    }
     /// Only the id; every other fact empty.
     fn bare(id: &str) -> Self {
         Self {
-            card: DiscoveryCard::unread(),
             id: id.into(),
             areas: Areas::whole(),
             item_file_error: None,
@@ -202,7 +200,13 @@ impl ItemStatus {
             run_lock_error: None,
             held_areas: None,
             rows: Vec::new(),
+            card: DiscoveryCard::unread(),
+            card_gate: false,
         }
+    }
+    /// The item file's card; `DiscoveryCard::unread()` when the file cannot be loaded.
+    pub fn card(&self) -> &DiscoveryCard {
+        &self.card
     }
     pub fn id(&self) -> &str {
         &self.id
@@ -248,6 +252,9 @@ impl ItemStatus {
         let mut facts = ItemFacts::new(&self.id)
             .with_areas(self.areas.clone())
             .with_rows(&self.rows);
+        if self.card_gate {
+            facts = facts.with_card(self.card.clone());
+        }
         if self.worktree.is_some() {
             facts = facts.with_worktree();
         }
@@ -282,10 +289,12 @@ pub struct ProjectView {
     main_branch: Option<String>,
     base_state: Option<crate::BaseState>,
     base_error: Option<String>,
+    card_gate: bool,
 }
 impl ProjectView {
+    /// The project's `QueueProject::card_gate()`.
     pub fn card_gate(&self) -> bool {
-        false
+        self.card_gate
     }
     pub fn base_state(&self) -> Option<crate::BaseState> {
         self.base_state
@@ -526,7 +535,10 @@ fn read_project(
                 }
             }
             match ports.items.load(id) {
-                Ok(spec) => item.areas = spec.areas().clone(),
+                Ok(spec) => {
+                    item.areas = spec.areas().clone();
+                    item.card = spec.card().clone();
+                }
                 Err(e) => item.item_file_error = Some(item_file_error(id, &e)),
             }
             item.worktree = record.map(|record| record.path().to_path_buf());
@@ -574,10 +586,14 @@ pub fn gather_project(
         main_branch: None,
         base_state: None,
         base_error: None,
+        card_gate: project.card_gate(),
     };
     match read_project(project, ids, ports) {
         Ok(read) => {
             view.items = read.items;
+            for item in &mut view.items {
+                item.card_gate = project.card_gate();
+            }
             view.main_branch = read.main_branch;
             if let Some(base_read) = ports.base_read {
                 match base_read.base_state(crate::BASE_BRANCH) {
@@ -882,6 +898,15 @@ impl fmt::Display for StatusView {
                         row.key().attempt()
                     ));
                 }
+                // Item 052: a gated project's card gaps, unless the entry already waits on them.
+                let shows_card = project.problem.is_none()
+                    && project.card_gate
+                    && !item.card.complete()
+                    && (entry.word == "can_start"
+                        || (entry.word == "waits" && entry.reason != Some("card")));
+                if shows_card {
+                    line.push_str(&format!("; card: {}", shown(&item.card.text())));
+                }
                 if let Some(error) = &item.item_file_error {
                     line.push_str(&format!("; item file: {}", shown(error)));
                 }
@@ -946,7 +971,9 @@ pub fn wait_reason_text(reason: &WaitReason) -> Option<String> {
             format!("waits: project limit, {used} of {allowed} in progress")
         }
         WaitReason::StaleBase => return None,
-        WaitReason::Card { .. } => return None,
+        WaitReason::Card { gaps } => {
+            format!("waits: discovery card: {}", crate::card::gaps_text(gaps))
+        }
     })
 }
 
@@ -996,7 +1023,6 @@ fn status_entry(
                     first_unread.unwrap_or_default()
                 ),
             ),
-            WaitReason::Card { .. } => StatusEntry::waits(entry, "card", String::new()),
             WaitReason::StaleBase => {
                 StatusEntry::waits(entry, "stale_base", stale_base_text(project))
             }
@@ -1021,6 +1047,7 @@ fn status_entry(
             WaitReason::ProjectLimit { .. } => {
                 StatusEntry::waits(entry, "project_limit", shared_wait_text(reason))
             }
+            WaitReason::Card { .. } => StatusEntry::waits(entry, "card", shared_wait_text(reason)),
         },
         EntryState::WaitsForPerson(reason) => {
             let ended = |reason: &'static str, phase: Phase, how: &str| {

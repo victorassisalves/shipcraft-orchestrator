@@ -1,6 +1,6 @@
 {
   "format": 6,
-  "state": "open",
+  "state": "closed",
   "files": {
     ".shipcraft.toml": "sha256:1e8a7afbe66051ccdfb744d5c8a8140da6e492a3e6970002c81bd8a33a087612",
     "crates/orq-adapter-agent/tests/argv.rs": "sha256:74a9dbbab00b95b54be8ae9941ad6019369aa61dc8d7776aa3333aa8321dedc2",
@@ -1301,5 +1301,5 @@
   "kind": "fix",
   "reported_at": null,
   "fixes_release": "shipcraft-orchestrator-v0.1.0",
-  "seal": "a5fee803f80d6a9201b64c9d6af4092d1e4b0b7e18d9d1ed5c7a3d6a11f559a6"
+  "seal": "de4cc1368d8246fcffc068f377f8f52270920e347904bb24ea1ada77dece6595"
 }

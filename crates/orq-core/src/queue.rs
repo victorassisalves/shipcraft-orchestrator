@@ -1,5 +1,5 @@
 //! Item 022: the queue's values and its pure planner.
-use crate::{AttemptResult, JournalRow, Phase};
+use crate::{AttemptResult, DiscoveryCard, DiscoveryGap, JournalRow, Phase};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -41,6 +41,13 @@ pub struct QueueProject {
     path: Option<PathBuf>,
 }
 impl QueueProject {
+    pub fn with_card_gate(self) -> QueueProject {
+        self
+    }
+    pub fn card_gate(&self) -> bool {
+        false
+    }
+
     pub fn new(name: &str, wip: u32) -> Self {
         Self {
             name: name.into(),
@@ -153,6 +160,10 @@ pub struct ItemFacts {
     rows: Vec<JournalRow>,
 }
 impl ItemFacts {
+    pub fn with_card(self, _card: DiscoveryCard) -> Self {
+        self
+    }
+
     pub fn new(id: &str) -> Self {
         Self {
             id: id.into(),
@@ -286,6 +297,7 @@ impl StartedHere {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum WaitReason {
+    Card { gaps: Vec<DiscoveryGap> },
     UnknownProject,
     NoFacts,
     NotInNow,

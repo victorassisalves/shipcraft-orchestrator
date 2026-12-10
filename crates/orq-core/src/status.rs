@@ -168,6 +168,7 @@ impl<'a> StatusPorts<'a> {
 /// One item of a project as the view sees it (item 028).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ItemStatus {
+    card: DiscoveryCard,
     id: String,
     areas: Areas,
     item_file_error: Option<String>,
@@ -182,9 +183,13 @@ pub struct ItemStatus {
     rows: Vec<JournalRow>,
 }
 impl ItemStatus {
+    pub fn card(&self) -> &DiscoveryCard {
+        &self.card
+    }
     /// Only the id; every other fact empty.
     fn bare(id: &str) -> Self {
         Self {
+            card: DiscoveryCard::unread(),
             id: id.into(),
             areas: Areas::whole(),
             item_file_error: None,
@@ -279,6 +284,9 @@ pub struct ProjectView {
     base_error: Option<String>,
 }
 impl ProjectView {
+    pub fn card_gate(&self) -> bool {
+        false
+    }
     pub fn base_state(&self) -> Option<crate::BaseState> {
         self.base_state
     }
@@ -938,6 +946,7 @@ pub fn wait_reason_text(reason: &WaitReason) -> Option<String> {
             format!("waits: project limit, {used} of {allowed} in progress")
         }
         WaitReason::StaleBase => return None,
+        WaitReason::Card { .. } => return None,
     })
 }
 
@@ -987,6 +996,7 @@ fn status_entry(
                     first_unread.unwrap_or_default()
                 ),
             ),
+            WaitReason::Card { .. } => StatusEntry::waits(entry, "card", String::new()),
             WaitReason::StaleBase => {
                 StatusEntry::waits(entry, "stale_base", stale_base_text(project))
             }

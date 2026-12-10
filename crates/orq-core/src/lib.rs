@@ -379,6 +379,7 @@ pub trait ShipcraftRead {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ItemSpec {
+    card: DiscoveryCard,
     id: String,
     title: String,
     lane: Lane,
@@ -388,8 +389,16 @@ pub struct ItemSpec {
     shipped_fix: Option<ShippedFix>,
 }
 impl ItemSpec {
+    pub fn with_card(self, _card: DiscoveryCard) -> ItemSpec {
+        self
+    }
+    pub fn card(&self) -> &DiscoveryCard {
+        &self.card
+    }
+
     pub fn new(id: &str, title: &str, lane: Lane, interface: Option<&str>) -> ItemSpec {
         Self {
+            card: DiscoveryCard::new(false, false, false, 0),
             id: id.into(),
             title: title.into(),
             lane,
@@ -2596,3 +2605,6 @@ pub use delivery::*;
 
 mod draft;
 pub use draft::*;
+
+mod card;
+pub use card::*;

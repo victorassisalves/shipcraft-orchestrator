@@ -1,5 +1,11 @@
 //! `orq`: the command line entry point. A thin adapter over the core's
 //! commands (ADR-004); it holds no behavior of its own.
+#![forbid(
+    clippy::print_stdout,
+    clippy::print_stderr,
+    clippy::dbg_macro,
+    reason = "write through say or show, which ignore a failed write (item 063)"
+)]
 
 use orq_adapter_agent::{AgentCli, ChildProcesses, DraftCli, SESSION_MARKER};
 use orq_adapter_git::GitCli;
@@ -587,7 +593,7 @@ impl ItemCheckout for Checkout<'_> {
 }
 
 fn usage() -> ExitCode {
-    eprintln!("{USAGE}");
+    say(USAGE);
     ExitCode::from(2)
 }
 
@@ -889,7 +895,7 @@ fn run(args: &[String]) -> ExitCode {
         // Item 049: `--draft` is refused without the project's opt-in, before anything else of
         // the run (item 050: with `--queue` too, before its checks).
         if let Some(refusal) = draft_refusal(draft, project, &shipcraft) {
-            eprintln!("{refusal}");
+            say(refusal);
             return ExitCode::from(1);
         }
         // Item 026: the `--queue` checks come first, then item 020's notify program, before
@@ -897,14 +903,14 @@ fn run(args: &[String]) -> ExitCode {
         let checked = match queue.map(|file| queue_refusal(project, file)).transpose() {
             Ok(checked) => checked,
             Err(refusal) => {
-                eprintln!("{refusal}");
+                say(refusal);
                 return ExitCode::from(1);
             }
         };
         let notifier = match notify.map(|path| notify_refusal(project, path)).transpose() {
             Ok(notifier) => notifier,
             Err(refusal) => {
-                eprintln!("{refusal}");
+                say(refusal);
                 return ExitCode::from(1);
             }
         };
@@ -914,7 +920,7 @@ fn run(args: &[String]) -> ExitCode {
             .as_ref()
             .and_then(|(spec, name, _)| card_gate_refusal(spec, name, project, item, worktree))
         {
-            eprintln!("{refusal}");
+            say(refusal);
             return ExitCode::from(1);
         }
         // Item 027: right after those checks, a `--queue` run takes its item lock. The guard
@@ -924,7 +930,7 @@ fn run(args: &[String]) -> ExitCode {
             match item_lock(spec, name, canonical, project, item, worktree) {
                 Ok(guard) => std::mem::forget(guard),
                 Err(refusal) => {
-                    eprintln!("{refusal}");
+                    say(refusal);
                     return ExitCode::from(1);
                 }
             }
@@ -962,15 +968,12 @@ fn run(args: &[String]) -> ExitCode {
             notifier.clone(),
         );
         if let Err(error) = watched {
-            eprintln!(
-                "{}",
-                orq_core::Refusal::new(
-                    "orq",
-                    "signal handlers cannot be installed",
-                    &error.to_string(),
-                    "run orq run again; if it fails again, report the detail",
-                )
-            );
+            say(orq_core::Refusal::new(
+                "orq",
+                "signal handlers cannot be installed",
+                &error.to_string(),
+                "run orq run again; if it fails again, report the detail",
+            ));
             return ExitCode::from(1);
         }
         let result = if worktree {
@@ -1001,11 +1004,11 @@ fn run(args: &[String]) -> ExitCode {
     }
     match orq_core::dry_run(project, item, &shipcraft, &items) {
         Ok(plan) => {
-            println!("{plan}");
+            show(plan);
             ExitCode::SUCCESS
         }
         Err(refusal) => {
-            eprintln!("{refusal}");
+            say(refusal);
             ExitCode::from(1)
         }
     }
@@ -1037,7 +1040,7 @@ fn report(args: &[String]) -> ExitCode {
         match orq_core::report_numbers(project, item, &git, &JournalFiles::new(), &shipcraft) {
             Ok(numbers) => numbers,
             Err(refusal) => {
-                eprintln!("{refusal}");
+                say(refusal);
                 return ExitCode::from(1);
             }
         };
@@ -1060,7 +1063,7 @@ fn report(args: &[String]) -> ExitCode {
 }
 
 fn report_usage() -> ExitCode {
-    eprintln!("{REPORT_USAGE}");
+    say(REPORT_USAGE);
     ExitCode::from(2)
 }
 
@@ -1343,7 +1346,7 @@ fn main() -> ExitCode {
     };
     match args.first().map(String::as_str) {
         Some("--version") if args.len() == 1 => {
-            println!("orq {}", env!("ORQ_VERSION"));
+            show(format_args!("orq {}", env!("ORQ_VERSION")));
             ExitCode::SUCCESS
         }
         Some("run") => run(&args[1..]),
@@ -1375,7 +1378,7 @@ fn status(args: &[String]) -> ExitCode {
     let spec = match QueueFile::new().read(Path::new(file)) {
         Ok(spec) => spec,
         Err(refused) => {
-            eprintln!("{}", refused.refusal());
+            say(refused.refusal());
             return ExitCode::from(1);
         }
     };
@@ -1393,7 +1396,7 @@ fn status(args: &[String]) -> ExitCode {
 }
 
 fn status_usage() -> ExitCode {
-    eprintln!("{STATUS_USAGE}");
+    say(STATUS_USAGE);
     ExitCode::from(2)
 }
 
@@ -1588,29 +1591,26 @@ fn queue(args: &[String]) -> ExitCode {
         return queue_usage();
     };
     if std::env::var_os(SESSION_MARKER).is_some() {
-        eprintln!("{}", queue_session_refusal(SESSION_MARKER));
+        say(queue_session_refusal(SESSION_MARKER));
         return ExitCode::from(1);
     }
     let source = QueueFile::new();
     let spec = match source.read(Path::new(file)) {
         Ok(spec) => spec,
         Err(refused) => {
-            eprintln!("{}", refused.refusal());
+            say(refused.refusal());
             return ExitCode::from(1);
         }
     };
     let program = match std::env::current_exe().and_then(std::fs::canonicalize) {
         Ok(program) => program,
         Err(e) => {
-            eprintln!(
-                "{}",
-                Refusal::new(
-                    "orq",
-                    "orq queue cannot find its own program",
-                    &e.to_string(),
-                    "run orq queue through the full path of the orq program, then report the detail if it fails again",
-                )
-            );
+            say(Refusal::new(
+                "orq",
+                "orq queue cannot find its own program",
+                &e.to_string(),
+                "run orq queue through the full path of the orq program, then report the detail if it fails again",
+            ));
             return ExitCode::from(1);
         }
     };
@@ -1631,15 +1631,12 @@ fn queue(args: &[String]) -> ExitCode {
     .with_stop(&SignalStop)
     .with_wait_lines();
     if let Err(e) = watch_queue_signals() {
-        eprintln!(
-            "{}",
-            Refusal::new(
-                "orq",
-                "orq queue cannot install its signal handlers",
-                &e.to_string(),
-                "report the detail; orq queue does not start without them",
-            )
-        );
+        say(Refusal::new(
+            "orq",
+            "orq queue cannot install its signal handlers",
+            &e.to_string(),
+            "report the detail; orq queue does not start without them",
+        ));
         return ExitCode::from(1);
     }
     let mut out = |line: &str| {
@@ -1651,14 +1648,14 @@ fn queue(args: &[String]) -> ExitCode {
     match queue_loop(&spec, once, &ports, &mut out) {
         Ok(end) => ExitCode::from(end.exit_code()),
         Err(refusal) => {
-            eprintln!("{refusal}");
+            say(refusal);
             ExitCode::from(1)
         }
     }
 }
 
 fn queue_usage() -> ExitCode {
-    eprintln!("{QUEUE_USAGE}");
+    say(QUEUE_USAGE);
     ExitCode::from(2)
 }
 
@@ -1830,4 +1827,20 @@ fn status_json(spec: &QueueSpec, view: &StatusView) -> Value {
         "entries": entries,
         "item_locks_error": view.item_locks_error(),
     })
+}
+
+/// Writes `text` and a newline to stderr. A failed write, such as a closed pipe, is ignored:
+/// the command keeps its own exit code (item 063; spec-06 point 1).
+fn say(text: impl std::fmt::Display) {
+    use std::io::Write as _;
+    let _ = writeln!(std::io::stderr(), "{text}");
+}
+
+/// Writes `text` and a newline to stdout under its lock and flushes it. A failed write is
+/// ignored, as item 019 does for `orq report` (item 063).
+fn show(text: impl std::fmt::Display) {
+    use std::io::Write as _;
+    let mut out = std::io::stdout().lock();
+    let _ = writeln!(out, "{text}");
+    let _ = out.flush();
 }

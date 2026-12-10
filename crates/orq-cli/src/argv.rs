@@ -43,6 +43,6 @@ fn run_path_flag(arg: &[u8]) -> bool {
 fn refuse(arg: &OsString) -> ExitCode {
     let shown = arg.to_string_lossy();
     let refusal = Refusal::new("orq", &format!("argument {shown} is not UTF-8"), WHY, NEXT);
-    eprintln!("{refusal}");
+    crate::say(refusal);
     ExitCode::from(1)
 }

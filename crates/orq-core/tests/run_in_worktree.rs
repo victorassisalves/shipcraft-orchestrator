@@ -623,7 +623,9 @@ fn early_errors_stop_at_the_failed_port_without_progress_or_run() {
                     "git worktree add",
                     &format!("{W} already exists"),
                 ))]);
+                f.lists = q(vec![Ok(vec![main_tree()]), Ok(vec![main_tree()])]);
                 log = made(false)[..7].to_vec();
+                log.extend(["list".into(), format!("branch_exists:{B}")]);
                 (
                     "git worktree add failed".into(),
                     format!("{W} already exists"),

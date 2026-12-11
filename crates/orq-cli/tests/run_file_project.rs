@@ -1,3 +1,6 @@
+#[allow(dead_code)]
+#[path = "fixtures/write_set.rs"]
+mod write_set;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -80,8 +83,8 @@ fn tripwires(temp: &Temp) {
     }
 }
 fn invoke_in(temp: &Temp, dir: &Path, args: &[&str]) -> Output {
-    Command::new(BIN)
-        .args(args)
+    let mut cmd = Command::new(BIN);
+    cmd.args(args)
         .current_dir(dir)
         .env(
             "PATH",
@@ -96,9 +99,12 @@ fn invoke_in(temp: &Temp, dir: &Path, args: &[&str]) -> Output {
         .env_remove("GIT_WORK_TREE")
         .env_remove("GIT_INDEX_FILE")
         .env_remove("GIT_COMMON_DIR")
-        .env_remove("ORQ_SESSION")
-        .output()
-        .unwrap()
+        .env_remove("ORQ_SESSION");
+    write_set::prepare(&mut cmd, &temp.root);
+    let snap = write_set::before(&cmd, &temp.root, &["ran"]);
+    let out = cmd.output().unwrap();
+    snap.after();
+    out
 }
 fn text(bytes: &[u8]) -> &str {
     std::str::from_utf8(bytes).unwrap()

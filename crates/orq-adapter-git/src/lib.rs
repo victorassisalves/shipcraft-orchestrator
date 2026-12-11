@@ -186,8 +186,6 @@ impl GitCli {
     }
 }
 
-/// How a failed child ended: its exit code and the last line of stderr that is not blank
-/// (stdout's when stderr has none).
 /// Item 067: each `sharedindex.*` file of the git dir `dir` with its access and
 /// modification times, for `restore_times`. A file that cannot be read is left out.
 fn shared_index_times(dir: &Path) -> Vec<(PathBuf, std::fs::FileTimes, std::time::SystemTime)> {
@@ -234,6 +232,8 @@ fn restore_times(shared: &[(PathBuf, std::fs::FileTimes, std::time::SystemTime)]
     }
 }
 
+/// How a failed child ended: its exit code and the last line of stderr that is not blank
+/// (stdout's when stderr has none).
 fn ended(output: &Output) -> String {
     let how = match output.status.code() {
         Some(code) => format!("exit {code}"),

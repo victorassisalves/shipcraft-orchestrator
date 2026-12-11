@@ -99,6 +99,7 @@ impl QueueLock for QueueLockFile {
                 return Err(failed(format!("cannot create {}: {e}", folder.display())));
             }
         }
+        crate::links::real_root(folder).map_err(failed)?;
         match fs::metadata(folder) {
             Ok(meta) if meta.is_dir() => {}
             _ => return Err(failed(format!("{} is not a folder", folder.display()))),
@@ -119,8 +120,15 @@ impl QueueLock for QueueLockFile {
             .create(true)
             .truncate(false)
             .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW)
             .open(&path)
-            .map_err(cannot_take)?;
+            .map_err(|e| {
+                if crate::links::is_loop(&e) {
+                    not_regular()
+                } else {
+                    cannot_take(e)
+                }
+            })?;
         match file.metadata() {
             Ok(meta) if !meta.file_type().is_file() => return Err(not_regular()),
             Ok(_) => {}

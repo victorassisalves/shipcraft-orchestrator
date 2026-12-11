@@ -8,7 +8,7 @@ use orq_core::{
 use serde_json::{Map, Value, json};
 use std::fs::{self, DirBuilder, File, OpenOptions, TryLockError};
 use std::io::{ErrorKind, Read};
-use std::os::unix::fs::{DirBuilderExt, FileExt};
+use std::os::unix::fs::{DirBuilderExt, FileExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 /// The holder line's schema version.
@@ -168,6 +168,7 @@ impl ItemLocks for ItemLockFiles {
             )));
         }
         let items = self.items();
+        crate::links::real_root(&self.folder).map_err(failed)?;
         match DirBuilder::new().mode(0o700).create(&items) {
             Ok(()) => {}
             Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
@@ -175,6 +176,7 @@ impl ItemLocks for ItemLockFiles {
                 return Err(failed(format!("cannot create {}: {e}", items.display())));
             }
         }
+        crate::links::real_root(&items).map_err(failed)?;
         let shown = path.display();
         let cannot_take = |e: std::io::Error| failed(format!("cannot take {shown}: {e}"));
         let not_regular = || failed(format!("cannot take {shown}: not a regular file"));
@@ -189,8 +191,15 @@ impl ItemLocks for ItemLockFiles {
             .write(true)
             .create(true)
             .truncate(false)
+            .custom_flags(libc::O_NOFOLLOW)
             .open(&path)
-            .map_err(cannot_take)?;
+            .map_err(|e| {
+                if crate::links::is_loop(&e) {
+                    not_regular()
+                } else {
+                    cannot_take(e)
+                }
+            })?;
         match file.metadata() {
             Ok(meta) if !meta.file_type().is_file() => return Err(not_regular()),
             Ok(_) => {}

@@ -5,7 +5,7 @@ use orq_core::{SessionProbe, SlotGuard, SlotKind, SlotState, Slots, ToolError};
 use serde_json::{Map, Value, json};
 use std::fs::{self, DirBuilder, File, OpenOptions, TryLockError};
 use std::io::{ErrorKind, Read};
-use std::os::unix::fs::{DirBuilderExt, FileExt};
+use std::os::unix::fs::{DirBuilderExt, FileExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
@@ -53,8 +53,15 @@ impl SlotFiles {
             .write(true)
             .create(true)
             .truncate(false)
+            .custom_flags(libc::O_NOFOLLOW)
             .open(path)
-            .map_err(cannot_take)?;
+            .map_err(|e| {
+                if crate::links::is_loop(&e) {
+                    not_regular()
+                } else {
+                    cannot_take(e)
+                }
+            })?;
         match file.metadata() {
             Ok(meta) if !meta.file_type().is_file() => return Err(not_regular()),
             Ok(_) => {}
@@ -241,6 +248,7 @@ impl Slots for SlotFiles {
                 return Err(failed(format!("cannot create {}: {e}", folder.display())));
             }
         }
+        crate::links::real_root(folder).map_err(failed)?;
         let line = format!(
             "{}\n",
             json!({"v": VERSION, "pid": std::process::id(), "session_dir": dir})

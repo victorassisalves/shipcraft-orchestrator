@@ -553,12 +553,17 @@ impl SessionFile {
         let dir = git_dir.join("orq");
         let path = dir.join("session.json");
         let tmp = dir.join("session.json.tmp");
-        let cannot = |error: std::io::Error| ToolError::Failed {
+        let refused = |e: links::Refused| ToolError::Failed {
             what: "session file".into(),
-            detail: format!("cannot write {}: {error}", path.display()),
+            detail: e.detail(&format!("cannot write {}", path.display())),
         };
-        fs::create_dir_all(&dir).map_err(cannot)?;
-        let file = File::create(&tmp).map_err(cannot)?;
+        links::folders(git_dir, "orq").map_err(refused)?;
+        let file = links::open(
+            OpenOptions::new().write(true).create(true).truncate(true),
+            git_dir,
+            "orq/session.json.tmp",
+        )
+        .map_err(refused)?;
         Ok(SessionFile { path, tmp, file })
     }
 
@@ -589,9 +594,23 @@ impl SessionFile {
     }
 }
 
-/// Empties a session file once its session ended; an error is ignored.
+/// Empties a session file once its session ended; an error is ignored. Item 068: a link on
+/// its folder or on the file itself is left as it is, never written through.
 fn empty_session_file(path: &Path) {
-    if let Ok(file) = OpenOptions::new().write(true).open(path) {
+    let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
+        return;
+    };
+    let (Some(root), Some(folder)) = (dir.parent(), dir.file_name()) else {
+        return;
+    };
+    if fs::symlink_metadata(dir).map_or(true, |meta| meta.file_type().is_symlink()) {
+        return;
+    }
+    let leaf = Path::new(folder).join(name);
+    let Some(leaf) = leaf.to_str() else {
+        return;
+    };
+    if let Ok(file) = links::open(OpenOptions::new().write(true), root, leaf) {
         let _ = file.set_len(0);
     }
 }
@@ -1201,6 +1220,7 @@ fn read_claude(session: &Session) -> SessionEnd {
 }
 
 mod children;
+mod links;
 pub use children::ChildProcesses;
 
 /// The names every session keeps, compared exactly (item 044 choice 7).

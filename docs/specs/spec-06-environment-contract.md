@@ -71,7 +71,7 @@ Today:
 - `orq run` takes its run lock through a symlinked `<D>/orq/run.lock` and empties the file it points to (A1-item067).
 - `orq run` opens its journal through a symlinked `<G>/orq/journal.jsonl` or `<G>/orq` and creates the file outside the git dir (A2-item067).
 
-Enforced by: item 067 adds the list to spec-04 with the snapshot of criterion 10, and stops orq's `git status` read from writing the index. A write through a symlink is refused before it happens only on some of the list's paths (spec-04's list says which); item 067's Limits name the later items for the others. The two breaches are fixed by item 061 (E7) and item 058 (E4).
+Enforced by: item 067 adds the list to spec-04 with the snapshot of criterion 10, and stops orq's `git status` read from writing the index. A write through a symlink is refused before it happens on the base refs (item 061) and on orq's own files under the git dirs and the queue folder (item 068); git's writes through linked ref and reflog folders stay a later item (item 067's Limits, L2). The four breaches are fixed by item 061 (E7), item 058 (E4) and item 068 (A1-item067, A2-item067).
 
 ### 4. After a signal, no new step
 
@@ -99,11 +99,14 @@ Rule for `<project>.orq`:
 
 A project path given through a symlink already works, because git returns resolved paths.
 
+Rule for `<file>.orq`:
+- orq refuses a symlinked queue folder `<file>.orq`, wherever it points, before any write; only `<main checkout>.orq` is followed (item 068).
+
 Today:
 - A symlinked `refs/remotes/origin` lets the base fetch rewrite local `main`, since the guards check only git symbolic refs (`crates/orq-adapter-git/src/lib.rs:730-783`; pr46-fc32c57b9eae-F1).
 - A symlinked `<project>.orq` matches no worktree, since paths compare byte for byte, so run 1 leaves its worktree and run 2 refuses it (`crates/orq-core/src/worktree.rs:321`; pr24-8caf67c1f4fc-F1).
 
-Enforced by: item 061 (E7) for the base refusal, and item 060 (E6) for `<project>.orq`.
+Enforced by: item 061 (E7) for the base refusal, item 060 (E6) for `<project>.orq`, and item 068 for `<file>.orq`.
 
 ### 6. Spawns and paths: closed outcomes
 
@@ -171,6 +174,7 @@ All criteria use fake `shipcraft`, `gh`, `codex` and `claude` and temporary git 
 8. A regular file as the project gives `orq refused: <project> does not use Shipcraft (no .shipcraft.toml)`, exit 1, and the fake `shipcraft` never runs (item 056).
 9. A journal whose CI peak streak is above the run's CI cap: the replay cap refusal's `<k>` is the peak, and a rerun with `--ci-cap` above `<k>` reads the statuses (item 062).
 10. Once the write-set list is in spec-04: a snapshot of refs and folders before and after each binary case of this spec shows no write outside the list (item 067; the three files that write nothing are wrapped after it, item 067's Limits L6).
+11. A symlinked `<D>/orq/run.lock`, `<G>/orq/journal.jsonl` or `<queue file>.orq`: orq refuses before the write, and criterion 10's snapshot shows no write outside the list (item 068).
 
 ## Out of scope
 

@@ -1,3 +1,6 @@
+#[allow(dead_code)]
+#[path = "fixtures/write_set.rs"]
+mod write_set;
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::os::unix::ffi::OsStrExt;
@@ -74,7 +77,11 @@ fn invoke_as(temp: &Temp, arg0: Option<&OsStr>, args: &[OsString]) -> Output {
     ] {
         command.env_remove(name);
     }
-    command.output().unwrap()
+    write_set::prepare(&mut command, &temp.root);
+    let snap = write_set::before(&command, &temp.root, &["ran"]);
+    let out = command.output().unwrap();
+    snap.after();
+    out
 }
 fn invoke(temp: &Temp, args: &[OsString]) -> Output {
     invoke_as(temp, None, args)

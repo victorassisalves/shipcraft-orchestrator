@@ -212,6 +212,7 @@ pub fn before(cmd: &Command, root: &Path, harness: &[&str]) -> Snap {
                     "HEAD",
                     "ORIG_HEAD",
                     "COMMIT_EDITMSG",
+                    "AUTO_MERGE",
                     "logs/HEAD",
                     "orq/run.lock",
                     "orq/session.json",

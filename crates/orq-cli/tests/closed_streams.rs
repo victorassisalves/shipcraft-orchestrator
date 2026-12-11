@@ -1,4 +1,7 @@
 //! Item 063: failed stream writes preserve the command's exit code.
+#[allow(dead_code)]
+#[path = "fixtures/write_set.rs"]
+mod write_set;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -108,7 +111,7 @@ fn closed() -> Stdio {
     Stdio::from(writer)
 }
 fn code(temp: &Temp, which: Stream, args: &[&str], env: &[(&str, &str)]) -> Option<i32> {
-    let mut child = {
+    let (mut child, snap) = {
         let _guard = SPAWN.lock().unwrap_or_else(|e| e.into_inner());
         let mut cmd = command(temp, args, env);
         cmd.stderr(match which {
@@ -119,9 +122,13 @@ fn code(temp: &Temp, which: Stream, args: &[&str], env: &[(&str, &str)]) -> Opti
             Stream::Stdout | Stream::Both => closed(),
             Stream::Stderr => Stdio::null(),
         });
-        cmd.spawn().unwrap()
+        write_set::prepare(&mut cmd, &temp.root);
+        let snap = write_set::before(&cmd, &temp.root, &[]);
+        (cmd.spawn().unwrap(), snap)
     };
-    child.wait().unwrap().code()
+    let code = child.wait().unwrap().code();
+    snap.after();
+    code
 }
 fn each(temp: &Temp, which: Stream, cases: &[(&[&str], i32)]) {
     for (args, want) in cases {
@@ -130,7 +137,12 @@ fn each(temp: &Temp, which: Stream, cases: &[(&[&str], i32)]) {
 }
 fn output(temp: &Temp, args: &[&str]) -> Output {
     let _guard = SPAWN.lock().unwrap_or_else(|e| e.into_inner());
-    command(temp, args, &[]).output().unwrap()
+    let mut cmd = command(temp, args, &[]);
+    write_set::prepare(&mut cmd, &temp.root);
+    let snap = write_set::before(&cmd, &temp.root, &[]);
+    let out = cmd.output().unwrap();
+    snap.after();
+    out
 }
 
 #[test]

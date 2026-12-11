@@ -6,18 +6,70 @@ use orq_adapter_git::GitCli;
 use orq_adapter_item_files::{ItemFiles, QueueFile};
 use orq_core::{
     ItemSource, PENDING_SCHEMA, PENDING_VERSION, PendingEntry, PendingEvidence, PendingView, Phase,
-    QueueSource, ToolError, VcsDirs, pending_view,
+    QueueSource, Timestamp, ToolError, VcsDirs, pending_view,
 };
 use serde_json::{Value, json};
-use std::io::Write;
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::time::UNIX_EPOCH;
 
 const PENDING_USAGE: &str = "orq: usage: orq pending <file> [--json]";
 
-/// The evidence adapter: metadata and `git rev-parse` only; it opens no file for writing.
+/// A read error of an evidence file, which `pending_view` treats as no text.
+fn read_failed(path: &Path, error: &std::io::Error) -> ToolError {
+    ToolError::Failed {
+        what: format!("reading {}", path.display()),
+        detail: error.to_string(),
+    }
+}
+
+/// The evidence adapter: metadata, `git rev-parse` and reads of regular files only; it
+/// opens no file for writing.
 struct EvidenceFiles;
 impl PendingEvidence for EvidenceFiles {
+    fn modified(&self, path: &Path) -> Option<Timestamp> {
+        let meta = std::fs::metadata(path).ok().filter(|meta| meta.is_file())?;
+        let since = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
+        Some(Timestamp::from_unix_millis(
+            u64::try_from(since.as_millis()).ok()?,
+        ))
+    }
+    fn head_text(&self, path: &Path, limit: u64) -> Result<Option<String>, ToolError> {
+        if !self.is_file(path) {
+            return Ok(None);
+        }
+        let mut bytes = Vec::new();
+        File::open(path)
+            .and_then(|file| file.take(limit).read_to_end(&mut bytes))
+            .map_err(|error| read_failed(path, &error))?;
+        Ok(Some(String::from_utf8_lossy(&bytes).into_owned()))
+    }
+    fn tail_text(&self, path: &Path, limit: u64) -> Result<Option<String>, ToolError> {
+        if !self.is_file(path) {
+            return Ok(None);
+        }
+        let read = || -> std::io::Result<Vec<u8>> {
+            let mut file = File::open(path)?;
+            let len = file.metadata()?.len();
+            let mut bytes = Vec::new();
+            if len <= limit {
+                file.read_to_end(&mut bytes)?;
+                return Ok(bytes);
+            }
+            // From the byte before the cut, so a cut at a line start keeps that line whole.
+            file.seek(SeekFrom::Start(len - limit - 1))?;
+            file.take(limit + 1).read_to_end(&mut bytes)?;
+            let keep = bytes
+                .iter()
+                .position(|b| *b == b'\n')
+                .map_or(bytes.len(), |at| at + 1);
+            Ok(bytes.split_off(keep))
+        };
+        let bytes = read().map_err(|error| read_failed(path, &error))?;
+        Ok(Some(String::from_utf8_lossy(&bytes).into_owned()))
+    }
     fn common_dir(&self, project: &Path) -> Result<PathBuf, ToolError> {
         GitCli::new(project).common_dir()
     }
@@ -103,6 +155,15 @@ fn entry_json(entry: &PendingEntry) -> Value {
             "worktree": path_json(entry.worktree()),
             "wrong_test_report": path_json(entry.wrong_test_report()),
         },
+        "pr": entry.pr().map_or(Value::Null, |(number, url)| json!({
+            "number": number,
+            "url": url,
+        })),
+        "refusal": entry.refusal(),
+        "decisions": entry.decisions().iter().map(|decision| json!({
+            "label": decision.label(),
+            "text": decision.text(),
+        })).collect::<Vec<_>>(),
     })
 }
 

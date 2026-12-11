@@ -17,7 +17,7 @@ const BIN: &str = env!("CARGO_BIN_EXE_orq");
 const T0: &str = "2026-01-05T10:00:00.000Z";
 const T1: &str = "2026-01-05T10:05:00.000Z";
 const RERUN: &str = "  next: read the evidence below; once the cause is fixed, run the command, which resumes the item or refuses again";
-const OK_END: &str = "  next: the PR stage stopped; merge the item's PR yourself once its checks pass (shipcraft merge <n>, where <n> is the PR's number; orq never merges), then run the command, which sees the merge, ends the item and removes its worktree; run it before the merge and it waits for the merge again, starts a paid fix or review, or refuses again";
+const OK_END: &str = "  next: the PR stage stopped and no queue log names its PR; merge the item's PR yourself once its checks pass (orq never merges), then run the command, which sees the merge, ends the item and removes its worktree; run it before the merge and it waits for the merge again, starts a paid fix or review, or refuses again";
 const REPAIR: &str = "if it is, repair it by hand as AGENTS.md says (a new RED session runs shipcraft red --redo on the item's branch); if not, finish the GREEN by hand, or fix the item file and start over on a new branch; orq run does not run this repair again, so no command is given";
 fn start(i: &str, p: &str, n: u32, at: &str) -> Value {
     let mut r = json!({"v":1,"kind":"start","item":i,"phase":p,"attempt":n,"agent":"codex","model":null,"effort":null,"at":at,"pack":"none","red_commit":null,"lock":null});

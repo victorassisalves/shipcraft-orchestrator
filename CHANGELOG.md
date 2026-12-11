@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.36.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.35.0...shipcraft-orchestrator-v0.36.0) (2026-12-11)
+
+
+### Features
+
+* item 066, item 053c, the evidence texts in `orq pending` (0.2 Flow) ([#107](https://github.com/victorassisalves/shipcraft-orchestrator/issues/107)) ([be6fa4d](https://github.com/victorassisalves/shipcraft-orchestrator/commit/be6fa4da17e0e56cbb76c07751f299616958fe0b))
+
 ## [0.35.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.34.0...shipcraft-orchestrator-v0.35.0) (2026-12-11)
 
 

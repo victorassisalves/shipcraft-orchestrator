@@ -6,7 +6,7 @@ use orq_adapter_git::GitCli;
 use orq_adapter_item_files::{ItemFiles, QueueFile};
 use orq_core::{
     ItemSource, PENDING_SCHEMA, PENDING_VERSION, PendingEntry, PendingEvidence, PendingView, Phase,
-    QueueSource, ToolError, VcsDirs, pending_view,
+    QueueSource, Timestamp, ToolError, VcsDirs, pending_view,
 };
 use serde_json::{Value, json};
 use std::io::Write;
@@ -18,6 +18,15 @@ const PENDING_USAGE: &str = "orq: usage: orq pending <file> [--json]";
 /// The evidence adapter: metadata and `git rev-parse` only; it opens no file for writing.
 struct EvidenceFiles;
 impl PendingEvidence for EvidenceFiles {
+    fn modified(&self, _path: &Path) -> Option<Timestamp> {
+        None
+    }
+    fn head_text(&self, _path: &Path, _limit: u64) -> Result<Option<String>, ToolError> {
+        Ok(None)
+    }
+    fn tail_text(&self, _path: &Path, _limit: u64) -> Result<Option<String>, ToolError> {
+        Ok(None)
+    }
     fn common_dir(&self, project: &Path) -> Result<PathBuf, ToolError> {
         GitCli::new(project).common_dir()
     }

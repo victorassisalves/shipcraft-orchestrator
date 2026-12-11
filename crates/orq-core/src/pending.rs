@@ -7,6 +7,49 @@ use std::path::{Path, PathBuf};
 pub const PENDING_SCHEMA: &str = "orq-pending";
 pub const PENDING_VERSION: u32 = 1;
 
+/// The most bytes read from the start of an item file (item 066).
+pub const PENDING_ITEM_TEXT_LIMIT: u64 = 1_048_576;
+/// The most bytes read from the end of a queue log (item 066).
+pub const PENDING_LOG_TAIL_LIMIT: u64 = 262_144;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingDecision {
+    label: String,
+    text: String,
+}
+impl PendingDecision {
+    pub fn label(&self) -> &str {
+        &self.label
+    }
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+}
+pub fn pending_open_decisions(_text: &str) -> Vec<PendingDecision> {
+    Vec::new()
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct PendingLogFacts {
+    pr: Option<(u64, String)>,
+    refusal: Option<Vec<String>>,
+    merge_wait: bool,
+}
+impl PendingLogFacts {
+    pub fn pr(&self) -> Option<(u64, &str)> {
+        self.pr.as_ref().map(|(n, url)| (*n, url.as_str()))
+    }
+    pub fn refusal(&self) -> Option<&[String]> {
+        self.refusal.as_deref()
+    }
+    pub fn merge_wait(&self) -> bool {
+        self.merge_wait
+    }
+}
+pub fn pending_log_facts(_text: &str) -> PendingLogFacts {
+    PendingLogFacts::default()
+}
+
 /// Port: the read-only file facts `orq pending` lists as evidence (item 053).
 pub trait PendingEvidence {
     /// The absolute common dir of the project checkout at `project`.
@@ -15,6 +58,9 @@ pub trait PendingEvidence {
     fn item_file(&self, project: &Path, item: &str) -> Option<PathBuf>;
     /// Whether `path` is a regular file, symbolic links followed.
     fn is_file(&self, path: &Path) -> bool;
+    fn modified(&self, path: &Path) -> Option<Timestamp>;
+    fn head_text(&self, path: &Path, limit: u64) -> Result<Option<String>, ToolError>;
+    fn tail_text(&self, path: &Path, limit: u64) -> Result<Option<String>, ToolError>;
 }
 
 /// One argument as a POSIX shell reads it back: as it is when it holds only safe bytes,
@@ -75,6 +121,15 @@ pub struct PendingEntry {
     wrong_test_report: Option<PathBuf>,
 }
 impl PendingEntry {
+    pub fn pr(&self) -> Option<(u64, &str)> {
+        None
+    }
+    pub fn refusal(&self) -> Option<&[String]> {
+        None
+    }
+    pub fn decisions(&self) -> &[PendingDecision] {
+        &[]
+    }
     /// A project entry: no item, list, phase, attempt, evidence, branch or test.
     fn of_project(project: &str, reason: &str, why: String, action: Action) -> Self {
         Self {

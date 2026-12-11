@@ -188,6 +188,52 @@ impl GitCli {
 
 /// How a failed child ended: its exit code and the last line of stderr that is not blank
 /// (stdout's when stderr has none).
+/// Item 067: each `sharedindex.*` file of the git dir `dir` with its access and
+/// modification times, for `restore_times`. A file that cannot be read is left out.
+fn shared_index_times(dir: &Path) -> Vec<(PathBuf, std::fs::FileTimes, std::time::SystemTime)> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    entries
+        .filter_map(|entry| {
+            let entry = entry.ok()?;
+            if !entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with("sharedindex.")
+            {
+                return None;
+            }
+            let path = entry.path();
+            let metadata = std::fs::symlink_metadata(&path).ok()?;
+            if !metadata.is_file() {
+                return None;
+            }
+            let modified = metadata.modified().ok()?;
+            let times = std::fs::FileTimes::new()
+                .set_accessed(metadata.accessed().ok()?)
+                .set_modified(modified);
+            Some((path, times, modified))
+        })
+        .collect()
+}
+
+/// Item 067: puts back the times of each shared index whose modification time git
+/// changed during the status read; its bytes git never changes there.
+fn restore_times(shared: &[(PathBuf, std::fs::FileTimes, std::time::SystemTime)]) {
+    for (path, times, modified) in shared {
+        let Ok(metadata) = std::fs::symlink_metadata(path) else {
+            continue;
+        };
+        if !metadata.is_file() || metadata.modified().ok().as_ref() == Some(modified) {
+            continue;
+        }
+        if let Ok(file) = std::fs::File::open(path) {
+            let _ = file.set_times(*times);
+        }
+    }
+}
+
 fn ended(output: &Output) -> String {
     let how = match output.status.code() {
         Some(code) => format!("exit {code}"),
@@ -332,6 +378,12 @@ impl VcsRead for GitCli {
     fn changed_paths(&self) -> Result<Vec<String>, ToolError> {
         const WHAT: &str = "git status";
         // Item 067: a read never writes the index, so git takes no optional lock here.
+        // A split index's shared file is freshened by any read of it (git's
+        // `freshen_shared_index`), so its times are put back once git exits.
+        let shared = self
+            .rev_parse_dir("--git-dir")
+            .map(|dir| shared_index_times(&dir))
+            .unwrap_or_default();
         let output = self.run_with(
             WHAT,
             &[
@@ -342,7 +394,9 @@ impl VcsRead for GitCli {
                 "--no-renames",
             ],
             &[("GIT_OPTIONAL_LOCKS", "0")],
-        )?;
+        );
+        restore_times(&shared);
+        let output = output?;
         if !output.status.success() {
             return Err(ToolError::Failed {
                 what: WHAT.into(),

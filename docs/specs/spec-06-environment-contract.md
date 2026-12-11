@@ -69,7 +69,7 @@ Today:
 - The base fetch moves local `main` through a symlinked `refs/remotes/origin` (pr46-fc32c57b9eae-F1).
 - A relative program path or PATH entry runs a program from the session worktree (pr10-ab0a0a741908-F1).
 
-Enforced by: no E-item adds the list to spec-04. That is a follow-up item, not yet numbered. The two breaches are fixed by item 061 (E7) and item 058 (E4).
+Enforced by: item 067 adds the list to spec-04 with the snapshot of criterion 10, and stops orq's `git status` read from writing the index. A write through a symlink is refused before it happens only on some of the list's paths (spec-04's list says which); item 067's Limits name the later items for the others. The two breaches are fixed by item 061 (E7) and item 058 (E4).
 
 ### 4. After a signal, no new step
 
@@ -168,7 +168,7 @@ All criteria use fake `shipcraft`, `gh`, `codex` and `claude` and temporary git 
 7. A relative agent program path names the program under orq's working directory, never the session worktree's. A relative or empty PATH entry is skipped. An existing program with a missing `#!` interpreter gives `Failed`, and a missing one gives `Missing` with the absolute path orq looked for (item 058).
 8. A regular file as the project gives `orq refused: <project> does not use Shipcraft (no .shipcraft.toml)`, exit 1, and the fake `shipcraft` never runs (item 056).
 9. A journal whose CI peak streak is above the run's CI cap: the replay cap refusal's `<k>` is the peak, and a rerun with `--ci-cap` above `<k>` reads the statuses (item 062).
-10. Once the write-set list is in spec-04: a snapshot of refs and folders before and after each binary case of this spec shows no write outside the list (follow-up item).
+10. Once the write-set list is in spec-04: a snapshot of refs and folders before and after each binary case of this spec shows no write outside the list (item 067; the three files that write nothing are wrapped after it, item 067's Limits L6).
 
 ## Out of scope
 

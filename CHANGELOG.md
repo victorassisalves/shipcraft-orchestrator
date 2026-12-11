@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.35.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.34.0...shipcraft-orchestrator-v0.35.0) (2026-12-11)
+
+
+### Features
+
+* item 065, orq journals the merge, so status says done without the branch (0.2 Flow) ([#105](https://github.com/victorassisalves/shipcraft-orchestrator/issues/105)) ([4c7fba0](https://github.com/victorassisalves/shipcraft-orchestrator/commit/4c7fba04c24f014bc52261c4dd832b18da2cf3b9))
+
 ## [0.34.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.33.0...shipcraft-orchestrator-v0.34.0) (2026-12-10)
 
 

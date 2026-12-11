@@ -121,6 +121,16 @@ fn resumable(
         // A refused phase's attempt ends after every progress line of that phase.
         rows.close(progress);
     }
+    // Item 065: the merge, once, before the run lock is released; a failed append is a notice.
+    if let Ok(run) = &result
+        && let Err(e) = journal.journal.append_merge(run)
+    {
+        progress(&format!(
+            "orq: journal: the merge of item {} is not recorded: {}",
+            safe(run.item().id()),
+            safe(&crate::status::tool(&e))
+        ));
+    }
     result
 }
 

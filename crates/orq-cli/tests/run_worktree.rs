@@ -524,9 +524,11 @@ fn fresh_worktree_runs_all_tools_there_keeps_personal_work_and_removes_itself() 
     assert_eq!(c.git(&["show", &format!("{B}:README.md")]), "the word");
     assert_eq!(mechanical::read(&c, "claude.runs"), "run\n");
     let rows = read_rows(&c);
-    assert_eq!(rows.len(), 2);
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[2]["kind"], "merged");
+    assert_eq!(rows[2]["item"], "901");
     assert_eq!(
-        rows,
+        rows[..2],
         vec![
             start_row("901", "green", &rows[0]["at"]),
             end_row("901", "green", &rows[1]["at"], false)

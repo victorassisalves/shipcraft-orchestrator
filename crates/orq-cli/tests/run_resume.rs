@@ -892,9 +892,11 @@ fn killed_after_red_commit_resumes_only_green_and_keeps_one_red() {
         1
     );
     let rows = read_rows(&c);
-    assert_eq!(rows.len(), 4);
+    assert_eq!(rows.len(), 5);
+    assert_eq!(rows[4]["kind"], "merged");
+    assert_eq!(rows[4]["item"], "002");
     assert_eq!(
-        rows,
+        rows[..4],
         [
             start_row("002", "red", &rows[0]["at"]),
             end_row("002", "red", &rows[1]["at"], true),
@@ -945,12 +947,14 @@ fn live_green_blocks_resume_without_rows_then_dead_green_gets_attempt_two() {
     assert_eq!(behavior::read(&c, "codex.runs"), "run\n");
     assert_eq!(behavior::read(&c, "claude.runs"), "run\nrun\n");
     let rows = read_rows(&c);
-    assert_eq!(rows.len(), 6);
+    assert_eq!(rows.len(), 7);
+    assert_eq!(rows[6]["kind"], "merged");
+    assert_eq!(rows[6]["item"], "002");
     assert_eq!(&rows[..3], &before);
     let mut end = end_row("002", "green", &rows[5]["at"], false);
     end["attempt"] = json!(2);
     assert_eq!(
-        &rows[3..],
+        &rows[3..6],
         [
             end_row("002", "green", &rows[3]["at"], true),
             green_start(&c, &rows[4]["at"], 2, "claude"),
@@ -1014,7 +1018,9 @@ fn resumed_red_reads_vendor_change_before_red_commit_and_uses_codex_green() {
     assert!(!c.root.join("claude.runs").exists());
     assert_eq!(behavior::read(&c, "codex.runs"), "run\nrun\nrun\n");
     let rows = read_rows(&c);
-    assert_eq!(rows.len(), 6);
+    assert_eq!(rows.len(), 7);
+    assert_eq!(rows[6]["kind"], "merged");
+    assert_eq!(rows[6]["item"], "002");
     let mut red_start = start_row("002", "red", &rows[2]["at"]);
     red_start["attempt"] = json!(2);
     let mut red_end = end_row("002", "red", &rows[3]["at"], false);
@@ -1024,7 +1030,7 @@ fn resumed_red_reads_vendor_change_before_red_commit_and_uses_codex_green() {
     let mut green_end = end_row("002", "red", &rows[5]["at"], false);
     green_end["phase"] = json!("green");
     assert_eq!(
-        rows,
+        rows[..6],
         [
             start_row("002", "red", &rows[0]["at"]),
             end_row("002", "red", &rows[1]["at"], true),
@@ -1078,7 +1084,11 @@ fn killed_merge_wait_reuses_open_pr_without_repeating_ci_review_or_session() {
         1
     );
     assert_eq!(mechanical::read(&c, "claude.runs"), "run\n");
-    assert_eq!(read_rows(&c), before);
+    let rows = read_rows(&c);
+    assert_eq!(rows.len(), before.len() + 1);
+    assert_eq!(rows[..before.len()], before[..]);
+    assert_eq!(rows[before.len()]["kind"], "merged");
+    assert_eq!(rows[before.len()]["item"], "901");
 }
 fn journal_write(c: &Case, rows: &[Value]) {
     fs::create_dir_all(c.project.join(".git/orq")).unwrap();

@@ -183,6 +183,8 @@ pub struct ItemStatus {
     card: DiscoveryCard,
     /// Whether its project is gated: only then does `facts` pass the card (item 052).
     card_gate: bool,
+    /// Item 065: the journal's merge of this item follows every other non-draft row of it.
+    merged: bool,
 }
 impl ItemStatus {
     /// Only the id; every other fact empty.
@@ -202,6 +204,7 @@ impl ItemStatus {
             rows: Vec::new(),
             card: DiscoveryCard::unread(),
             card_gate: false,
+            merged: false,
         }
     }
     /// The item file's card; `DiscoveryCard::unread()` when the file cannot be loaded.
@@ -272,6 +275,9 @@ impl ItemStatus {
         }
         if let Some(areas) = &self.held_areas {
             facts = facts.with_recorded_areas(areas.clone());
+        }
+        if self.merged {
+            facts = facts.with_merged();
         }
         facts
     }
@@ -447,9 +453,11 @@ fn read_project(
     let git_dir = git.git_dir().map_err(|e| tool(&e))?;
     let common_dir = git.common_dir().map_err(|e| tool(&e))?;
     // 6.
-    let rows = match ports.journal.read(&common_dir) {
-        Ok(None) => Vec::new(),
-        Ok(Some(read)) if read.skipped().is_empty() => read.rows().to_vec(),
+    let (rows, merges) = match ports.journal.read(&common_dir) {
+        Ok(None) => (Vec::new(), Vec::new()),
+        Ok(Some(read)) if read.skipped().is_empty() => {
+            (read.rows().to_vec(), read.merges().to_vec())
+        }
         Ok(Some(read)) => {
             let lines: Vec<String> = read.skipped().iter().map(u64::to_string).collect();
             return Err(format!(
@@ -576,6 +584,14 @@ fn read_project(
                 .filter(|row| row.key().item() == id && row.key().phase() != Phase::Draft)
                 .cloned()
                 .collect();
+            // Item 065: a merge counts while no non-draft row of the item follows it.
+            item.merged = merges.iter().any(|(at, merge)| {
+                merge.item() == id
+                    && !rows
+                        .iter()
+                        .skip(*at)
+                        .any(|row| row.key().item() == id && row.key().phase() != Phase::Draft)
+            });
             item.held_areas = if item.item_lock_error.is_some() || item.run_lock_error.is_some() {
                 None
             } else {

@@ -163,8 +163,16 @@ pub struct ItemFacts {
     areas: Areas,
     rows: Vec<JournalRow>,
     card: Option<DiscoveryCard>,
+    /// Item 065: the journal's merge row follows every other non-draft row of the item.
+    merged: bool,
 }
 impl ItemFacts {
+    /// Item 065: the journal's merge row comes after every other non-draft row of the item.
+    pub fn with_merged(mut self) -> Self {
+        self.merged = true;
+        self
+    }
+
     pub fn new(id: &str) -> Self {
         Self {
             id: id.into(),
@@ -177,6 +185,7 @@ impl ItemFacts {
             areas: Areas::whole(),
             rows: Vec::new(),
             card: None,
+            merged: false,
         }
     }
     pub fn id(&self) -> &str {
@@ -394,8 +403,10 @@ fn merge_item(into: &mut ItemFacts, other: &ItemFacts) {
         (None, b) => b.clone(),
     };
     into.areas = into.areas.join(&other.areas);
-    if into.rows.is_empty() {
+    // Item 065: the rows and the merge come from one view, never one from each.
+    if into.rows.is_empty() && !into.merged {
         into.rows = other.rows.clone();
+        into.merged = other.merged;
     }
     // Item 052: a recorded card wins over none; among them, the first incomplete one.
     into.card = match (into.card.take(), &other.card) {
@@ -659,6 +670,10 @@ fn decide(
     let Some(project) = project else {
         return EntryState::Waits(WaitReason::NoFacts);
     };
+    // Item 065: a merge after every other non-draft row of the item, with no checkout.
+    if item.merged && !item.worktree && !item.old_layout {
+        return EntryState::Done;
+    }
     let last = item.rows.last();
     // 4. An ended row that needs a person.
     if let Some(reason) = last.and_then(ended_reason) {

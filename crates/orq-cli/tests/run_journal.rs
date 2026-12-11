@@ -743,7 +743,9 @@ fn mechanical_binary_records_exact_two_rows_and_releases_lock_without_new_stdout
         mechanical::lines(&mechanical::expected(&c, false))
     );
     let rows = read_rows(&c);
-    assert_eq!(rows.len(), 2);
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[2]["kind"], "merged");
+    assert_eq!(rows[2]["item"], "901");
     assert_eq!(rows[0], start_row("901", "green", &rows[0]["at"]));
     assert_eq!(rows[1], end_row("901", "green", &rows[1]["at"], false));
     empty_lock(&c);
@@ -764,7 +766,9 @@ fn behavior_binary_records_red_commit_and_lock_again_before_green() {
     ]);
     assert_eq!(text(&out.stdout), behavior::lines(&p));
     let rows = read_rows(&c);
-    assert_eq!(rows.len(), 4);
+    assert_eq!(rows.len(), 5);
+    assert_eq!(rows[4]["kind"], "merged");
+    assert_eq!(rows[4]["item"], "002");
     let red = c.git(&["rev-parse", "HEAD~2"]);
     assert_eq!(
         c.git(&["log", "-1", "--format=%s", "HEAD~2"]),
@@ -777,7 +781,7 @@ fn behavior_binary_records_red_commit_and_lock_again_before_green() {
     gs["red_commit"] = json!(red);
     gs["lock"] = json!(behavior::LOCK);
     assert_eq!(
-        rows,
+        rows[..4],
         [
             start_row("002", "red", &rows[0]["at"]),
             re,

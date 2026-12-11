@@ -278,9 +278,14 @@ fn merged_outside_orq_after_close_finishes_and_removes_worktree() {
             .any(|s| s == "pr")
     );
     no_agent(&c);
+    let bytes = fs::read(c.project.join(".git/orq/journal.jsonl")).unwrap();
+    assert!(bytes.ends_with(b"\n"));
+    assert_eq!(bytes.iter().filter(|b| **b == b'\n').count(), 1);
+    let row: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert!(orq_core::Timestamp::parse(row["at"].as_str().unwrap()).is_some());
     assert_eq!(
-        fs::read(c.project.join(".git/orq/journal.jsonl")).unwrap(),
-        b""
+        row,
+        serde_json::json!({"v":1,"kind":"merged","item":"002","at":row["at"],"pr":13,"head":g,"merge_commit":M,"branch":B,"lock":".shipcraft/locks/66a3beb6a1da.json"})
     );
 }
 #[test] // criterion 6

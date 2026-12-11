@@ -331,7 +331,8 @@ impl VcsRead for GitCli {
 
     fn changed_paths(&self) -> Result<Vec<String>, ToolError> {
         const WHAT: &str = "git status";
-        let stdout = self.stdout(
+        // Item 067: a read never writes the index, so git takes no optional lock here.
+        let output = self.run_with(
             WHAT,
             &[
                 "status",
@@ -340,7 +341,15 @@ impl VcsRead for GitCli {
                 "--untracked-files=all",
                 "--no-renames",
             ],
+            &[("GIT_OPTIONAL_LOCKS", "0")],
         )?;
+        if !output.status.success() {
+            return Err(ToolError::Failed {
+                what: WHAT.into(),
+                detail: ended(&output),
+            });
+        }
+        let stdout = output.stdout;
         let paths = records(WHAT, &stdout)?
             .into_iter()
             .map(|record| match record.get(3..) {

@@ -1,6 +1,9 @@
 #[allow(dead_code)]
 #[path = "fixtures/run_support.rs"]
 mod support;
+#[allow(dead_code)]
+#[path = "fixtures/write_set.rs"]
+mod write_set;
 use std::fs;
 use std::io::{PipeReader, PipeWriter, Write};
 use std::os::unix::{fs::PermissionsExt, process::CommandExt};
@@ -272,6 +275,7 @@ struct Guard<'a> {
     child: Child,
     reaped: bool,
     worktree: bool,
+    snap: Option<write_set::Snap>,
 }
 impl<'a> Guard<'a> {
     fn start(c: &'a Case, stderr: Stdio, worktree: bool) -> Self {
@@ -286,7 +290,17 @@ impl<'a> Guard<'a> {
         if worktree {
             command.arg("--worktree");
         }
+        write_set::prepare(&mut command, &c.root);
+        let snap = write_set::before(
+            &command,
+            &c.root,
+            &[
+                "stdout", "stderr", "release", "*.ready", "*.runs", "*.done", "*.once", "*.count",
+                "*.calls",
+            ],
+        );
         Self {
+            snap: Some(snap),
             c,
             child: command.spawn().unwrap(),
             reaped: false,
@@ -331,6 +345,7 @@ impl<'a> Guard<'a> {
             if let Some(status) = self.child.try_wait().unwrap() {
                 self.reaped = true;
                 assert!(Instant::now() <= deadline, "orq exit exceeded 3 s");
+                self.snap.take().unwrap().after();
                 return status;
             }
             assert!(Instant::now() < deadline, "orq did not exit within 3 s");

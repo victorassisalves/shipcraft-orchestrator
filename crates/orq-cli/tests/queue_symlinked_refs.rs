@@ -2,6 +2,9 @@
 #[path = "fixtures/run_support.rs"]
 #[allow(dead_code)]
 mod support;
+#[allow(dead_code)]
+#[path = "fixtures/write_set.rs"]
+mod write_set;
 use serde_json::json;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::{
@@ -137,7 +140,11 @@ exit 97"#);
         if once {
             cmd.arg("--once");
         }
-        cmd.output().unwrap()
+        write_set::prepare(&mut cmd, &self.c.root);
+        let snap = write_set::before(&cmd, &self.c.root, &["git-calls", "calls", "hold/**"]);
+        let out = cmd.output().unwrap();
+        snap.after();
+        out
     }
     fn no_children(&self) {
         assert!(
@@ -246,15 +253,17 @@ impl Fixture {
         assert_eq!(self.c.git_ok(&self.p, &["rev-parse", "refs/heads/main"]), m);
         self.no_children();
         assert!(!self.d.join("logs").exists());
-        let status = self
+        let mut cmd = self
             .c
-            .clean_command(Path::new(BIN), self.q.parent().unwrap())
-            .env_remove("ORQ_SESSION")
+            .clean_command(Path::new(BIN), self.q.parent().unwrap());
+        cmd.env_remove("ORQ_SESSION")
             .env("LC_ALL", "C")
             .env("PATH", self.c.child_path())
-            .args(["status", self.q.to_str().unwrap()])
-            .output()
-            .unwrap();
+            .args(["status", self.q.to_str().unwrap()]);
+        write_set::prepare(&mut cmd, &self.c.root);
+        let snap = write_set::before(&cmd, &self.c.root, &["git-calls", "calls"]);
+        let status = cmd.output().unwrap();
+        snap.after();
         ok(&status);
         let expected = format!(
             "now p1 901: waits: stale base, it cannot be read: git refs failed: {detail}; areas a"

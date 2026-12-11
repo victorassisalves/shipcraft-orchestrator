@@ -2,6 +2,9 @@
 #[allow(dead_code)]
 #[path = "fixtures/run_support.rs"]
 mod support;
+#[allow(dead_code)]
+#[path = "fixtures/write_set.rs"]
+mod write_set;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -55,21 +58,22 @@ fn prepare(c: &Case) {
     fs::create_dir(c.root.join("tmp")).unwrap();
 }
 fn invoke(c: &Case, args: &[&str]) -> Output {
-    let out = c
-        .clean_command(Path::new(env!("CARGO_BIN_EXE_orq")), &c.project)
-        .env(
-            "PATH",
-            format!(
-                "{}:{}",
-                c.root.join("bin").display(),
-                c.root.join("tools").display()
-            ),
-        )
-        .env("TMPDIR", c.root.join("tmp"))
-        .env_remove("ORQ_SESSION")
-        .args(args)
-        .output()
-        .unwrap();
+    let mut cmd = c.clean_command(Path::new(env!("CARGO_BIN_EXE_orq")), &c.project);
+    cmd.env(
+        "PATH",
+        format!(
+            "{}:{}",
+            c.root.join("bin").display(),
+            c.root.join("tools").display()
+        ),
+    )
+    .env("TMPDIR", c.root.join("tmp"))
+    .env_remove("ORQ_SESSION")
+    .args(args);
+    write_set::prepare(&mut cmd, &c.root);
+    let snap = write_set::before(&cmd, &c.root, &["ran"]);
+    let out = cmd.output().unwrap();
+    snap.after();
     assert_eq!(out.status.code(), Some(1), "{out:?}");
     assert!(out.stdout.is_empty(), "{out:?}");
     assert_eq!(text(&out.stderr).lines().count(), 3, "{out:?}");

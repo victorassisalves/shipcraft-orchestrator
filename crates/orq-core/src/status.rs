@@ -1304,3 +1304,19 @@ fn build_view(
         item_locks_error,
     }
 }
+
+impl<'a> StatusPorts<'a> {
+    pub fn with_answers(self, _answers: &'a [PendingAnswer]) -> Self {
+        self
+    }
+}
+impl ItemStatus {
+    pub fn answer(&self) -> Option<&PendingAnswer> {
+        None
+    }
+}
+impl StatusEntry {
+    pub fn answer(&self) -> Option<PendingChoice> {
+        None
+    }
+}

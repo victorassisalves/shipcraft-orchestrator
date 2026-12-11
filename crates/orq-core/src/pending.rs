@@ -707,3 +707,106 @@ impl fmt::Display for PendingView {
         )
     }
 }
+
+/// Item 069: the answers file under `<file>.orq`.
+pub const PENDING_ANSWERS_FILE: &str = "answers.jsonl";
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum PendingChoice {
+    Retry,
+    Hold,
+}
+impl PendingChoice {
+    pub fn parse(_text: &str) -> Option<PendingChoice> {
+        None
+    }
+    pub fn name(self) -> &'static str {
+        ""
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingAnswer {
+    id: String,
+    at_row: Option<Timestamp>,
+    choice: PendingChoice,
+    at: Timestamp,
+}
+impl PendingAnswer {
+    pub fn new(
+        id: &str,
+        at_row: Option<Timestamp>,
+        choice: PendingChoice,
+        at: Timestamp,
+    ) -> PendingAnswer {
+        PendingAnswer {
+            id: id.into(),
+            at_row,
+            choice,
+            at,
+        }
+    }
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+    pub fn project(&self) -> &str {
+        ""
+    }
+    pub fn item(&self) -> &str {
+        ""
+    }
+    pub fn at_row(&self) -> Option<Timestamp> {
+        self.at_row
+    }
+    pub fn choice(&self) -> PendingChoice {
+        self.choice
+    }
+    pub fn at(&self) -> Timestamp {
+        self.at
+    }
+}
+pub fn pending_current_answer<'a>(
+    _answers: &'a [PendingAnswer],
+    _project: &str,
+    _item: &str,
+    _last_row: Option<Timestamp>,
+    _lock_since: Option<Timestamp>,
+) -> Option<&'a PendingAnswer> {
+    None
+}
+pub trait PendingAnswerStore {
+    fn answers(&self) -> Result<Vec<PendingAnswer>, ToolError>;
+    fn append(&self, answer: &PendingAnswer) -> Result<(), ToolError>;
+}
+pub fn pending_answer(
+    _view: &PendingView,
+    _id: &str,
+    _choice: PendingChoice,
+    _at: Timestamp,
+) -> Result<PendingAnswer, Refusal> {
+    Err(Refusal::new(
+        "orq",
+        "answers",
+        "not implemented",
+        "implement",
+    ))
+}
+pub fn pending_answer_session_refusal(_marker: &str) -> Refusal {
+    Refusal::new("orq", "answers", "not implemented", "implement")
+}
+pub fn pending_answer_store_refusal(_file: &Path, _error: &ToolError) -> Refusal {
+    Refusal::new("orq", "answers", "not implemented", "implement")
+}
+pub fn pending_answered_text(_answer: &PendingAnswer) -> String {
+    String::new()
+}
+impl PendingEntry {
+    pub fn answer(&self) -> Option<&PendingAnswer> {
+        None
+    }
+    pub fn held(&self) -> bool {
+        false
+    }
+    pub fn at_row(&self) -> Option<Timestamp> {
+        None
+    }
+}

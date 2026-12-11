@@ -791,3 +791,14 @@ fn decide(
     live.insert(key);
     EntryState::CanStart(kind)
 }
+
+impl ItemFacts {
+    pub fn with_retry(self, _at: crate::Timestamp) -> Self {
+        self
+    }
+}
+impl StartedHere {
+    pub fn with_at(self, _at: crate::Timestamp) -> Self {
+        self
+    }
+}

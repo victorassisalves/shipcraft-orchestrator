@@ -468,14 +468,17 @@ pub struct JournalRead {
     path: String,
     rows: Vec<JournalRow>,
     skipped: Vec<u64>,
+    merges: Vec<(usize, MergeRow)>,
 }
 impl JournalRead {
-    /// Item 065: each item's first merge, in file order, with the number of rows read before it.
-    pub fn with_merges(self, _merges: Vec<(usize, MergeRow)>) -> JournalRead {
+    /// Item 065: each item's first merge, in file order, with the number of `rows()` read
+    /// before it.
+    pub fn with_merges(mut self, merges: Vec<(usize, MergeRow)>) -> JournalRead {
+        self.merges = merges;
         self
     }
     pub fn merges(&self) -> &[(usize, MergeRow)] {
-        &[]
+        &self.merges
     }
 
     pub fn new(path: &str, rows: Vec<JournalRow>, skipped: Vec<u64>) -> JournalRead {
@@ -483,6 +486,7 @@ impl JournalRead {
             path: path.into(),
             rows,
             skipped,
+            merges: Vec::new(),
         }
     }
     pub fn path(&self) -> &str {
@@ -539,7 +543,8 @@ impl RunHolder {
 pub trait Journal {
     fn open(&self, common_dir: &Path) -> Result<JournalRead, ToolError>;
     fn append(&self, row: &JournalRow) -> Result<(), ToolError>;
-    /// Item 065: one merged row per item, stamped by the journal.
+    /// Item 065: one `merged` row for `run`'s item, stamped by the journal; a second one
+    /// for the same item writes nothing.
     fn append_merge(&self, _run: &ItemRun) -> Result<(), ToolError> {
         Ok(())
     }

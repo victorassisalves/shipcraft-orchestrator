@@ -32,6 +32,7 @@ Tags: spec, v0.2
   - a child that this queue started for it still runs.
 - Work in progress counts every item in progress, including an item in the merge wait and an item that stopped for a person while keeping its worktree.
 - The queue never starts an item whose branch exists but which has no worktree. That covers a merged item and a branch left by a failed add. The status view names the reason.
+- An item whose `merged` row comes after every other non-draft row of it, and which has no worktree and is not in the old layout, is done whether or not its branch exists and whatever its last attempt row's result (item 065).
 - An item waits for a person when its last journal row is a `refused`, `failed` or `wrong test` end. That includes a fresh item whose refused run left no branch.
 - An item that keeps its worktree, whose run lock and item lock are both free, and which is in Now, is resumed by starting a child only when:
   - its last journal row is a start with no end, or an `interrupted` end, and that phase's two most recent ends are not both `interrupted`; or

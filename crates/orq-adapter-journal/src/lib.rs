@@ -5,8 +5,8 @@
 
 use orq_core::{
     AttemptEnd, AttemptKey, AttemptResult, AttemptStart, Clock, FixReason, ITEM_LOCK_POLL,
-    ITEM_LOCK_TRIES, Journal, JournalRead, JournalRow, Phase, Role, RunHolder, RunLock, SessionEnd,
-    Sha, Timestamp, Tokens, ToolError,
+    ITEM_LOCK_TRIES, ItemRun, Journal, JournalRead, JournalRow, MergeRow, Phase, Role, RunHolder,
+    RunLock, SessionEnd, Sha, Timestamp, Tokens, ToolError,
 };
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
@@ -45,6 +45,8 @@ struct State {
     journal: Option<Opened>,
     /// Every row identity read at `open` or appended since.
     seen: HashSet<Identity>,
+    /// Item 065: every item with a merge row, read at `open` or appended since.
+    merged: HashSet<String>,
     /// The start rows this instance appended, in order.
     started: Vec<AttemptStart>,
     /// Set by `end_open_attempt`: nothing is appended after it.
@@ -147,6 +149,18 @@ fn write_row(state: &mut State, row: &JournalRow) -> Result<(), ToolError> {
     if state.seen.contains(&identity) {
         return Ok(());
     }
+    let synced = write_line(opened, &row_json(row))?;
+    if let JournalRow::Start(start) = row {
+        state.started.push(start.clone());
+    }
+    state.seen.insert(identity);
+    synced
+}
+
+/// Writes `value` as one line in one write (choice 6): a `\n` first when the file ends in a
+/// torn line, then the object and its `\n`; then `sync_data`. `Err` when the line was not
+/// written whole; otherwise the sync's result, for a line that counts as appended.
+fn write_line(opened: &Opened, value: &Value) -> Result<Result<(), ToolError>, ToolError> {
     let shown = &opened.shown;
     let file = &opened.file;
     let cannot_write = |e: std::io::Error| append_error(format!("cannot write {shown}: {e}"));
@@ -160,7 +174,7 @@ fn write_row(state: &mut State, row: &JournalRow) -> Result<(), ToolError> {
             bytes.push(b'\n');
         }
     }
-    bytes.extend_from_slice(row_json(row).to_string().as_bytes());
+    bytes.extend_from_slice(value.to_string().as_bytes());
     bytes.push(b'\n');
     let written = loop {
         match (&*file).write(&bytes) {
@@ -174,15 +188,58 @@ fn write_row(state: &mut State, row: &JournalRow) -> Result<(), ToolError> {
             bytes.len()
         )));
     }
-    // Written whole: the row counts as appended even when the sync fails (choice 6).
-    let synced = file
+    // Written whole: the line counts as appended even when the sync fails (choice 6).
+    Ok(file
         .sync_data()
-        .map_err(|e| append_error(format!("cannot sync {shown}: {e}")));
-    if let JournalRow::Start(start) = row {
-        state.started.push(start.clone());
+        .map_err(|e| append_error(format!("cannot sync {shown}: {e}"))))
+}
+
+/// Item 065: the system clock as Unix milliseconds, 0 before 1970, as the CLI's clock reads it.
+fn system_now() -> Timestamp {
+    let millis = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| {
+            u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
+        });
+    Timestamp::from_unix_millis(millis)
+}
+
+/// Item 065: a `merged` row's nine keys.
+fn merge_json(run: &ItemRun, at: Timestamp) -> Value {
+    json!({
+        "v": VERSION,
+        "kind": "merged",
+        "item": run.item().id(),
+        "at": at.to_string(),
+        "pr": run.number(),
+        "head": run.head().as_str(),
+        "merge_commit": run.merge_commit().as_str(),
+        "branch": run.branch(),
+        "lock": opt_str(run.lock()),
+    })
+}
+
+/// Item 065: a `merged` line this orq reads, or `None`. Other keys are ignored.
+fn parse_merge(object: &Map<String, Value>) -> Option<MergeRow> {
+    if object.get("v")?.as_u64()? != VERSION {
+        return None;
     }
-    state.seen.insert(identity);
-    synced
+    let item = string(object, "item")?;
+    let at = Timestamp::parse(object.get("at")?.as_str()?)?;
+    let pr = object.get("pr")?.as_u64()?;
+    let head = Sha::parse(object.get("head")?.as_str()?)?;
+    let merge_commit = Sha::parse(object.get("merge_commit")?.as_str()?)?;
+    let branch = string(object, "branch")?;
+    let lock = nullable_str(object, "lock")?;
+    Some(MergeRow::new(
+        &item,
+        at,
+        pr,
+        head,
+        merge_commit,
+        &branch,
+        lock.as_deref(),
+    ))
 }
 
 fn opt_str(value: Option<&str>) -> Value {
@@ -441,8 +498,15 @@ fn parse_join(join: &Map<String, Value>) -> Option<orq_core::DraftJoin> {
     Some(parsed)
 }
 
-/// The rows kept, the skipped line numbers and the identities seen.
-type Parsed = (Vec<JournalRow>, Vec<u64>, HashSet<Identity>);
+/// A journal's bytes as `parse_bytes` reads them.
+struct Parsed {
+    rows: Vec<JournalRow>,
+    skipped: Vec<u64>,
+    seen: HashSet<Identity>,
+    /// Item 065: each item's first merge, with the number of rows kept before it.
+    merges: Vec<(usize, MergeRow)>,
+    merged: HashSet<String>,
+}
 
 /// The rows of a journal's bytes, as `open` and `read` take them (item 012 choice 7, item 019):
 /// lines split at `\n`, an empty line ignored, the first row of each kind and key kept, any
@@ -451,6 +515,8 @@ fn parse_bytes(bytes: &[u8], shown: &str) -> Result<Parsed, ToolError> {
     let mut rows = Vec::new();
     let mut skipped = Vec::new();
     let mut seen = HashSet::new();
+    let mut merges = Vec::new();
+    let mut merged = HashSet::new();
     for (index, line) in bytes.split(|byte| *byte == b'\n').enumerate() {
         if line.is_empty() {
             continue;
@@ -464,6 +530,18 @@ fn parse_bytes(bytes: &[u8], shown: &str) -> Result<Parsed, ToolError> {
                     return Err(journal_error(format!(
                         "line {n} of {shown} was written by a newer orq (v {v})"
                     )));
+                }
+                // Item 065: a merge line; the first of each item is kept.
+                if object.get("kind").and_then(Value::as_str) == Some("merged") {
+                    match parse_merge(&object) {
+                        Some(merge) => {
+                            if merged.insert(merge.item().to_owned()) {
+                                merges.push((rows.len(), merge));
+                            }
+                        }
+                        None => skipped.push(n),
+                    }
+                    continue;
                 }
                 parse_row(&object)
             }
@@ -481,7 +559,13 @@ fn parse_bytes(bytes: &[u8], shown: &str) -> Result<Parsed, ToolError> {
             None => skipped.push(n),
         }
     }
-    Ok((rows, skipped, seen))
+    Ok(Parsed {
+        rows,
+        skipped,
+        seen,
+        merges,
+        merged,
+    })
 }
 
 impl Journal for JournalFiles {
@@ -500,16 +584,17 @@ impl Journal for JournalFiles {
         let mut bytes = Vec::new();
         file.read_to_end(&mut bytes).map_err(cannot_open)?;
 
-        let (rows, skipped, seen) = parse_bytes(&bytes, &shown)?;
+        let parsed = parse_bytes(&bytes, &shown)?;
 
         let mut state = self.state();
         state.journal = Some(Opened {
             file,
             shown: shown.clone(),
         });
-        state.seen = seen;
+        state.seen = parsed.seen;
+        state.merged = parsed.merged;
         state.started.clear();
-        Ok(JournalRead::new(&shown, rows, skipped))
+        Ok(JournalRead::new(&shown, parsed.rows, parsed.skipped).with_merges(parsed.merges))
     }
 
     fn append(&self, row: &JournalRow) -> Result<(), ToolError> {
@@ -518,6 +603,24 @@ impl Journal for JournalFiles {
             return Ok(());
         }
         write_row(&mut state, row)
+    }
+
+    /// Item 065: one `merged` line per item, stamped with the system clock.
+    fn append_merge(&self, run: &ItemRun) -> Result<(), ToolError> {
+        let mut state = self.state();
+        if state.closed {
+            return Ok(());
+        }
+        let Some(opened) = &state.journal else {
+            return Err(append_error("the journal is not open".into()));
+        };
+        let item = run.item().id();
+        if state.merged.contains(item) {
+            return Ok(());
+        }
+        let synced = write_line(opened, &merge_json(run, system_now()))?;
+        state.merged.insert(item.to_owned());
+        synced
     }
 }
 
@@ -709,8 +812,10 @@ impl orq_core::JournalReader for JournalFiles {
         };
         let mut bytes = Vec::new();
         file.read_to_end(&mut bytes).map_err(cannot_read)?;
-        let (rows, skipped, _) = parse_bytes(&bytes, &shown)?;
-        Ok(Some(JournalRead::new(&shown, rows, skipped)))
+        let parsed = parse_bytes(&bytes, &shown)?;
+        Ok(Some(
+            JournalRead::new(&shown, parsed.rows, parsed.skipped).with_merges(parsed.merges),
+        ))
     }
 }
 

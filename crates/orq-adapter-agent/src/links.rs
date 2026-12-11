@@ -85,8 +85,13 @@ pub(crate) fn open(options: &mut OpenOptions, root: &Path, leaf: &str) -> Result
 }
 
 /// Refuses a root orq owns that is a symlink: the detail `<root> is a symlink`.
+///
+/// The root is checked without trailing separators or `.` components: `link/` and `link/.`
+/// make the system follow the link before it reads the metadata, so the last name is read
+/// as written. Canonicalizing would erase the link instead.
 pub(crate) fn real_root(root: &Path) -> Result<(), String> {
-    match fs::symlink_metadata(root) {
+    let last: PathBuf = root.components().collect();
+    match fs::symlink_metadata(&last) {
         Ok(meta) if meta.file_type().is_symlink() => {
             Err(format!("{} is a symlink", root.display()))
         }

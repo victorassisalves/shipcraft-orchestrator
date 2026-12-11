@@ -410,6 +410,59 @@ impl JournalRow {
         }
     }
 }
+/// Item 065: orq run's record of an item's merged PR, one per item.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MergeRow {
+    item: String,
+    at: Timestamp,
+    pr: u64,
+    head: Sha,
+    merge_commit: Sha,
+    branch: String,
+    lock: Option<String>,
+}
+impl MergeRow {
+    pub fn new(
+        item: &str,
+        at: Timestamp,
+        pr: u64,
+        head: Sha,
+        merge_commit: Sha,
+        branch: &str,
+        lock: Option<&str>,
+    ) -> MergeRow {
+        Self {
+            item: item.into(),
+            at,
+            pr,
+            head,
+            merge_commit,
+            branch: branch.into(),
+            lock: lock.map(str::to_owned),
+        }
+    }
+    pub fn item(&self) -> &str {
+        &self.item
+    }
+    pub fn at(&self) -> Timestamp {
+        self.at
+    }
+    pub fn pr(&self) -> u64 {
+        self.pr
+    }
+    pub fn head(&self) -> Sha {
+        self.head
+    }
+    pub fn merge_commit(&self) -> Sha {
+        self.merge_commit
+    }
+    pub fn branch(&self) -> &str {
+        &self.branch
+    }
+    pub fn lock(&self) -> Option<&str> {
+        self.lock.as_deref()
+    }
+}
 #[derive(Debug, Clone, PartialEq)]
 pub struct JournalRead {
     path: String,
@@ -417,6 +470,14 @@ pub struct JournalRead {
     skipped: Vec<u64>,
 }
 impl JournalRead {
+    /// Item 065: each item's first merge, in file order, with the number of rows read before it.
+    pub fn with_merges(self, _merges: Vec<(usize, MergeRow)>) -> JournalRead {
+        self
+    }
+    pub fn merges(&self) -> &[(usize, MergeRow)] {
+        &[]
+    }
+
     pub fn new(path: &str, rows: Vec<JournalRow>, skipped: Vec<u64>) -> JournalRead {
         Self {
             path: path.into(),
@@ -478,6 +539,10 @@ impl RunHolder {
 pub trait Journal {
     fn open(&self, common_dir: &Path) -> Result<JournalRead, ToolError>;
     fn append(&self, row: &JournalRow) -> Result<(), ToolError>;
+    /// Item 065: one merged row per item, stamped by the journal.
+    fn append_merge(&self, _run: &ItemRun) -> Result<(), ToolError> {
+        Ok(())
+    }
 }
 pub trait RunLock {
     fn acquire(

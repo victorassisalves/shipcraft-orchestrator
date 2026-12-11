@@ -516,12 +516,14 @@ fn insert_pack(c: &Case, want: &mut Vec<String>, v: &str) {
 }
 fn packed_rows(c: &Case, v: &str) {
     let rows = read_rows(c);
-    assert_eq!(rows.len(), 2);
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[2]["kind"], "merged");
+    assert_eq!(rows[2]["item"], "901");
     let mut start = start_row("901", "green", &rows[0]["at"]);
     start["pack"] = json!(v);
     start["guides"] = json!({"AGENTS.md":"b063d404f141"});
     assert_eq!(
-        rows,
+        rows[..2],
         vec![start, end_row("901", "green", &rows[1]["at"], false)]
     );
 }

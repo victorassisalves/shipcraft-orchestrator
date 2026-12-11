@@ -165,6 +165,11 @@ pub struct ItemFacts {
     card: Option<DiscoveryCard>,
 }
 impl ItemFacts {
+    /// Item 065: the merge row follows every other non-draft row of this item.
+    pub fn with_merged(self) -> Self {
+        self
+    }
+
     pub fn new(id: &str) -> Self {
         Self {
             id: id.into(),

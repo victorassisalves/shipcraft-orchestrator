@@ -1018,7 +1018,9 @@ fn review_fix_round_end_to_end_journals_commit_and_repeats_pr() {
         "fix: by the fake claude\nchore(shipcraft): close lock 66a3beb6a1da\nfeat: GREEN by the fake claude\ntest: RED for item 002"
     );
     let rows = read_rows(&c);
-    assert_eq!(rows.len(), 6);
+    assert_eq!(rows.len(), 7);
+    assert_eq!(rows[6]["kind"], "merged");
+    assert_eq!(rows[6]["item"], "002");
     assert_eq!(rows[4], fix_start_json(&rows[4]["at"], "review", &g));
     assert_eq!(rows[5], fix_end_json(&rows[5]["at"], "ok", Some(&f), false));
     assert_eq!(read(&c, "gh.comments"), "comments\n");

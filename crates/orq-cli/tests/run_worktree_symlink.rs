@@ -2,6 +2,9 @@
 #[allow(dead_code)]
 #[path = "fixtures/run_support.rs"]
 mod support;
+#[allow(dead_code)]
+#[path = "fixtures/write_set.rs"]
+mod write_set;
 use std::fs;
 use std::os::unix::{fs::symlink, process::CommandExt};
 use std::path::{Path, PathBuf};
@@ -24,9 +27,16 @@ struct Guard<'a> {
     child: Child,
     reaped: bool,
     name: &'static str,
+    snap: Option<write_set::Snap>,
 }
 impl<'a> Guard<'a> {
     fn start(c: &'a Case, mut cmd: Command, name: &'static str) -> Self {
+        write_set::prepare(&mut cmd, &c.root);
+        let snap = write_set::before(
+            &cmd,
+            &c.root,
+            &[&format!("{name}.stdout"), &format!("{name}.stderr")],
+        );
         let child = cmd
             .stdout(fs::File::create(c.root.join(format!("{name}.stdout"))).unwrap())
             .stderr(fs::File::create(c.root.join(format!("{name}.stderr"))).unwrap())
@@ -34,6 +44,7 @@ impl<'a> Guard<'a> {
             .spawn()
             .unwrap();
         Self {
+            snap: Some(snap),
             c,
             child,
             reaped: false,
@@ -50,6 +61,7 @@ impl<'a> Guard<'a> {
             assert!(Instant::now() < deadline, "orq exit deadline");
             thread::sleep(Duration::from_millis(50));
         };
+        self.snap.take().unwrap().after();
         Output {
             status,
             stdout: fs::read(self.c.root.join(format!("{}.stdout", self.name))).unwrap(),

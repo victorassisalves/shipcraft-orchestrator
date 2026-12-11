@@ -4,8 +4,8 @@
 - Pre-fix sha: 798a231c513ba45dd0e1513537c763b29590004c (main; the script below printed the "Observed" block there on 2026-12-11).
 - Shipped in: shipcraft-orchestrator-v0.2.0 (`orq run`'s run lock, item 012, PR #18, squashed as e20a338).
 - Fixed by: item 068 (`docs/items/item-068-symlinked-writes.md`).
-- Fix commit: pending.
-- RED commit: pending.
+- Fix commit: c4aa242ddb6ff47b9d989bcc4d09d9861fc44af3.
+- RED commit: c3db5cbc2854fa39497196baba192277b336949a.
 - Severity: data_or_access. A file outside the git dir loses its content.
 - Class: environment (a filesystem symlink in the git dir).
 

@@ -68,6 +68,8 @@ Today:
 - No single list exists; the specs name orq's writes in many places.
 - The base fetch moves local `main` through a symlinked `refs/remotes/origin` (pr46-fc32c57b9eae-F1).
 - A relative program path or PATH entry runs a program from the session worktree (pr10-ab0a0a741908-F1).
+- `orq run` takes its run lock through a symlinked `<D>/orq/run.lock` and empties the file it points to (A1-item067).
+- `orq run` opens its journal through a symlinked `<G>/orq/journal.jsonl` or `<G>/orq` and creates the file outside the git dir (A2-item067).
 
 Enforced by: item 067 adds the list to spec-04 with the snapshot of criterion 10, and stops orq's `git status` read from writing the index. A write through a symlink is refused before it happens only on some of the list's paths (spec-04's list says which); item 067's Limits name the later items for the others. The two breaches are fixed by item 061 (E7) and item 058 (E4).
 

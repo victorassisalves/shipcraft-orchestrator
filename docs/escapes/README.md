@@ -4,7 +4,7 @@ This folder records defects that got past orq's RED, GREEN and review and were f
 
 Why: each fix can later be reverted on a copy of the repository. The pre-fix sha and the reproduction then give a benchmark of real defects, and a new review or test method can be scored on whether it catches them. So a record keeps its reproduction and its pre-fix sha after the fix lands.
 
-A record is `<escape id>.md`. The id is `pr<PR number>-<probe sha, 12 hex>-F<finding>`. When two findings are one defect, one record holds both and the table names both. A defect found by a POC run on main has the id `<defect key>-poc<POC number>`; its Probe sha is the main the POC ran on, and its PR final sha is `none (found on main)`.
+A record is `<escape id>.md`. The id is `pr<PR number>-<probe sha, 12 hex>-F<finding>`. When two findings are one defect, one record holds both and the table names both. A defect found by a POC run on main has the id `<defect key>-poc<POC number>`; its Probe sha is the main the POC ran on, and its PR final sha is `none (found on main)`. A defect found by an audit of main while an item was drafted has the id `A<n>-item<NNN>`, with `<NNN>` that item's number and `<n>` the record's number among that audit's records; its Probe sha is the main the audit read, and its PR final sha is `none (found on main)`.
 
 Severity is one of crash, data_or_access, wrong_result or message. Release is the first release that shipped the defect, the tag the fixing item's `Fixes release:` line names.
 
@@ -21,3 +21,5 @@ Severity is one of crash, data_or_access, wrong_result or message. Release is th
 | [pr10-ab0a0a741908-F3](pr10-ab0a0a741908-F3.md): an agent program with a missing #! interpreter is reported as "not installed" | a39c229a5727 | ab0a0a741908 | 01a8b160f439 | message | shipcraft-orchestrator-v0.1.0 | item 058 |
 | [pr24-8caf67c1f4fc-F1](pr24-8caf67c1f4fc-F1.md): a symlinked `<project>.orq` breaks orq's recognition of its own worktree | a39c229a5727 | 8caf67c1f4fc | 20f5f504cb46 | wrong_result | shipcraft-orchestrator-v0.2.0 | item 060 |
 | [pr11-c269bad37561-F1](pr11-c269bad37561-F1.md): a failing post-checkout hook leaves the item branch behind a before-the-branch refusal | a39c229a5727 | c269bad37561 | 99b5ed6de3f2 | wrong_result | shipcraft-orchestrator-v0.1.0 | item 059 |
+| [A1-item067](A1-item067.md): `orq run` takes its run lock through a symlinked `run.lock` and empties the file it points to | 798a231c513b | 765ffd7fb832 (item 067's audit, on main) | none (found on main) | data_or_access | shipcraft-orchestrator-v0.2.0 | item 068 |
+| [A2-item067](A2-item067.md): `orq run` opens its journal through a symlinked `journal.jsonl` and creates the file outside the git dir | 798a231c513b | 765ffd7fb832 (item 067's audit, on main) | none (found on main) | data_or_access | shipcraft-orchestrator-v0.2.0 | item 068 |

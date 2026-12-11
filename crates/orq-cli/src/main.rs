@@ -734,7 +734,8 @@ fn queue_refusal(
             Err(error) if error.kind() != std::io::ErrorKind::AlreadyExists => {
                 Some(format!("cannot create {d}: {error}"))
             }
-            _ => match std::fs::metadata(&folder) {
+            _ => match std::fs::symlink_metadata(&folder) {
+                Ok(meta) if meta.file_type().is_symlink() => Some(format!("{d} is a symlink")),
                 Ok(meta) if meta.is_dir() => None,
                 Ok(_) => Some(format!("{d} is not a folder")),
                 Err(error) => Some(format!("cannot read {d}: {error}")),

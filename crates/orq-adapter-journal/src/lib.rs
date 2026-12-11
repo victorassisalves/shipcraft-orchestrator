@@ -570,17 +570,17 @@ fn parse_bytes(bytes: &[u8], shown: &str) -> Result<Parsed, ToolError> {
 
 impl Journal for JournalFiles {
     fn open(&self, common_dir: &Path) -> Result<JournalRead, ToolError> {
-        let dir = common_dir.join("orq");
-        let path = dir.join("journal.jsonl");
+        let path = common_dir.join("orq").join("journal.jsonl");
         let shown = path.display().to_string();
         let cannot_open = |e: std::io::Error| journal_error(format!("cannot open {shown}: {e}"));
-        fs::create_dir_all(&dir).map_err(cannot_open)?;
-        let mut file = OpenOptions::new()
-            .read(true)
-            .append(true)
-            .create(true)
-            .open(&path)
-            .map_err(cannot_open)?;
+        let refused = |e: links::Refused| journal_error(e.detail(&format!("cannot open {shown}")));
+        links::folders(common_dir, "orq").map_err(refused)?;
+        let mut file = links::open(
+            OpenOptions::new().read(true).append(true).create(true),
+            common_dir,
+            "orq/journal.jsonl",
+        )
+        .map_err(refused)?;
         let mut bytes = Vec::new();
         file.read_to_end(&mut bytes).map_err(cannot_open)?;
 
@@ -670,18 +670,21 @@ impl RunLock for JournalFiles {
         if let Some(file) = self.state().lock.take() {
             release_file(file);
         }
-        let dir = git_dir.join("orq");
-        let path: PathBuf = dir.join("run.lock");
+        let path: PathBuf = git_dir.join("orq").join("run.lock");
         let shown = path.display().to_string();
         let cannot_take = |e: std::io::Error| lock_error(format!("cannot take {shown}: {e}"));
-        fs::create_dir_all(&dir).map_err(cannot_take)?;
-        let mut file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(&path)
-            .map_err(cannot_take)?;
+        let refused = |e: links::Refused| lock_error(e.detail(&format!("cannot take {shown}")));
+        links::folders(git_dir, "orq").map_err(refused)?;
+        let mut file = links::open(
+            OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create(true)
+                .truncate(false),
+            git_dir,
+            "orq/run.lock",
+        )
+        .map_err(refused)?;
         // Item 035: a shared lock that can be taken means only readers hold the file (item
         // 028's probe), not a run: try again, as item 027's `take` does.
         for n in 1..=ITEM_LOCK_TRIES {
@@ -768,12 +771,16 @@ impl orq_core::PackStore for JournalFiles {
         if let Some(detail) = bad_item_id(item) {
             return Err(pack_error(detail));
         }
-        let folder = common_dir.join("orq/items").join(item).join("packs");
         let version = pack.version();
-        let path = folder.join(format!("{version}.txt"));
-        let failed =
-            |e: std::io::Error| pack_error(format!("cannot write {}: {e}", path.display()));
-        fs::create_dir_all(&folder).map_err(failed)?;
+        let path = common_dir
+            .join("orq/items")
+            .join(item)
+            .join("packs")
+            .join(format!("{version}.txt"));
+        let prefix = format!("cannot write {}", path.display());
+        let failed = |e: std::io::Error| pack_error(format!("{prefix}: {e}"));
+        let folder = links::folders(common_dir, &format!("orq/items/{item}/packs"))
+            .map_err(|e| pack_error(e.detail(&prefix)))?;
         let part = folder.join(format!(".{version}.txt.{}.part", std::process::id()));
         let written = (|| {
             // A part file left by an earlier signal is replaced, never followed.
@@ -818,6 +825,8 @@ impl orq_core::JournalReader for JournalFiles {
         ))
     }
 }
+
+mod links;
 
 mod slots;
 pub use slots::SlotFiles;
@@ -898,18 +907,51 @@ impl orq_core::WrongTestStore for JournalFiles {
             return Err(failed(detail));
         }
         let source = root.join(orq_core::WRONG_TEST_FILE);
-        let folder = common_dir.join("orq/items").join(item).join("wrong-test");
-        let path = folder.join(format!("green-{attempt}.json"));
-        let moved = fs::create_dir_all(&folder).and_then(|()| {
-            fs::rename(&source, &path).or_else(|renamed| {
-                if fs::symlink_metadata(&source).is_err() {
-                    return Err(renamed);
-                }
-                fs::copy(&source, &path)?;
-                fs::remove_file(&source)
-            })
-        });
-        moved.map_err(|e| failed(format!("cannot move it to {}: {e}", path.display())))?;
+        let name = format!("green-{attempt}.json");
+        let path = common_dir
+            .join("orq/items")
+            .join(item)
+            .join("wrong-test")
+            .join(&name);
+        let prefix = format!("cannot move it to {}", path.display());
+        let folder = links::folders(common_dir, &format!("orq/items/{item}/wrong-test"))
+            .map_err(|e| failed(e.detail(&prefix)))?;
+        let renamed = match fs::rename(&source, &path) {
+            Ok(()) => return Ok(path),
+            Err(renamed) => renamed,
+        };
+        if fs::symlink_metadata(&source).is_err() {
+            return Err(failed(format!("{prefix}: {renamed}")));
+        }
+        // Item 068: the copy goes to a new part file renamed over the name, so a link at the
+        // name is replaced and never followed; the report is opened without following one.
+        let part = folder.join(format!(".{name}.{}.part", std::process::id()));
+        let copied = (|| -> Result<(), links::Refused> {
+            let mut from = links::open(
+                OpenOptions::new().read(true),
+                root,
+                orq_core::WRONG_TEST_FILE,
+            )?;
+            // A part file left by an earlier signal is replaced, never followed.
+            if fs::symlink_metadata(&part).is_ok() {
+                fs::remove_file(&part)?;
+            }
+            let mut to = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&part)?;
+            std::io::copy(&mut from, &mut to)?;
+            to.sync_all()?;
+            fs::rename(&part, &path)?;
+            fs::remove_file(&source)?;
+            Ok(())
+        })();
+        if let Err(e) = copied {
+            if fs::symlink_metadata(&part).is_ok() {
+                let _ = fs::remove_file(&part);
+            }
+            return Err(failed(e.detail(&prefix)));
+        }
         Ok(path)
     }
     /// Item 038: the kept report of that attempt, when its path exists (a symbolic link
@@ -957,11 +999,16 @@ impl orq_core::ReadingsStore for JournalFiles {
         if let Some(detail) = bad_item_id(item) {
             return Err(failed(detail));
         }
-        let folder = common_dir.join("orq/items").join(item).join("draft");
         let name = format!("readings-{attempt}.md");
-        let path = folder.join(&name);
-        let cannot = |e: std::io::Error| failed(format!("cannot write {}: {e}", path.display()));
-        fs::create_dir_all(&folder).map_err(cannot)?;
+        let path = common_dir
+            .join("orq/items")
+            .join(item)
+            .join("draft")
+            .join(&name);
+        let prefix = format!("cannot write {}", path.display());
+        let cannot = |e: std::io::Error| failed(format!("{prefix}: {e}"));
+        let folder = links::folders(common_dir, &format!("orq/items/{item}/draft"))
+            .map_err(|e| failed(e.detail(&prefix)))?;
         let part = folder.join(format!(".{name}.{}.part", std::process::id()));
         let written = (|| {
             // A part file left by an earlier signal is replaced, never followed.

@@ -49,6 +49,9 @@ impl Children for ChildProcesses {
         let log = request.log();
         // 1. The log folder.
         let logs = log.parent().unwrap_or(Path::new("/"));
+        if let Some(queue) = logs.parent() {
+            crate::links::real_root(queue).map_err(failed)?;
+        }
         match DirBuilder::new().mode(0o700).create(logs) {
             Ok(()) => {}
             Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
@@ -71,8 +74,15 @@ impl Children for ChildProcesses {
             .create(true)
             .append(true)
             .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW)
             .open(log)
-            .map_err(|e| failed(format!("cannot open {shown}: {e}")))?;
+            .map_err(|e| {
+                if crate::links::is_loop(&e) {
+                    not_regular()
+                } else {
+                    failed(format!("cannot open {shown}: {e}"))
+                }
+            })?;
         match file.metadata() {
             Ok(meta) if !meta.file_type().is_file() => return Err(not_regular()),
             Ok(_) => {}

@@ -90,8 +90,8 @@ An item enters Now only with problem, countable acceptance criteria and a succes
 
 ### Idea: Inbox of what needs Victor
 Only what code and the product manager role could not solve, each with the evidence needed to decide, plus notifications.
-- Shipped: `orq pending <file> [--json]` (item 053)
-- Open: `orq answer` and the notifications (053b); the queue log's refusal and PR and the item file's open decisions in `orq pending` (053c)
+- Shipped: `orq pending <file> [--json]` (items 053 and 066)
+- Open: `orq answer` and the notifications (053b)
 
 ### Idea: Read-only local board
 One card per item with RED and GREEN inside it, lanes per project, position derived from facts.

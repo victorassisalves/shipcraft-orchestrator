@@ -25,8 +25,51 @@ impl PendingDecision {
         &self.text
     }
 }
-pub fn pending_open_decisions(_text: &str) -> Vec<PendingDecision> {
-    Vec::new()
+/// The lines of `text`, split at `\n`, each without a trailing `\r`.
+fn text_lines(text: &str) -> impl Iterator<Item = &str> {
+    text.split('\n')
+        .map(|line| line.strip_suffix('\r').unwrap_or(line))
+}
+
+/// `- (<label>) <text>`: a label of 1 to 3 of `a-z` and `0-9`.
+fn decision_start(line: &str) -> Option<(&str, &str)> {
+    let (label, text) = line.strip_prefix("- (")?.split_once(") ")?;
+    let valid = (1..=3).contains(&label.len())
+        && label
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit());
+    valid.then_some((label, text))
+}
+
+/// The open decisions of an item file's text (item 066, "The port and the pure parts").
+pub fn pending_open_decisions(text: &str) -> Vec<PendingDecision> {
+    let mut lines = text_lines(text);
+    let mut decisions: Vec<PendingDecision> = Vec::new();
+    if !lines
+        .by_ref()
+        .any(|line| line.starts_with("Open decisions for Victor"))
+    {
+        return decisions;
+    }
+    for line in lines {
+        if line.trim().is_empty() {
+            break;
+        }
+        if let Some((label, text)) = decision_start(line) {
+            decisions.push(PendingDecision {
+                label: label.into(),
+                text: text.trim_end().into(),
+            });
+        } else if line.starts_with([' ', '\t'])
+            && let Some(current) = decisions.last_mut()
+        {
+            current.text.push('\n');
+            current.text.push_str(line.trim_end());
+        } else {
+            break;
+        }
+    }
+    decisions
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -46,8 +89,65 @@ impl PendingLogFacts {
         self.merge_wait
     }
 }
-pub fn pending_log_facts(_text: &str) -> PendingLogFacts {
-    PendingLogFacts::default()
+/// `<by> refused: <what>`, `<by>` not empty and with no white space (`Refusal::verbatim`).
+fn is_refusal_line(line: &str) -> bool {
+    line.split_once(" refused: ")
+        .is_some_and(|(by, _)| !by.is_empty() && !by.contains(char::is_whitespace))
+}
+
+/// `orq: pr #<n> <url> at <sha>`, as `orq run` prints it.
+fn pr_line(line: &str) -> Option<(u64, String)> {
+    let rest = line.strip_prefix("orq: pr #")?;
+    let (number, rest) = rest.split_once(' ')?;
+    let (url, _) = rest.rsplit_once(" at ")?;
+    Some((number.parse().ok()?, url.to_owned()))
+}
+
+/// The PR, the last refusal and the merge wait of a queue log's last run (item 066).
+pub fn pending_log_facts(text: &str) -> PendingLogFacts {
+    let lines: Vec<&str> = text_lines(text).collect();
+    let first = lines
+        .iter()
+        .rposition(|line| line.starts_with("orq queue: starting "))
+        .map_or(0, |at| at + 1);
+    let run = &lines[first..];
+    let pr = run.iter().filter_map(|line| pr_line(line)).next_back();
+    let refusal = run
+        .iter()
+        .rposition(|line| is_refusal_line(line))
+        .and_then(|at| {
+            let why = at
+                + 1
+                + run[at + 1..]
+                    .iter()
+                    .position(|line| line.starts_with("Why: "))?;
+            let next = why
+                + 1
+                + run[why + 1..]
+                    .iter()
+                    .position(|line| line.starts_with("Next: "))?;
+            Some(
+                run[at..=next]
+                    .iter()
+                    .map(|line| (*line).to_owned())
+                    .collect(),
+            )
+        });
+    let merge_wait = run
+        .iter()
+        .rposition(|line| line.starts_with("orq: waiting for your merge of PR #"))
+        .is_some_and(|at| {
+            !run[at + 1..].iter().any(|line| {
+                line.starts_with("orq: merged ")
+                    || line.starts_with("orq queue: pid ")
+                    || is_refusal_line(line)
+            })
+        });
+    PendingLogFacts {
+        pr,
+        refusal,
+        merge_wait,
+    }
 }
 
 /// Port: the read-only file facts `orq pending` lists as evidence (item 053).
@@ -58,8 +158,15 @@ pub trait PendingEvidence {
     fn item_file(&self, project: &Path, item: &str) -> Option<PathBuf>;
     /// Whether `path` is a regular file, symbolic links followed.
     fn is_file(&self, path: &Path) -> bool;
+    /// Item 066: the modification time of the regular file at `path`; `None` when it is not
+    /// one or cannot be read.
     fn modified(&self, path: &Path) -> Option<Timestamp>;
+    /// Item 066: at most `limit` bytes from the start of the regular file at `path`, lossy
+    /// UTF-8; `Ok(None)` when it is not a regular file.
     fn head_text(&self, path: &Path, limit: u64) -> Result<Option<String>, ToolError>;
+    /// Item 066: at most `limit` bytes from the end of the regular file at `path`, lossy
+    /// UTF-8; when cut, it starts at the first line that starts after the cut point, or at the
+    /// cut point when that is a line start; `Ok(None)` when it is not a regular file.
     fn tail_text(&self, path: &Path, limit: u64) -> Result<Option<String>, ToolError>;
 }
 
@@ -119,16 +226,22 @@ pub struct PendingEntry {
     log: Option<PathBuf>,
     worktree: Option<PathBuf>,
     wrong_test_report: Option<PathBuf>,
+    pr: Option<(u64, String)>,
+    refusal: Option<Vec<String>>,
+    decisions: Vec<PendingDecision>,
 }
 impl PendingEntry {
+    /// Item 066: the PR the queue log's last run names.
     pub fn pr(&self) -> Option<(u64, &str)> {
-        None
+        self.pr.as_ref().map(|(n, url)| (*n, url.as_str()))
     }
+    /// Item 066: the last refusal of the queue log's last run, every line.
     pub fn refusal(&self) -> Option<&[String]> {
-        None
+        self.refusal.as_deref()
     }
+    /// Item 066: the item file's open decisions.
     pub fn decisions(&self) -> &[PendingDecision] {
-        &[]
+        &self.decisions
     }
     /// A project entry: no item, list, phase, attempt, evidence, branch or test.
     fn of_project(project: &str, reason: &str, why: String, action: Action) -> Self {
@@ -151,6 +264,9 @@ impl PendingEntry {
             log: None,
             worktree: None,
             wrong_test_report: None,
+            pr: None,
+            refusal: None,
+            decisions: Vec::new(),
         }
     }
     pub fn id(&self) -> &str {
@@ -242,7 +358,7 @@ impl Action {
 
 const RERUN_NEXT: &str = "read the evidence below; once the cause is fixed, run the command, which resumes the item or refuses again";
 const REPAIR: &str = "if it is, repair it by hand as AGENTS.md says (a new RED session runs shipcraft red --redo on the item's branch); if not, finish the GREEN by hand, or fix the item file and start over on a new branch; orq run does not run this repair again, so no command is given";
-const OK_END_NEXT: &str = "the PR stage stopped; merge the item's PR yourself once its checks pass (shipcraft merge <n>, where <n> is the PR's number; orq never merges), then run the command, which sees the merge, ends the item and removes its worktree; run it before the merge and it waits for the merge again, starts a paid fix or review, or refuses again";
+const OK_END_RERUN: &str = "then run the command, which sees the merge, ends the item and removes its worktree; run it before the merge and it waits for the merge again, starts a paid fix or review, or refuses again";
 
 /// The facts the action table reads for one item entry.
 struct EntryFacts<'a> {
@@ -251,6 +367,7 @@ struct EntryFacts<'a> {
     branches: &'a [String],
     rerun: PendingCommand,
     status: PendingCommand,
+    pr: Option<u64>,
 }
 
 fn item_action(facts: &EntryFacts<'_>) -> Action {
@@ -270,7 +387,17 @@ fn item_action(facts: &EntryFacts<'_>) -> Action {
             };
             Action::new("judge_test", next, None)
         }
-        "ok_end" => Action::new("pr_stage", OK_END_NEXT.into(), Some(facts.rerun.clone())),
+        "ok_end" => {
+            let next = match facts.pr {
+                Some(n) => format!(
+                    "the PR stage stopped; merge PR #{n} yourself once its checks pass (shipcraft merge {n}; orq never merges), {OK_END_RERUN}"
+                ),
+                None => format!(
+                    "the PR stage stopped and no queue log names its PR; merge the item's PR yourself once its checks pass (orq never merges), {OK_END_RERUN}"
+                ),
+            };
+            Action::new("pr_stage", next, Some(facts.rerun.clone()))
+        }
         "branch_exists" => Action::new(
             "clean_branch",
             format!(
@@ -316,16 +443,31 @@ pub fn pending_view(
     let listed = |path: PathBuf| evidence.is_file(&path).then_some(path);
     let mut entries = Vec::new();
     for e in view.entries() {
-        if e.word() != "waits_for_person" {
-            continue;
-        }
+        let waits = match e.word() {
+            "waits_for_person" => true,
+            "running" => false,
+            _ => continue,
+        };
         let project = e.entry().project();
         let item = e.entry().item();
-        let reason = e.reason().unwrap_or("unknown");
-        let phase = e.phase();
         let pv = view.projects().iter().find(|pv| pv.name() == project);
         let is = pv.and_then(|pv| pv.items().iter().find(|is| is.id() == item));
         let last = is.and_then(|is| is.rows().last());
+        let log = listed(folder.join("logs").join(format!("{project}-{item}.log")));
+        let facts = log
+            .as_deref()
+            .map(|log| log_facts(evidence, log, last))
+            .unwrap_or_default();
+        let merge_wait = match (waits, facts.pr()) {
+            (true, _) => None,
+            (false, Some((n, _))) if facts.merge_wait() => Some(n),
+            (false, _) => continue,
+        };
+        let reason = match merge_wait {
+            Some(_) => "merge_wait",
+            None => e.reason().unwrap_or("unknown"),
+        };
+        let phase = e.phase().filter(|_| merge_wait.is_none());
         let attempt = last
             .filter(|_| row_reason(reason))
             .map(|row| row.key().attempt());
@@ -338,7 +480,6 @@ pub fn pending_view(
             .and_then(|p| evidence.common_dir(p).ok())
             .map(|dir| dir.join("orq").join("journal.jsonl"))
             .and_then(listed);
-        let log = listed(folder.join("logs").join(format!("{project}-{item}.log")));
         let item_file = path
             .and_then(|p| evidence.item_file(p, item))
             .and_then(listed);
@@ -356,13 +497,35 @@ pub fn pending_view(
         let queue = format!("--queue={file_text}");
         let mut rerun: Vec<&str> = vec![&program, "run", &project_text, item, "--worktree", &queue];
         rerun.extend(spec.flags().iter().map(String::as_str));
-        let action = item_action(&EntryFacts {
-            reason,
-            wrong_test: wrong_test.as_deref(),
-            branches: &branches,
-            rerun: PendingCommand::new(&rerun),
-            status: status.clone(),
-        });
+        let decisions = item_file
+            .as_deref()
+            .and_then(|file| evidence.head_text(file, PENDING_ITEM_TEXT_LIMIT).ok())
+            .flatten()
+            .map(|text| pending_open_decisions(&text))
+            .unwrap_or_default();
+        let (why, action) = match merge_wait {
+            Some(n) => (
+                format!("{}; orq run waits for your merge of PR #{n}", e.text()),
+                Action::new(
+                    "merge",
+                    format!(
+                        "merge PR #{n} yourself once you checked it (shipcraft merge {n}, or the button on its page; orq never merges); the orq run that waits sees the merge, ends the item and removes its worktree"
+                    ),
+                    None,
+                ),
+            ),
+            None => (
+                e.text().to_owned(),
+                item_action(&EntryFacts {
+                    reason,
+                    wrong_test: wrong_test.as_deref(),
+                    branches: &branches,
+                    rerun: PendingCommand::new(&rerun),
+                    status: status.clone(),
+                    pr: facts.pr().map(|(n, _)| n),
+                }),
+            ),
+        };
         entries.push(PendingEntry {
             id,
             project: project.into(),
@@ -371,7 +534,7 @@ pub fn pending_view(
             reason: reason.into(),
             phase,
             attempt,
-            why: e.text().into(),
+            why,
             action: action.word,
             next: action.next,
             command: action.command,
@@ -382,6 +545,9 @@ pub fn pending_view(
             log,
             worktree: is.and_then(ItemStatus::worktree).map(Path::to_path_buf),
             wrong_test_report,
+            pr: facts.pr().map(|(n, url)| (n, url.to_owned())),
+            refusal: facts.refusal().map(<[String]>::to_vec),
+            decisions,
         });
     }
     for pv in view.projects() {
@@ -443,6 +609,34 @@ pub fn pending_view(
     }
 }
 
+/// The facts of an item's queue log, read only when the log is not older than the item's
+/// last journal row, in whole seconds (item 066, choice 3).
+fn log_facts(
+    evidence: &dyn PendingEvidence,
+    log: &Path,
+    last: Option<&JournalRow>,
+) -> PendingLogFacts {
+    let fresh = match last {
+        None => true,
+        Some(row) => {
+            let at = match row {
+                JournalRow::Start(start) => start.at(),
+                JournalRow::End(end) => end.at(),
+            };
+            evidence
+                .modified(log)
+                .is_some_and(|m| m.unix_millis() / 1000 >= at.unix_millis() / 1000)
+        }
+    };
+    if !fresh {
+        return PendingLogFacts::default();
+    }
+    match evidence.tail_text(log, PENDING_LOG_TAIL_LIMIT) {
+        Ok(Some(text)) => pending_log_facts(&text),
+        _ => PendingLogFacts::default(),
+    }
+}
+
 /// Every control character but tab dropped, as `orq status` shows outside texts.
 fn shown(text: &str) -> String {
     crate::resume::clean(text)
@@ -473,6 +667,12 @@ impl fmt::Display for PendingView {
                     writeln!(f, "  run: {}", command.text())?;
                 }
             }
+            if let Some((n, url)) = &entry.pr {
+                writeln!(f, "  pr: #{n} {}", shown(url))?;
+            }
+            for line in entry.refusal.iter().flatten() {
+                writeln!(f, "  refused: {}", shown(line))?;
+            }
             if let Some(test) = &entry.wrong_test {
                 writeln!(f, "  test: {}", shown(test))?;
             }
@@ -490,6 +690,14 @@ impl fmt::Display for PendingView {
                 if let Some(path) = path {
                     writeln!(f, "  {label}: {}", shown_path(path))?;
                 }
+            }
+            if !entry.decisions.is_empty() {
+                let labels: Vec<String> = entry
+                    .decisions
+                    .iter()
+                    .map(|d| format!("({})", shown(&d.label)))
+                    .collect();
+                writeln!(f, "  decisions: {}", labels.join(", "))?;
             }
         }
         write!(

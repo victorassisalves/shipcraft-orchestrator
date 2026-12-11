@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.37.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.36.0...shipcraft-orchestrator-v0.37.0) (2026-12-11)
+
+
+### Features
+
+* item 067, the write set in spec-04, and orq's `git status` read never writes the index (0.2 Flow) ([#109](https://github.com/victorassisalves/shipcraft-orchestrator/issues/109)) ([d60d0a5](https://github.com/victorassisalves/shipcraft-orchestrator/commit/d60d0a56b8eefdd0e3b2c23451fafec085c27726))
+
 ## [0.36.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.35.0...shipcraft-orchestrator-v0.36.0) (2026-12-11)
 
 

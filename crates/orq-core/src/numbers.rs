@@ -668,7 +668,7 @@ pub fn journal_numbers(
             })
         })?
         .ok_or_else(|| {
-            let path = shown(&common.join("orq").join("journal.jsonl").display().to_string());
+            let path = shown(&crate::paths::join(&common, "orq/journal.jsonl").display().to_string());
             Refusal::new(
                 "orq",
                 &format!("no attempt journal at {path}"),

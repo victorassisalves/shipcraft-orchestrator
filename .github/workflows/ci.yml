@@ -79,7 +79,5 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Check orq-core
         run: cargo check -p orq-core --locked
-      # Stage 1 gates on the compile check only (ADR-011). The orq-core tests
-      # do not pass on Windows yet: product code builds paths with Path::join
-      # ('\' on Windows) where the tests expect '/'. A planned item fixes that
-      # and adds `cargo test -p orq-core --locked` here.
+      - name: Test orq-core
+        run: cargo test -p orq-core --locked

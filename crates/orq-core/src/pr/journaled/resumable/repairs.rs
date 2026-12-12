@@ -295,7 +295,9 @@ impl Repairs for JournalRows<'_> {
         let kept = repairs.store.keep_report(at.root, &common_dir, &id, k);
         let report_path = match &kept {
             Ok(path) => path.display().to_string(),
-            Err(_) => at.root.join(WRONG_TEST_FILE).display().to_string(),
+            Err(_) => crate::paths::join(at.root, WRONG_TEST_FILE)
+                .display()
+                .to_string(),
         };
         let message = stash_message(&id, k);
         let mut stop = Stop {
@@ -812,7 +814,9 @@ pub(super) fn guard(
     let k = pending.green_attempt();
     let report = match pending.report() {
         Some(report) => report.to_owned(),
-        None => checkout.root.join(WRONG_TEST_FILE).display().to_string(),
+        None => crate::paths::join(&checkout.root, WRONG_TEST_FILE)
+            .display()
+            .to_string(),
     };
     let sub = format!("On {branch}: {}", stash_message(id, k));
     let reported = match pending.test() {

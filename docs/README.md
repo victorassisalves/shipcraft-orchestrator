@@ -34,6 +34,7 @@ This folder was first taken from the planning tool on 2026-12-05 and is updated 
 | `adr/adr-008.md` | Code in English, interface texts in catalogs per language |
 | `adr/adr-009.md` | Permissions, and actions that cannot be undone stay outside worker sessions |
 | `adr/adr-009-amendment-auto-merge.md` | Amendment: automatic merge as a per-project setting |
+| `adr/adr-009-amendment-up-to-date-pr.md` | Amendment: automatic merge only for a pull request that contains the current `origin/main` |
 | `adr/adr-010.md` | What runs inside the orchestrator and what stays outside (Hands-off) |
 | `adr/adr-011.md` | Platform support: macOS and Linux, Windows through WSL, native Windows in stages |
 | `adr/adr-011-amendment-support-layer.md` | Amendment: the support layer crate `orq-platform`, its two items (077 and 091) and its Windows answers |
@@ -43,6 +44,8 @@ This folder was first taken from the planning tool on 2026-12-05 and is updated 
 | `adr/adr-012-amendment-json-snapshots.md` | Amendment: the snapshot test of the five JSON documents lands before `orq-app`, and item 080 keeps it passing (item 085) |
 | `adr/adr-012-amendment-orq-app.md` | Amendment: `orq-app` lands in four items, with the blueprint in two steps (items 080, 093, 094, 095 and 097) |
 | `adr/adr-012-amendment-cancel.md` | Amendment: the run's cancel token lives in the support layer, and `main` returns every exit code (item 081) |
+| `adr/adr-014.md` | The mission pm: the mission as the unit of autonomy, enforced by orq |
+| `adr/adr-015.md` | Fresh items start from the fetched `origin/main`, not the local `main` |
 
 Each ADR's Status line also says how much of it main implements.
 

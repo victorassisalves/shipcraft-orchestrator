@@ -12,7 +12,7 @@ use std::{
         Arc, Mutex, PoisonError,
         atomic::{AtomicBool, Ordering},
     },
-    thread::{self, JoinHandle},
+    thread,
     time::{Duration, Instant},
 };
 
@@ -107,17 +107,22 @@ pub fn run(command: &mut Command, input: Option<&[u8]>, limits: Limits<'_>) -> i
         .stderr(Stdio::piped());
     let mut child = command.spawn()?;
     let start = Instant::now();
-    let writer = match (input, child.stdin.take()) {
-        (Some(input), Some(mut stdin)) => {
-            let input = input.to_vec();
-            // A child that exits before reading all of it closes the pipe; its exit tells
-            // what happened.
-            Some(thread::spawn(move || {
-                let _ = stdin.write_all(&input);
-            }))
-        }
-        _ => None,
-    };
+    // The writer counts as a third pipe: the call is over only once it has finished. A child
+    // that exits before reading all of it closes the pipe and the write fails at once (its
+    // exit tells what happened); a descendant that keeps stdin open and never reads holds
+    // the writer until the deadline or the cancel, like a grandchild holding stdout. The
+    // runner never joins it, so a blocked writer is left behind, never waited for.
+    let written = Arc::new(AtomicBool::new(true));
+    if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
+        let input = input.to_vec();
+        written.store(false, Ordering::SeqCst);
+        let finished = Arc::clone(&written);
+        thread::spawn(move || {
+            let _ = stdin.write_all(&input);
+            drop(stdin);
+            finished.store(true, Ordering::SeqCst);
+        });
+    }
     let stdout = Pipe::read::<ChildStdout>(child.stdout.take());
     let stderr = Pipe::read::<ChildStderr>(child.stderr.take());
     let mut status: Option<ExitStatus> = None;
@@ -131,11 +136,15 @@ pub fn run(command: &mut Command, input: Option<&[u8]>, limits: Limits<'_>) -> i
                 }
             }
         }
-        if let Some(status) = status
+        // Read before the completion check, so a child that exits by itself in the same
+        // poll in which the deadline passes is `DeadlinePassed` (item 078, L4).
+        let passed = start.elapsed() >= limits.deadline;
+        if !passed
+            && let Some(status) = status
             && stdout.done()
             && stderr.done()
+            && written.load(Ordering::SeqCst)
         {
-            join(writer);
             return Ok(Ended::Exited(Output {
                 status,
                 stdout: stdout.take(),
@@ -146,7 +155,7 @@ pub fn run(command: &mut Command, input: Option<&[u8]>, limits: Limits<'_>) -> i
             stop(&mut child, status.is_some(), &stdout, &stderr);
             return Ok(Ended::Cancelled);
         }
-        if start.elapsed() >= limits.deadline {
+        if passed {
             stop(&mut child, status.is_some(), &stdout, &stderr);
             return Ok(Ended::DeadlinePassed {
                 stdout: stdout.take(),
@@ -154,12 +163,6 @@ pub fn run(command: &mut Command, input: Option<&[u8]>, limits: Limits<'_>) -> i
             });
         }
         thread::sleep(POLL);
-    }
-}
-
-fn join(writer: Option<JoinHandle<()>>) {
-    if let Some(writer) = writer {
-        let _ = writer.join();
     }
 }
 

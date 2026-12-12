@@ -129,6 +129,12 @@ pub struct QueueFactsRead {
     bases: Vec<(String, Result<BaseState, String>)>,
 }
 impl QueueFactsRead {
+    pub fn with_pending(self, _waits: Vec<crate::PendingWait>) -> Self {
+        self
+    }
+    pub fn pending(&self) -> Option<&[crate::PendingWait]> {
+        None
+    }
     pub fn new(facts: Vec<ProjectFacts>) -> Self {
         Self {
             facts,
@@ -253,6 +259,9 @@ pub struct QueuePorts<'a> {
     wait_lines: bool,
 }
 impl<'a> QueuePorts<'a> {
+    pub fn with_notifier(self, _notifier: &'a dyn crate::Notifier) -> Self {
+        self
+    }
     /// Item 036: the loop prints a line when a Now entry waits for an area or a fact.
     /// Without it, `queue_loop` prints no wait line. Every entry that runs `queue_loop`
     /// (today `orq queue`) calls it; off exists only so the locked core cases of items 030

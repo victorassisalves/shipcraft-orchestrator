@@ -933,3 +933,36 @@ impl PendingEntry {
         self.at_row
     }
 }
+
+/// Item 070: one wait listed by pending, as queue notices read it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingWait {
+    id: String,
+    action: String,
+    held: bool,
+}
+impl PendingWait {
+    pub fn new(id: &str, action: &str, held: bool) -> Self {
+        Self {
+            id: id.into(),
+            action: action.into(),
+            held,
+        }
+    }
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+    pub fn action(&self) -> &str {
+        &self.action
+    }
+    pub fn held(&self) -> bool {
+        self.held
+    }
+    pub fn notified(&self) -> bool {
+        false
+    }
+}
+/// Item 070: pending waits read with no file.
+pub fn pending_waits(_spec: &QueueSpec, _view: &StatusView) -> Vec<PendingWait> {
+    Vec::new()
+}

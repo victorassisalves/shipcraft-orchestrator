@@ -2555,6 +2555,8 @@ pub enum NoticeKind {
     ReviewCap,
     MergeWait,
     MergeTimeout,
+    /// Item 070: a wait listed by pending, without a PR.
+    Pending,
 }
 impl NoticeKind {
     pub fn name(self) -> &'static str {
@@ -2563,6 +2565,7 @@ impl NoticeKind {
             Self::ReviewCap => "review-cap",
             Self::MergeWait => "merge-wait",
             Self::MergeTimeout => "merge-timeout",
+            Self::Pending => "",
         }
     }
 }
@@ -2576,6 +2579,19 @@ pub struct Notice {
     head: Sha,
 }
 impl Notice {
+    /// Item 070: a wait listed by pending, without a PR.
+    pub fn pending(_id: &str) -> Self {
+        Self::new(
+            NoticeKind::Pending,
+            "",
+            0,
+            "",
+            Sha::parse("0000000000000000000000000000000000000000").unwrap(),
+        )
+    }
+    pub fn has_pr(&self) -> bool {
+        true
+    }
     pub fn new(kind: NoticeKind, item: &str, number: u64, url: &str, head: Sha) -> Self {
         Self {
             kind,

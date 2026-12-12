@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.38.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.37.0...shipcraft-orchestrator-v0.38.0) (2026-12-11)
+
+
+### Features
+
+* item 068, orq's own files refuse a symlink before the write (0.2 Flow) ([#112](https://github.com/victorassisalves/shipcraft-orchestrator/issues/112)) ([c4aa242](https://github.com/victorassisalves/shipcraft-orchestrator/commit/c4aa242ddb6ff47b9d989bcc4d09d9861fc44af3))
+
 ## [0.37.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.36.0...shipcraft-orchestrator-v0.37.0) (2026-12-11)
 
 

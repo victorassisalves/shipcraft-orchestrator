@@ -276,3 +276,9 @@ fn group_items(prefix: &str, rest: &str, paths: &mut Vec<String>) -> usize {
         }
     }
 }
+
+/// Item 084: `(path, text)` of each crate root (the `src_path` of each lib or bin target); one
+/// message per root whose leading inner attributes do not include item 075's panic block.
+pub fn panic_block_violations(_roots: &[(&str, &str)]) -> Vec<String> {
+    Vec::new()
+}

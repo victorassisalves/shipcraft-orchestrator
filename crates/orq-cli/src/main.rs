@@ -4,11 +4,12 @@
 //!
 //! It is not yet the thin adapter ADR-004 asks for. Besides reading argv and printing,
 //! it wires the adapters to the core's ports for each command, implements some ports
-//! itself (`SystemClock`, `Checkout`, `GitBaseFetch`, `GatheredFacts`, `SignalStop`),
-//! builds the `orq-status`, `orq-report` and `orq-error` documents, checks the
+//! itself (`Checkout`, `GitBaseFetch`, `GatheredFacts`, `SignalStop`), builds the
+//! `orq-report` document (`orq-app` builds the others, item 080), checks the
 //! `ORQ_SESSION`, `--notify` and `--queue` refusals, and watches SIGINT, SIGTERM and
 //! SIGHUP, keeping a run's state for the interrupt refusals by folding its typed events
-//! into `orq_core::RunState` (item 079). ADR-012 plans to move the wiring, the documents and the rules to `orq-app`.
+//! into `orq_core::RunState` (item 079). ADR-012 moves the wiring, the `orq-report`
+//! document and the rules to `orq-app` in items 093 to 095.
 #![forbid(
     clippy::print_stdout,
     clippy::print_stderr,
@@ -37,28 +38,29 @@ use orq_adapter_agent::{AgentCli, ChildProcesses, DraftCli, SESSION_MARKER};
 use orq_adapter_git::GitCli;
 use orq_adapter_github::GhCli;
 use orq_adapter_item_files::{ItemFiles, QueueFile};
-use orq_adapter_journal::{AnswerFiles, ItemLockFiles, JournalFiles, QueueLockFile, SlotFiles};
+use orq_adapter_journal::{
+    AnswerFiles, ItemLockFiles, JournalFiles, QueueLockFile, SlotFiles, SystemClock,
+};
 use orq_adapter_notify::CommandNotifier;
 use orq_adapter_shipcraft::ShipcraftCli;
 use orq_core::{
     AgentRunner, Areas, AttemptEnd, AttemptNumbers, AttemptResult, AttemptStart, Caps, CheckoutRun,
-    Clock, DraftRunner, FixPorts, GreenPorts, ItemCheckout, ItemLockGuard, ItemNumbers, ItemRun,
+    DraftRunner, FixPorts, GreenPorts, ItemCheckout, ItemLockGuard, ItemNumbers, ItemRun,
     ItemSource, JournalPorts, NOT_MEASURED, Numbers, OUTSIDE_EFFORT, OutsideWaitStart,
     OutsideWaits, PrPorts, QueueSource, QueueSpec, Refusal, ResumePorts, RunPorts, Sha,
-    ShipcraftPr, SlotPorts, SlottedAgents, SlottedDraft, SlottedPr, Sums, Timestamp, Tokens,
-    WallClock, WorktreePorts, interrupted_fix_refusal, interrupted_pr_refusal, interrupted_refusal,
+    ShipcraftPr, SlotPorts, SlottedAgents, SlottedDraft, SlottedPr, Sums, Tokens, WallClock,
+    WorktreePorts, interrupted_fix_refusal, interrupted_pr_refusal, interrupted_refusal,
     interrupted_repair_refusal, outside_median, take_item_lock_now,
-};
-use orq_core::{
-    ItemHolder, ItemStatus, JournalRow, Phase, ProjectView, QueueEntry, STATUS_SCHEMA,
-    STATUS_VERSION, SlotKind, SlotProbe, SlotState, StatusPorts, StatusView, gather_project,
-    gather_unlisted, pending_waits, status_view, status_view_locks_unlisted,
 };
 use orq_core::{
     ItemLockList, QueueFacts, QueueFactsRead, QueuePorts, QueueStop, queue_facts_of, queue_loop,
     queue_session_refusal, run_session_refusal,
 };
-use orq_core::{PendingAnswer, PendingAnswerStore, PendingChoice, RunEvent, RunState};
+use orq_core::{PendingAnswer, PendingAnswerStore, RunEvent, RunState};
+use orq_core::{
+    ProjectView, QueueEntry, SlotKind, SlotProbe, SlotState, StatusPorts, StatusView,
+    gather_project, gather_unlisted, pending_waits, status_view, status_view_locks_unlisted,
+};
 use serde_json::{Map, Value, json};
 #[cfg(unix)]
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
@@ -70,7 +72,7 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 mod answer;
 mod argv;
@@ -89,26 +91,6 @@ const BASE: &str = orq_core::BASE_BRANCH;
 const SESSION_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 /// The sleep between two reads of the merge wait (item 009 choice 10).
 const POLL: Duration = Duration::from_secs(30);
-
-/// The `Clock` and `WallClock` ports: a clock has no outside system, so no adapter crate
-/// (item 009 choice 15).
-struct SystemClock;
-impl Clock for SystemClock {
-    fn sleep(&self, duration: Duration) {
-        std::thread::sleep(duration);
-    }
-}
-impl WallClock for SystemClock {
-    /// `SystemTime::now()` as Unix milliseconds; 0 before 1970.
-    fn now(&self) -> Timestamp {
-        let millis = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |since| {
-                u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
-            });
-        Timestamp::from_unix_millis(millis)
-    }
-}
 
 /// The signals that interrupt `orq run` (item 008 choice 1).
 #[cfg(unix)]
@@ -1274,7 +1256,8 @@ fn status(args: &[String]) -> ExitCode {
     };
     let view = queue_view(&spec);
     let text = if json {
-        serde_json::to_string_pretty(&status_json(&spec, &view)).unwrap_or_default()
+        serde_json::to_string_pretty(&orq_app::json::status_document(&spec, &view))
+            .unwrap_or_default()
     } else {
         view.to_string()
     };
@@ -1598,177 +1581,6 @@ fn queue_usage() -> ExitCode {
     ExitCode::from(2)
 }
 
-/// `*` when whole, else the names joined by `,` (the view's text).
-fn areas_json(areas: &Areas) -> String {
-    if areas.is_whole() {
-        "*".into()
-    } else {
-        areas.names().join(",")
-    }
-}
-
-fn row_json(row: &JournalRow) -> Value {
-    match row {
-        JournalRow::Start(start) => json!({
-            "kind": "start",
-            "phase": start.key().phase().name(),
-            "attempt": start.key().attempt(),
-            "at": start.at().to_string(),
-            "result": Value::Null,
-        }),
-        JournalRow::End(end) => json!({
-            "kind": "end",
-            "phase": end.key().phase().name(),
-            "attempt": end.key().attempt(),
-            "at": end.at().to_string(),
-            "result": end.result().name(),
-        }),
-        _ => Value::Null,
-    }
-}
-
-fn item_status_json(folder: &Path, project: &str, item: &ItemStatus) -> Value {
-    let item_lock = item.item_lock().map(|state| {
-        let path = folder
-            .join("items")
-            .join(format!("{project}-{}.lock", item.id()));
-        let holder = state.holder();
-        json!({
-            "path": path.display().to_string(),
-            "held": state.held(),
-            "pid": holder.map(ItemHolder::pid),
-            "since": holder.map(|h| h.since().to_string()),
-            "areas": holder.map(|h| areas_json(h.areas())),
-        })
-    });
-    let run_lock = item.run_lock().map(|h| {
-        json!({
-            "path": h.path(),
-            "pid": h.pid(),
-            "item": h.item(),
-            "since": h.since().map(|since| since.to_string()),
-        })
-    });
-    json!({
-        "id": item.id(),
-        "areas": areas_json(item.areas()),
-        "held_areas": item.held_areas().map(areas_json),
-        "item_file_error": item.item_file_error(),
-        "worktree": item.worktree().map(|p| p.display().to_string()),
-        "old_layout": item.old_layout(),
-        "branches": item.branches(),
-        "item_lock": item_lock,
-        "item_lock_error": item.item_lock_error(),
-        "run_lock": run_lock,
-        "run_lock_error": item.run_lock_error(),
-        "last_row": item.rows().last().map_or(Value::Null, row_json),
-        "card": {
-            "complete": item.card().complete(),
-            "criteria": item.card().criteria(),
-            "gaps": item.card().gaps().iter().map(|gap| gap.name()).collect::<Vec<_>>(),
-            "text": item.card().text(),
-        },
-    })
-}
-
-fn slot_json(index: usize, slot: &SlotState) -> Value {
-    json!({
-        "index": index + 1,
-        "state": slot.name(),
-        "pid": slot.pid(),
-        "alive": slot.alive(),
-        "session_dir": slot.session_dir(),
-        "detail": slot.detail(),
-        "path": slot.path().map(|p| p.display().to_string()),
-    })
-}
-
-/// `orq status --json`'s document, version 1 (item 028, "The JSON document").
-fn status_json(spec: &QueueSpec, view: &StatusView) -> Value {
-    let folder = spec.folder();
-    let limits = view.limits();
-    let projects: Vec<Value> = view
-        .projects()
-        .iter()
-        .map(|project| {
-            let name = project.name();
-            let in_progress: Vec<&str> = view
-                .in_progress()
-                .iter()
-                .filter(|(p, _)| p == name)
-                .map(|(_, id)| id.as_str())
-                .collect();
-            json!({
-                "name": name,
-                "path": project.path().display().to_string(),
-                "problem": project.problem(),
-                "card_gate": project.card_gate(),
-                "stale_base": match (project.base_state(), project.base_error()) {
-                    (Some(state), _) => state.name(),
-                    (None, Some(_)) => "unknown",
-                    (None, None) => "not_checked",
-                },
-                "stale_base_behind": match project.base_state() {
-                    Some(orq_core::BaseState::Current) => Some(0),
-                    Some(orq_core::BaseState::Behind(n)) => Some(n),
-                    _ => None,
-                },
-                "stale_base_detail": match (project.base_state(), project.base_error()) {
-                    (Some(state), _) => state.detail().map(str::to_owned),
-                    (None, error) => error.map(str::to_owned),
-                },
-                "wip": {"used": view.project_wip_used(name), "allowed": project.wip()},
-                "in_progress": in_progress,
-                "items": project
-                    .items()
-                    .iter()
-                    .map(|item| item_status_json(&folder, name, item))
-                    .collect::<Vec<_>>(),
-            })
-        })
-        .collect();
-    let slots = |kind: SlotKind| -> Vec<Value> {
-        view.slots(kind)
-            .iter()
-            .enumerate()
-            .map(|(index, slot)| slot_json(index, slot))
-            .collect()
-    };
-    let entries: Vec<Value> = view
-        .entries()
-        .iter()
-        .map(|entry| {
-            json!({
-                "list": entry.list(),
-                "project": entry.entry().project(),
-                "item": entry.entry().item(),
-                "state": entry.word(),
-                "start": entry.start(),
-                "reason": entry.reason(),
-                "phase": entry.phase().map(Phase::name),
-                "holder": entry.holder(),
-                "area": entry.area(),
-                "text": entry.text(),
-                "answer": entry.answer().map(PendingChoice::name),
-            })
-        })
-        .collect();
-    json!({
-        "schema": STATUS_SCHEMA,
-        "version": STATUS_VERSION,
-        "file": view.file().display().to_string(),
-        "limits": {
-            "wip": {"used": view.wip_used(), "allowed": limits.wip()},
-            "sessions": {"used": view.slots_used(SlotKind::Session), "allowed": limits.sessions()},
-            "runners": {"used": view.slots_used(SlotKind::Runner), "allowed": limits.runners()},
-        },
-        "projects": projects,
-        "slots": {"sessions": slots(SlotKind::Session), "runners": slots(SlotKind::Runner)},
-        "entries": entries,
-        "item_locks_error": view.item_locks_error(),
-    })
-}
-
 /// Writes `text` and a newline to stderr. A failed write, such as a closed pipe, is ignored:
 /// the command keeps its own exit code (item 063; spec-06 point 1).
 fn say(text: impl std::fmt::Display) {
@@ -1780,20 +1592,7 @@ fn say(text: impl std::fmt::Display) {
 /// stdout; else its lines on stderr, as before.
 pub(crate) fn refuse(command: &str, json: bool, refusal: &Refusal) -> ExitCode {
     if json {
-        let args: Map<String, Value> = refusal
-            .args()
-            .iter()
-            .map(|(key, value)| ((*key).to_owned(), json!(value)))
-            .collect();
-        show_json(&error_json(
-            command,
-            refusal.code(),
-            refusal.by(),
-            refusal.what(),
-            (refusal.why(), refusal.next()),
-            refusal.text(),
-            args,
-        ));
+        show_json(&orq_app::json::refusal_document(command, refusal));
     } else {
         say(refusal);
     }
@@ -1804,45 +1603,11 @@ pub(crate) fn refuse(command: &str, json: bool, refusal: &Refusal) -> ExitCode {
 /// document with code `usage` on stdout; else the line on stderr, as before.
 pub(crate) fn usage_error(command: &str, json: bool, line: &str) -> ExitCode {
     if json {
-        let what = line.strip_prefix("orq: usage: ").unwrap_or(line);
-        show_json(&error_json(
-            command,
-            orq_core::refusal_code::USAGE,
-            "orq",
-            what,
-            ("", ""),
-            line,
-            Map::new(),
-        ));
+        show_json(&orq_app::json::usage_document(command, line));
     } else {
         say(line);
     }
     ExitCode::from(2)
-}
-
-/// Item 082: the `orq-error` document, version 1.
-fn error_json(
-    command: &str,
-    code: &str,
-    by: &str,
-    what: &str,
-    (why, next): (&str, &str),
-    text: &str,
-    args: Map<String, Value>,
-) -> Value {
-    json!({
-        "schema": orq_core::ERROR_SCHEMA,
-        "version": orq_core::ERROR_VERSION,
-        "command": command,
-        "code": code,
-        "by": by,
-        "what": what,
-        "why": why,
-        "next": next,
-        "text": text,
-        "lines": text.split('\n').collect::<Vec<_>>(),
-        "args": args,
-    })
 }
 
 /// Item 082: `value` as pretty JSON on stdout, as `show` writes.

@@ -7,6 +7,8 @@ publish.workspace = true
 
 [dependencies]
 orq-core = { path = "../orq-core" }
+orq-adapter-git = { path = "../orq-adapter-git" }
+orq-adapter-item-files = { path = "../orq-adapter-item-files" }
 serde_json = "1"
 
 [dev-dependencies]

@@ -75,21 +75,14 @@ pub struct JournalFiles {
 pub struct SystemClock;
 
 impl Clock for SystemClock {
-    fn sleep(&self, _duration: Duration) {}
+    fn sleep(&self, duration: Duration) {
+        std::thread::sleep(duration);
+    }
 }
 
 impl WallClock for SystemClock {
     fn now(&self) -> Timestamp {
-        Timestamp::from_unix_millis(0)
-    }
-}
-
-/// The clock `new` gives: it sleeps the thread.
-struct ThreadClock;
-
-impl Clock for ThreadClock {
-    fn sleep(&self, duration: Duration) {
-        std::thread::sleep(duration);
+        system_now()
     }
 }
 
@@ -97,7 +90,7 @@ impl Default for JournalFiles {
     fn default() -> JournalFiles {
         JournalFiles {
             state: Mutex::default(),
-            clock: Arc::new(ThreadClock),
+            clock: Arc::new(SystemClock),
         }
     }
 }
@@ -215,7 +208,7 @@ fn write_line(opened: &Opened, value: &Value) -> Result<Result<(), ToolError>, T
         .map_err(|e| append_error(format!("cannot sync {shown}: {e}"))))
 }
 
-/// Item 065: the system clock as Unix milliseconds, 0 before 1970, as the CLI's clock reads it.
+/// Item 065: the system clock as Unix milliseconds, 0 before 1970, as `SystemClock` reads it.
 fn system_now() -> Timestamp {
     let millis = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

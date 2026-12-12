@@ -109,6 +109,8 @@ dependencies = [
 name = "orq-app"
 version = "0.0.0"
 dependencies = [
+ "orq-adapter-git",
+ "orq-adapter-item-files",
  "orq-core",
  "serde_json",
 ]
@@ -132,6 +134,7 @@ dependencies = [
  "orq-adapter-journal",
  "orq-adapter-notify",
  "orq-adapter-shipcraft",
+ "orq-app",
  "orq-core",
  "orq-platform",
  "serde_json",

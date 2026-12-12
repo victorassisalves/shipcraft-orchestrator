@@ -8,7 +8,7 @@ Status: an early pilot. `orq --version` prints the version you run; the releases
 
 - macOS and Linux are supported. CI runs the full test suite on both on every PR.
 - Windows is supported only through WSL for now, where orq is a Linux program and every path given to it is a WSL path. orq calls `/bin/kill` and `/bin/sh` by path and uses Unix-only file and process APIs, so the workspace does not compile natively on Windows yet.
-- Native Windows comes in stages (`docs/adr/adr-011.md`). Stage 1 has started: a Windows CI job checks that `orq-core` compiles and runs its tests. The support layer that lets the whole workspace compile there, and stage 2 (a native port), are planned.
+- Native Windows comes in stages (`docs/adr/adr-011.md`). Stage 1 has started: a Windows CI job checks that `orq-core` compiles and runs its tests. The support layer exists (`orq-platform`, item 077); moving the rest of the OS-specific code into it, so the whole workspace compiles there (item 091), and stage 2 (a native port) are planned.
 
 ## Prerequisites
 

@@ -50,7 +50,7 @@ impl Children for ChildProcesses {
         // 1. The log folder.
         let logs = log.parent().unwrap_or(Path::new("/"));
         if let Some(queue) = logs.parent() {
-            crate::links::real_root(queue).map_err(failed)?;
+            orq_platform::links::real_root(queue).map_err(failed)?;
         }
         match DirBuilder::new().mode(0o700).create(logs) {
             Ok(()) => {}
@@ -77,7 +77,7 @@ impl Children for ChildProcesses {
             .custom_flags(libc::O_NOFOLLOW)
             .open(log)
             .map_err(|e| {
-                if crate::links::is_loop(&e) {
+                if orq_platform::links::is_loop(&e) {
                     not_regular()
                 } else {
                     failed(format!("cannot open {shown}: {e}"))

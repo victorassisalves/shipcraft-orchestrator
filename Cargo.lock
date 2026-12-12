@@ -48,6 +48,7 @@ version = "0.0.0"
 dependencies = [
  "libc",
  "orq-core",
+ "orq-platform",
  "serde_json",
 ]
 
@@ -81,6 +82,7 @@ version = "0.0.0"
 dependencies = [
  "libc",
  "orq-core",
+ "orq-platform",
  "serde_json",
 ]
 
@@ -127,6 +129,13 @@ dependencies = [
 [[package]]
 name = "orq-core"
 version = "0.0.0"
+
+[[package]]
+name = "orq-platform"
+version = "0.0.0"
+dependencies = [
+ "libc",
+]
 
 [[package]]
 name = "proc-macro2"

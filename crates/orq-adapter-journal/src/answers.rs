@@ -137,7 +137,7 @@ impl PendingAnswerStore for AnswerFiles {
                 return Err(failed(format!("cannot create {}: {e}", folder.display())));
             }
         }
-        crate::links::real_root(folder).map_err(failed)?;
+        orq_platform::links::real_root(folder).map_err(failed)?;
         let path = self.path();
         let shown = path.display();
         let cannot_open = |e: std::io::Error| failed(format!("cannot open {shown}: {e}"));
@@ -156,13 +156,16 @@ impl PendingAnswerStore for AnswerFiles {
         }
         let mut options = OpenOptions::new();
         options.read(true).append(true).create(true).mode(0o600);
-        let file =
-            crate::links::open(&mut options, folder, PENDING_ANSWERS_FILE).map_err(|refused| {
-                match refused {
-                    crate::links::Refused::Link(_) => link(),
-                    crate::links::Refused::Io(e) => cannot_open(e),
-                }
-            })?;
+        let file = orq_platform::links::open(
+            &mut options,
+            folder,
+            PENDING_ANSWERS_FILE,
+            orq_platform::OpenFlags::default(),
+        )
+        .map_err(|refused| match refused {
+            orq_platform::links::Refused::Link(_) => link(),
+            orq_platform::links::Refused::Io(e) => cannot_open(e),
+        })?;
         match file.metadata() {
             Ok(meta) if !meta.file_type().is_file() => return Err(not_regular()),
             Ok(_) => {}

@@ -172,7 +172,7 @@ pub fn run_in_worktree(
     })?;
     let mut folder = main.path().as_os_str().to_owned();
     folder.push(".orq");
-    let at = PathBuf::from(folder).join(format!("item-{}", spec.id()));
+    let at = crate::paths::join(Path::new(&folder), format!("item-{}", spec.id()));
     // Item 060: `W` resolved once; a record is `W` when its path is `W` or resolves the same.
     let resolved = ports.trees.resolve(&at);
     let tree = Tree {

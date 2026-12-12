@@ -468,7 +468,10 @@ pub fn pending_view(
         let pv = view.projects().iter().find(|pv| pv.name() == project);
         let is = pv.and_then(|pv| pv.items().iter().find(|is| is.id() == item));
         let last = is.and_then(|is| is.rows().last());
-        let log = listed(folder.join("logs").join(format!("{project}-{item}.log")));
+        let log = listed(crate::paths::join(
+            &folder,
+            format!("logs/{project}-{item}.log"),
+        ));
         let facts = log
             .as_deref()
             .map(|log| log_facts(evidence, log, last))
@@ -493,7 +496,7 @@ pub fn pending_view(
         let path = pv.map(ProjectView::path);
         let journal = path
             .and_then(|p| evidence.common_dir(p).ok())
-            .map(|dir| dir.join("orq").join("journal.jsonl"))
+            .map(|dir| crate::paths::join(&dir, "orq/journal.jsonl"))
             .and_then(listed);
         let item_file = path
             .and_then(|p| evidence.item_file(p, item))

@@ -52,7 +52,11 @@ impl Worktrees for Git {
         if path.parent() == Some(Path::new("/w/p1.orq"))
             && let Some(link) = &self.link
         {
-            return link.join(path.file_name().unwrap());
+            return PathBuf::from(format!(
+                "{}/{}",
+                link.display(),
+                path.file_name().unwrap().to_str().unwrap()
+            ));
         }
         path.to_path_buf()
     }
@@ -65,12 +69,11 @@ impl Worktrees for Git {
             .borrow_mut()
             .push(format!("worktree-git-dir {}", p.display()));
         self.dirs.get(p).cloned().unwrap_or_else(|| {
-            Ok(self
-                .root
-                .clone()
-                .unwrap()
-                .join(".git/worktrees")
-                .join(p.file_name().unwrap()))
+            Ok(PathBuf::from(format!(
+                "{}/.git/worktrees/{}",
+                self.root.clone().unwrap().display(),
+                p.file_name().unwrap().to_str().unwrap()
+            )))
         })
     }
     fn add(&self, _: &Path, _: &str, _: Option<&str>) -> Result<(), ToolError> {
@@ -89,7 +92,10 @@ impl Worktrees for Git {
 impl VcsDirs for Git {
     fn git_dir(&self) -> Result<PathBuf, ToolError> {
         self.log.borrow_mut().push("git-dir".into());
-        Ok(self.root.clone().unwrap().join(".git"))
+        Ok(PathBuf::from(format!(
+            "{}/.git",
+            self.root.clone().unwrap().display()
+        )))
     }
     fn common_dir(&self) -> Result<PathBuf, ToolError> {
         self.log.borrow_mut().push("common-dir".into());
@@ -171,7 +177,7 @@ impl Fakes {
                 root: Ok(p.clone()),
                 list: Ok(vec![WorktreeEntry::new(&p).with_branch("main")]),
                 branches: Ok(vec![]),
-                common: Ok(p.join(".git")),
+                common: Ok(PathBuf::from(format!("{}/.git", p.display()))),
                 dirs: BTreeMap::new(),
                 link: Some("/disk/p1".into()),
             },

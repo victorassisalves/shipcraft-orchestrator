@@ -26,7 +26,7 @@ Rule (ADR-011): macOS and Linux are supported, and the contract's tests run on b
 
 Today:
 - CI runs the full suite (`cargo nextest run --workspace`) on `ubuntu-latest` and on `macos-latest` (check `test-macos`) on every PR (item 076). Every hostile-environment case of this spec runs on both.
-- A `windows-latest` job (`windows-core`) runs `cargo check -p orq-core` only. The `orq-core` tests do not pass on Windows yet, because product code builds paths with `Path::join` where the tests expect `/`; a planned item fixes that and adds them to the job.
+- A `windows-latest` job (`windows-core`) runs `cargo check -p orq-core` and `cargo test -p orq-core` only (items 076 and 083). The core joins the path parts it builds with `/` on every OS, so its tests pass there.
 - The rest of the workspace does not compile on Windows: the adapters and `orq-cli` use `std::os::unix`, `/bin/kill` and `/bin/sh` with no `cfg`. The support layer that fixes this is planned (item 077), and so is a deadline on git, gh and shipcraft (item 078).
 - On Windows, orq runs under WSL, with WSL paths.
 

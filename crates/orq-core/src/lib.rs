@@ -2622,6 +2622,7 @@ pub fn interrupted_refusal(
 }
 
 // Item 009: `orq run` through `shipcraft pr`, the CI and review facts and the merge wait.
+pub mod paths;
 mod pr;
 pub use pr::*;
 impl Sha {

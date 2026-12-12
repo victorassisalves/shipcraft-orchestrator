@@ -513,7 +513,7 @@ fn read_project(
         (Some(parent), Some(file)) => {
             let mut folder = file.to_os_string();
             folder.push(".orq");
-            Some(parent.join(folder))
+            Some(crate::paths::join(parent, folder))
         }
         _ => None,
     };
@@ -535,7 +535,7 @@ fn read_project(
         else {
             continue;
         };
-        let built = orq_dir.join(file);
+        let built = crate::paths::join(orq_dir, file);
         if path != built && git.resolve(path) != git.resolve(&built) {
             continue;
         }

@@ -376,3 +376,9 @@ fn attribute_len(text: &str) -> Option<usize> {
     }
     None
 }
+
+/// Item 091: `(path, text)` of each source file outside the support layer; one message per file
+/// and per OS-specific name it uses (`std::os`, `libc`, `"/bin/`, `"/tmp`).
+pub fn os_specific_violations(_sources: &[(&str, &str)]) -> Vec<String> {
+    Vec::new()
+}

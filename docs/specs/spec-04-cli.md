@@ -6,7 +6,7 @@ Working name of the command: `orq`. The name is an open question.
 
 ## Behavior
 
-- `orq run <project> <item>`: takes one item through the pipeline.
+- `orq run <project> <item>`: takes one item through the pipeline. It is refused in three lines, exit 1, when `ORQ_SESSION` is set, before anything is read or started; `--dry-run` is not (item 073).
 - `orq run <project> <item> --worktree` runs the item in its own git worktree, `<main checkout>.orq/item-<id>`, and removes it after the merge (item 017).
 - `orq run <project> <item> --pack` gives each session a context pack and records its version (item 018).
 - `orq run <project> <item> --draft` starts a draft GREEN beside the RED in `<main checkout>.orq/draft-<id>` and lays its changes over the RED commit before the GREEN. Under `--queue` it holds a session slot of its own (item 050). It is refused on a project whose `.shipcraft.toml` does not set `[roles] green_start = "beside-red"` (item 049).

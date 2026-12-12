@@ -30,7 +30,7 @@ use orq_core::{
 };
 use orq_core::{
     ItemLockList, QueueFacts, QueueFactsRead, QueuePorts, QueueStop, queue_facts_of, queue_loop,
-    queue_session_refusal,
+    queue_session_refusal, run_session_refusal,
 };
 use orq_core::{PendingAnswer, PendingAnswerStore, PendingChoice};
 use serde_json::{Map, Value, json};
@@ -895,6 +895,11 @@ fn run(args: &[String]) -> ExitCode {
     let shipcraft = ShipcraftCli::new(path);
     let items = ItemFiles::new(path);
     if !dry_run {
+        // Item 073: a write run is refused inside an agent session that orq started.
+        if std::env::var_os(SESSION_MARKER).is_some() {
+            say(run_session_refusal(SESSION_MARKER));
+            return ExitCode::from(1);
+        }
         // Item 049: `--draft` is refused without the project's opt-in, before anything else of
         // the run (item 050: with `--queue` too, before its checks).
         if let Some(refusal) = draft_refusal(draft, project, &shipcraft) {

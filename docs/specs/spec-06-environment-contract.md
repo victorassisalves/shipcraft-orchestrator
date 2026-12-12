@@ -28,12 +28,12 @@ Rule:
 - orq never exits 101. Every way a command ends is one of: 0, a refusal (1), usage (2), or a signal (128 + n), as spec-04's exit codes say.
 - A command word that is not UTF-8 is a usage error: the usage line and exit 2.
 - A flag name that is not UTF-8 is a usage error, as an unknown flag is. A numeric flag value that is not UTF-8 (`--ci-cap`, `--review-cap`, `--merge-wait`) follows that command's usage rule for a bad value.
-- A value that is not UTF-8 (a project path, a queue file, an item id, or a path given to `--queue` or `--notify`) is refused in three lines, exit 1. This matches item 025, which refuses a non-UTF-8 session folder, and item 003 choice 9, where a failure that is not usage is a refusal with exit 1. For `orq run --queue`, spec-04 makes an `<item>` that is not an item id a usage error (exit 2); a non-UTF-8 `<item>` is refused (exit 1) before that check, since it cannot be read as an id at all.
+- A value that is not UTF-8 (a project path, a queue file, an item id, `orq answer`'s file, entry id or choice (item 073), or a path given to `--queue` or `--notify`) is refused in three lines, exit 1. This matches item 025, which refuses a non-UTF-8 session folder, and item 003 choice 9, where a failure that is not usage is a refusal with exit 1. For `orq run --queue`, spec-04 makes an `<item>` that is not an item id a usage error (exit 2); a non-UTF-8 `<item>` is refused (exit 1) before that check, since it cannot be read as an id at all.
 - orq reads its arguments as `OsString` and decides per argument. `std::env::args` is banned in the workspace through clippy's `disallowed-methods`, so the class stays closed.
 
 Today: any non-UTF-8 argument panics in `std::env::args()` before dispatch and orq exits 101 (`crates/orq-cli/src/main.rs:1226`; pr8-65711026657a-F1).
 
-Enforced by: item 057 (E3), including the clippy ban, for argv; item 063 (D10-poc057) for a failed write to stderr or stdout. Item 057 freezes the refusal's three lines.
+Enforced by: item 057 (E3), including the clippy ban, for argv; item 073 for `orq answer`'s arguments; item 063 (D10-poc057) for a failed write to stderr or stdout. Item 057 freezes the refusal's three lines.
 
 ### 2. A refusal describes the state it leaves
 

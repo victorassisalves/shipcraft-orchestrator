@@ -64,7 +64,7 @@ pub(crate) fn answer(args: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn usage() -> ExitCode {
+pub(crate) fn usage() -> ExitCode {
     crate::say(ANSWER_USAGE);
     ExitCode::from(2)
 }

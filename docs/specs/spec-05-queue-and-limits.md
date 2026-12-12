@@ -46,7 +46,7 @@ Tags: spec, v0.2
 - Each `shipcraft pr` call holds one session slot and one runner slot, because it runs local CI and a local review session (item 009, facts 7 and 12, choice 4). A run always takes the session slot first, then the runner slot. It never waits while it holds a slot: if the runner slot is busy, it releases the session slot and tries again later.
 - A run that finds no free slot prints one wait line and waits.
 - A run that ends a session or a `shipcraft pr` call normally empties the slot's text and frees it. When a run dies, the kernel frees its slot but the text stays. A freed slot with text still counts as taken while the agent session or the `shipcraft pr` process group recorded in it is alive.
-- An `orq run` without `--queue` takes no slot and behaves as in 0.1. The only change is that every agent session's environment gains `ORQ_SESSION`.
+- An `orq run` without `--queue` takes no slot and behaves as in 0.1. The only change is that every agent session's environment gains `ORQ_SESSION`. Since item 073, `orq run` without `--dry-run` is refused when `ORQ_SESSION` is set.
 
 ### `orq queue` and `orq status`
 
@@ -66,7 +66,7 @@ Tags: spec, v0.2
 - `orq status <file> [--json]` is the read-only view (spec-04). For each Now, Next and Later entry it prints one of: running, can start, waits (with the reason and the holder), waits for a person (with the reason), or done. It also prints each limit as used and allowed. It reads the held item locks of the file's folder as `orq queue` does, so an item not in the file counts in its project and names its areas, and a project the file does not name, or a listing that fails, makes work in progress unknown (item 064).
   - `orq status` holds a shared lock only for one read; a run that meets it tries again every 50 ms for at most 1 s, and is refused only when readers hold it at every try (a stopped `orq status`, item 035); it checks the stale base against the last fetched `origin/main` and says so (item 031). It writes no file and does not fetch: the stale-base check uses the last fetched `origin/main`, and the view says so.
   - Its JSON carries a schema version.
-- orq never merges (ADR-009). No session receives a write command of orq: `orq queue` refuses to run when `ORQ_SESSION` is set, and every agent session gets that variable. orq sets `ORQ_SESSION=<item id>` on `shipcraft pr`, and Shipcraft 2.97.0 passes it to the review session, its local CI and `gh` (item 036, measured). Refusals are three lines: what, why, and next.
+- orq never merges (ADR-009). No session receives a write command of orq: `orq queue`, `orq run` (but not `orq run --dry-run`, which writes nothing; item 073) and `orq answer` (item 069) refuse to run when `ORQ_SESSION` is set, and every agent session gets that variable. orq sets `ORQ_SESSION=<item id>` on `shipcraft pr`, and Shipcraft 2.97.0 passes it to the review session, its local CI and `gh` (item 036, measured). Refusals are three lines: what, why, and next.
 
 ### The discovery card gate
 

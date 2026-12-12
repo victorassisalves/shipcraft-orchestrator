@@ -1,6 +1,6 @@
 # Roadmap
 
-Priority in Hands-off is the version an idea sits in. Target dates are proposals. The (Now) and (Next) labels are Hands-off priorities, not release status; the Shipped lines say what is released, as of v0.10.0.
+Priority in Hands-off is the version an idea sits in. Target dates are proposals. The (Now) and (Next) labels are Hands-off priorities, not release status; the Shipped lines say what is released; `CHANGELOG.md` lists every release.
 
 ## Version 0.1 "Pilot" (Now), target 2026-12-19
 
@@ -85,7 +85,7 @@ One read-only view of what runs, what waits and why.
 
 ### Idea: Discovery card as the gate to Now
 An item enters Now only with problem, countable acceptance criteria and a success signal. The RED must cover each criterion.
-- Shipped: the gate, opt-in per project with card_gate = true (item 052, <its release>)
+- Shipped: the gate, opt-in per project with card_gate = true (item 052, v0.28.0)
 - Open: the check that the RED covers each criterion
 
 ### Idea: Inbox of what needs Victor

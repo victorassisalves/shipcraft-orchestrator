@@ -1,6 +1,6 @@
 # ADR-003 amendment: what orq reads of Shipcraft outside its command line
 
-Date: 2026-12-11. Status: records behavior already delivered by item 015; awaits the owner's approval.
+Date: 2026-12-11. Status: records behavior already delivered by item 015; approved by the owner on 2026-12-12, as written (the owner delegated the open decisions; relayed by the planning session). It covers the reads of `runs.jsonl` and `ci.log`, with the exit condition kept: orq moves to Shipcraft commands once they exist. The other direct reads (locks, briefs, `green_start`) and the change in how cited refusals are shown are left to a later amendment.
 
 Implementation at main: implemented by item 015.
 

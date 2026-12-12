@@ -571,6 +571,11 @@ fn missing_role(phase: &str) -> Refusal {
     )
 }
 
+/// Item 073: `orq run`'s refusal when the marker is set.
+pub fn run_session_refusal(_marker: &str) -> Refusal {
+    Refusal::new("orq", "", "", "")
+}
+
 /// The checks of `orq run --dry-run`, in the order under Behavior.
 pub fn dry_run(
     project: &str,

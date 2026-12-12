@@ -45,7 +45,6 @@ fn run_passes_the_resolved_item_id_for_an_id_or_path() {
         let output = c
             .clean_command(Path::new(env!("CARGO_BIN_EXE_orq")), &c.project)
             .env("PATH", c.child_path())
-            .env("ORQ_SESSION", "outer-marker")
             .args(["run", c.project.to_str().unwrap(), item])
             .output()
             .unwrap();

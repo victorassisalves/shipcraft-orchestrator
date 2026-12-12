@@ -2,6 +2,15 @@
 //! behind the core's `Journal` and `RunLock` ports (ADR-004). The journal is JSON Lines at
 //! `<common dir>/orq/journal.jsonl`, append-only; the run lock is an OS file lock on
 //! `<git dir>/orq/run.lock`, whose text only names the holder.
+#![forbid(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable,
+    clippy::todo,
+    clippy::unimplemented,
+    reason = "product code returns an error and never panics; tests may (item 075)"
+)]
 
 use orq_core::{
     AttemptEnd, AttemptKey, AttemptResult, AttemptStart, Clock, FixReason, ITEM_LOCK_POLL,

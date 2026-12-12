@@ -5,6 +5,15 @@
 //! canonical parent of the canonical project (gh runs git to find the repository) and
 //! `GH_PROMPT_DISABLED=1`. gh reads its own token: none is ever in argv or in an error.
 //! JSON is parsed only here (ADR-003).
+#![forbid(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable,
+    clippy::todo,
+    clippy::unimplemented,
+    reason = "product code returns an error and never panics; tests may (item 075)"
+)]
 
 use orq_core::{CommitStatus, Hosting, PrState, PullRequest, Sha, StatusState, ToolError};
 use serde_json::{Map, Value};

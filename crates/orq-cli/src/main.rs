@@ -6,6 +6,15 @@
     clippy::dbg_macro,
     reason = "write through say or show, which ignore a failed write (item 063)"
 )]
+#![forbid(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable,
+    clippy::todo,
+    clippy::unimplemented,
+    reason = "product code returns an error and never panics; tests may (item 075)"
+)]
 
 use orq_adapter_agent::{AgentCli, ChildProcesses, DraftCli, SESSION_MARKER};
 use orq_adapter_git::GitCli;

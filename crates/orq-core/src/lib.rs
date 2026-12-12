@@ -3,6 +3,15 @@
 //! This crate knows nothing about git hosting, agents or user interfaces
 //! (ADR-004). Adapters implement its ports; entry points translate to its
 //! commands. `architecture/blueprint.toml` lists what it may depend on.
+#![forbid(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable,
+    clippy::todo,
+    clippy::unimplemented,
+    reason = "product code returns an error and never panics; tests may (item 075)"
+)]
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Lane {
@@ -123,6 +132,15 @@ impl Sha {
             *digit = byte.to_ascii_lowercase();
         }
         Some(Sha { digits, len })
+    }
+
+    /// Forty `0` digits, as `Sha::parse` reads them; infallible (item 075).
+    fn forty_zeros() -> Sha {
+        let mut digits = [0u8; 64];
+        for digit in digits.iter_mut().take(40) {
+            *digit = b'0';
+        }
+        Sha { digits, len: 40 }
     }
 }
 
@@ -2703,8 +2721,7 @@ impl Notice {
             item: id.into(),
             number: 0,
             url: String::new(),
-            head: Sha::parse("0000000000000000000000000000000000000000")
-                .expect("forty zeros are a sha"),
+            head: Sha::forty_zeros(),
             has_pr: false,
         }
     }

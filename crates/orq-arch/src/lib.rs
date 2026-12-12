@@ -3,6 +3,15 @@
 //! crates' sources, and fail when a judge here returns a message: a crate that
 //! depends on something its layer does not allow, a core source that reaches
 //! the outside, or a test in a product crate's `src/`.
+#![forbid(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable,
+    clippy::todo,
+    clippy::unimplemented,
+    reason = "product code returns an error and never panics; tests may (item 075)"
+)]
 
 use std::collections::{BTreeMap, BTreeSet};
 

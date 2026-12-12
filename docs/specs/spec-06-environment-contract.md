@@ -33,7 +33,7 @@ Rule:
 
 Today: any non-UTF-8 argument panics in `std::env::args()` before dispatch and orq exits 101 (`crates/orq-cli/src/main.rs:1226`; pr8-65711026657a-F1).
 
-Enforced by: item 057 (E3), including the clippy ban, for argv; item 073 for `orq answer`'s arguments; item 063 (D10-poc057) for a failed write to stderr or stdout. Item 057 freezes the refusal's three lines.
+Enforced by: item 057 (E3), including the clippy ban, for argv; item 073 for `orq answer`'s arguments; item 063 (D10-poc057) for a failed write to stderr or stdout; item 075 for `unwrap`, `expect` and `panic!` in product code (clippy forbids them at each product crate root). Item 057 freezes the refusal's three lines.
 
 ### 2. A refusal describes the state it leaves
 

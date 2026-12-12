@@ -1,3 +1,13 @@
+#![forbid(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable,
+    clippy::todo,
+    clippy::unimplemented,
+    reason = "product code returns an error and never panics; tests may (item 075)"
+)]
+
 use orq_core::{
     AgentRunner, LiveSession, Phase, Refusal, SessionEnd, SessionProbe, SessionRequest, Tokens,
     ToolError,

@@ -1004,14 +1004,16 @@ fn take_queue_lock(spec: &QueueSpec, ports: &QueuePorts<'_>) -> Result<LockTaken
     let file = shown(spec.file());
     let folder = spec.folder();
     let mut previous: Option<u32> = None;
-    for take in 1..=QUEUE_LOCK_TRIES {
+    let mut take = 0;
+    loop {
+        take += 1;
         if take > 1 {
             ports.clock.sleep(QUEUE_LOCK_POLL);
         }
         if let Some(signal) = ports.stop.and_then(QueueStop::stopped) {
             return Ok(LockTaken::Stopped(signal));
         }
-        let last = take == QUEUE_LOCK_TRIES;
+        let last = take >= QUEUE_LOCK_TRIES;
         match ports.lock.take(ports.wall.now()) {
             Ok(QueueLockTake::Taken(guard)) => return Ok(LockTaken::Guard(guard)),
             Ok(QueueLockTake::Held {
@@ -1068,7 +1070,6 @@ fn take_queue_lock(spec: &QueueSpec, ports: &QueuePorts<'_>) -> Result<LockTaken
             }
         }
     }
-    unreachable!("the last take returns")
 }
 
 /// `orq queue`'s loop (item 030): `Ok(end)` for `end.exit_code()`, `Err` for a three-line
@@ -1133,8 +1134,11 @@ pub fn queue_loop(
         if let Some(signal) = run.check() {
             return Ok(run.halt(signal));
         }
-        if run.stopping.is_some() && run.alive() == 0 {
-            return Err(run.stopping.take().expect("stopping"));
+        if run.stopping.is_some()
+            && run.alive() == 0
+            && let Some(refusal) = run.stopping.take()
+        {
+            return Err(refusal);
         }
         if planned && run.stopping.is_none() && run.idle() {
             return Ok(QueueEnd::Idle);

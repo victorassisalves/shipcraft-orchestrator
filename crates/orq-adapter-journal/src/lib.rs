@@ -106,9 +106,9 @@ impl JournalFiles {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    /// For the command line's watcher: ends the last start row this instance appended that has
-    /// no end row, as `interrupted` at `at`. Returns whether a row was written. Afterwards the
-    /// instance appends nothing more (item 012 choice 12).
+    /// For the run use case's cancel branch (item 081): ends the last start row this instance
+    /// appended that has no end row, as `interrupted` at `at`. Returns whether a row was
+    /// written. Afterwards the instance appends nothing more (item 012 choice 12).
     pub fn end_open_attempt(&self, at: Timestamp) -> bool {
         let mut state = self.state();
         if state.closed {

@@ -4,9 +4,9 @@
 //!
 //! It reads argv, calls `orq-app`'s use cases, prints their results and picks the exit code
 //! (ADR-012; items 080 and 093 to 097); of this workspace's crates it depends only on
-//! `orq-app` and `orq-platform`, and watches SIGINT, SIGTERM and SIGHUP, asks `orq-app`'s
-//! run handle for the interrupt refusal (item 095), stops the queue's notify program through
-//! its handle and implements `SignalStop` (item 097).
+//! `orq-app` and `orq-platform`, and watches SIGINT, SIGTERM and SIGHUP, gets the
+//! interrupted run's refusal from `orq-app` (items 095 and 081), stops the queue's notify
+//! program through its handle and implements `SignalStop` (item 097).
 #![forbid(
     clippy::print_stdout,
     clippy::print_stderr,
@@ -33,8 +33,9 @@
 
 use orq_app::queue::QueueHandle;
 use orq_app::rules::{Environment, RunRequest};
-use orq_app::run::{RunHandle, RunOptions};
+use orq_app::run::{RunEnd, RunOptions};
 use orq_app::{QueueStop, Refusal, RunEvent};
+use orq_platform::Cancel;
 use serde_json::Value;
 #[cfg(unix)]
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
@@ -44,8 +45,8 @@ use std::io::Write;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::process::ExitCode;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicUsize, Ordering};
 use std::time::Duration;
 
 mod answer;
@@ -63,16 +64,12 @@ const QUEUE_USAGE: &str = "orq: usage: orq queue <file> [--once]";
 /// The signals that interrupt `orq run` (item 008 choice 1).
 #[cfg(unix)]
 const WATCHED: [i32; 3] = [SIGINT, SIGTERM, SIGHUP];
-/// Set by the signal handler itself, at once: the main thread writes no result once it is set.
+/// Set by the signal handler itself, at once: the run's cancel watches it (item 081), and the
+/// main thread writes no result once it is set.
 static INTERRUPTED: AtomicBool = AtomicBool::new(false);
-/// Whoever takes it first, the watcher or the main thread, writes and exits (choice 7).
-static EXIT: Mutex<()> = Mutex::new(());
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-}
+/// How often `main` reads the first signal's record after an interrupted run (item 081).
+const SIGNAL_POLL: Duration = Duration::from_millis(10);
 
 fn wait_forever() -> ! {
     loop {
@@ -125,65 +122,80 @@ fn signal_name(signal: i32) -> &'static str {
     }
 }
 
-/// Registers the handlers and starts the watcher, which stops the running session, ends the
-/// journal's open attempt as interrupted, writes the interrupted refusal and exits with
-/// 128 + the first signal's number. It never releases the run lock: the exit does (choice 5).
+/// Not Unix: `watch_signals` refuses, so no signal is ever recorded (item 081).
+#[cfg(not(unix))]
+fn signal_name(_signal: i32) -> &'static str {
+    "a signal"
+}
+
+/// Registers the handlers and starts the watcher, which records the first signal's number
+/// in the returned record (0 until then) and sets `INTERRUPTED`; the run use case stops the
+/// sessions, and `main` writes and returns 128 + that number (item 081).
 ///
 /// No handled signal is lost (item 008 review round 2): the iterator is registered before
 /// the flag, so every signal that sets the flag also reaches the iterator. A signal that
 /// reaches the iterator before the flag is registered is read here, on the main thread,
-/// before this returns: the flag is set before the main thread can reach [`finish`].
-/// With `--notify`, the watcher also stops a running notify program (item 020).
-/// With `--draft`, the watcher stops the draft session first (item 049).
+/// before this returns: the flag is set before the run starts, and `run` reads the record
+/// only once the run's outcome says it was interrupted.
 #[cfg(unix)]
-fn watch_signals(handle: RunHandle) -> std::io::Result<()> {
+fn watch_signals() -> std::io::Result<Arc<AtomicI32>> {
     let mut signals = Signals::new(WATCHED)?;
     for signal in WATCHED {
         signal_hook::flag::register(signal, &INTERRUPTED)?;
     }
-    let early = signals.pending().next();
-    if early.is_some() {
+    let first = Arc::new(AtomicI32::new(0));
+    if let Some(early) = signals.pending().next() {
+        first.store(early, Ordering::SeqCst);
         INTERRUPTED.store(true, Ordering::SeqCst);
+        return Ok(first);
     }
+    let record = Arc::clone(&first);
     std::thread::spawn(move || {
         // Later signals stay caught by the handlers and do nothing (choice 8).
-        let Some(signal) = early.or_else(|| signals.forever().next()) else {
-            wait_forever();
-        };
-        INTERRUPTED.store(true, Ordering::SeqCst);
-        let code = 128 + signal;
-        // Item 095: the run handle stops the sessions and picks the refusal from the run state.
-        let text = catch_unwind(AssertUnwindSafe(|| {
-            handle.interrupt(signal_name(signal)).to_string()
-        }));
-        let _exit = lock(&EXIT);
-        if let Some(line) = handle.worktree_kept() {
-            write_stdout_bounded(line);
+        if let Some(signal) = signals.forever().next() {
+            let _ = record.compare_exchange(0, signal, Ordering::SeqCst, Ordering::SeqCst);
+            INTERRUPTED.store(true, Ordering::SeqCst);
         }
-        if let Ok(text) = text {
-            write_stderr_bounded(text);
-        }
-        std::process::exit(code);
     });
-    Ok(())
+    Ok(first)
 }
 
-/// Writes `orq run`'s result and exits, unless a signal came first: then the watcher writes.
-fn finish(result: Result<(), String>) -> ! {
-    if INTERRUPTED.load(Ordering::SeqCst) {
-        wait_forever();
-    }
-    let exit = lock(&EXIT);
-    if INTERRUPTED.load(Ordering::SeqCst) {
-        drop(exit);
-        wait_forever();
-    }
-    let _ = std::io::stdout().flush();
-    match result {
-        Ok(()) => std::process::exit(0),
-        Err(refusal) => {
-            write_stderr_bounded(refusal);
-            std::process::exit(1)
+/// Writes `orq run`'s end and returns its exit code (item 081): the result's refusal with 1,
+/// or 0; after an interrupt, the worktree-kept line and the interrupted refusal for the first
+/// signal, with 128 + its number.
+fn run_end(end: RunEnd, first: &AtomicI32) -> ExitCode {
+    match end {
+        RunEnd::Finished(result) => {
+            let _ = std::io::stdout().flush();
+            match result {
+                Ok(_) => ExitCode::SUCCESS,
+                Err(refusal) => {
+                    write_stderr_bounded(refusal.to_string());
+                    ExitCode::from(1)
+                }
+            }
+        }
+        RunEnd::Interrupted(outcome) => {
+            // Choice 8: every signal that set the flag is recorded within milliseconds.
+            let signal = loop {
+                let signal = first.load(Ordering::SeqCst);
+                if signal != 0 {
+                    break signal;
+                }
+                std::thread::sleep(SIGNAL_POLL);
+            };
+            let text = catch_unwind(AssertUnwindSafe(|| {
+                outcome
+                    .refusal(signal_name(signal))
+                    .map(|refusal| refusal.to_string())
+            }));
+            if let Some(line) = outcome.worktree_kept() {
+                write_stdout_bounded(line);
+            }
+            if let Ok(Some(text)) = text {
+                write_stderr_bounded(text);
+            }
+            ExitCode::from(u8::try_from(128 + signal).unwrap_or(u8::MAX))
         }
     }
 }
@@ -201,7 +213,8 @@ fn slot_notice(line: &str) {
 /// `orq run`'s progress event: its line written to stdout under its lock; `orq-app` has
 /// already folded the event into the run state (item 095).
 /// Item 055: once the signal came, the line is not written; stdout's lock is released and the
-/// thread parks for good, so the watcher's lines are the last ones and it ends the process.
+/// thread parks for good, so `main`'s lines are the last ones; the thread stays parked until
+/// the process ends (item 096).
 fn progress_line(event: &RunEvent) {
     let mut stdout = std::io::stdout().lock();
     if INTERRUPTED.load(Ordering::SeqCst) {
@@ -321,17 +334,22 @@ fn run(args: &[String]) -> ExitCode {
                     return ExitCode::from(1);
                 }
             };
-        if let Err(error) = watch_signals(prepared.handle()) {
-            say(Refusal::new(
-                "orq",
-                "signal handlers cannot be installed",
-                &error.to_string(),
-                "run orq run again; if it fails again, report the detail",
-            ));
-            return ExitCode::from(1);
-        }
-        let result = prepared.run(&INTERRUPTED, Arc::new(slot_notice), Box::new(progress_line));
-        finish(result.map(|_| ()).map_err(|refusal| refusal.to_string()));
+        let first = match watch_signals() {
+            Ok(first) => first,
+            Err(error) => {
+                say(Refusal::new(
+                    "orq",
+                    "signal handlers cannot be installed",
+                    &error.to_string(),
+                    "run orq run again; if it fails again, report the detail",
+                ));
+                return ExitCode::from(1);
+            }
+        };
+        let cancel = Cancel::watching(&INTERRUPTED);
+        let end =
+            prepared.run_until_cancelled(&cancel, Arc::new(slot_notice), Box::new(progress_line));
+        return run_end(end, &first);
     }
     match orq_app::run::dry_run(project, item) {
         Ok(plan) => {
@@ -618,7 +636,7 @@ fn show(text: impl std::fmt::Display) {
 /// Not Unix: the signal watch of `orq run` refuses until ADR-011 stage 2 (item 091), so
 /// `orq run` refuses before it starts anything.
 #[cfg(not(unix))]
-fn watch_signals(_handle: RunHandle) -> std::io::Result<()> {
+fn watch_signals() -> std::io::Result<Arc<AtomicI32>> {
     Err(orq_platform::unsupported())
 }
 

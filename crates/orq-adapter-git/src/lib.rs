@@ -14,12 +14,13 @@
 )]
 
 use orq_core::{Refusal, Sha, ToolError, VcsHistory, VcsRead, VcsWrite};
+use orq_platform::Cancel;
 use orq_platform::runner::{self, Ended, LONG_DEADLINE, Limits, SHORT_DEADLINE, deadline_detail};
 use std::ffi::OsString;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 /// Runs `git` in the project, with every `GIT_*` variable removed from its environment
@@ -29,8 +30,9 @@ pub struct GitCli {
     program: PathBuf,
     /// `None`: orq's own environment, read when a child starts.
     environment: Option<Vec<(OsString, OsString)>>,
-    /// Item 055: once set, no git starts; the calling thread parks instead.
-    stop: Option<&'static AtomicBool>,
+    /// Item 055: once set, no git starts; the calling thread parks instead (item 081: a
+    /// cancel, `with_stop`'s or `with_cancel`'s).
+    stop: Option<Cancel>,
     /// Item 078: the deadline of every git but the long class.
     short: Duration,
     /// Item 078: the deadline of `git commit`, `git switch` and `git worktree add`.
@@ -46,18 +48,23 @@ impl GitCli {
     }
 
     /// Item 055: once `stop` is set, every call that would start git parks the calling thread
-    /// for good instead, and no git starts; orq's signal watcher then ends the process. The
-    /// flag is read at each call. Values this one makes for another folder keep the flag.
-    /// Only for a process whose signal watcher exits it (orq run); a caller without one must
-    /// not pass a flag.
-    pub fn with_stop(mut self, stop: &'static AtomicBool) -> GitCli {
-        self.stop = Some(stop);
+    /// for good instead, and no git starts; the process then ends. The flag is read at each
+    /// call. Values this one makes for another folder keep the flag. Only for a process that
+    /// ends after a cancel (orq run); a caller that lives on passes `with_cancel`, and the
+    /// cancelled call parks until item 096.
+    pub fn with_stop(self, stop: &'static AtomicBool) -> GitCli {
+        self.with_cancel(Cancel::watching(stop))
+    }
+
+    /// Item 081: `with_stop` over a cancel of the caller's.
+    pub fn with_cancel(mut self, cancel: Cancel) -> GitCli {
+        self.stop = Some(cancel);
         self
     }
 
     /// Item 055: parks the calling thread for good once the stop flag is set.
     fn gate(&self) {
-        if self.stop.is_some_and(|stop| stop.load(Ordering::SeqCst)) {
+        if self.stop.as_ref().is_some_and(Cancel::is_cancelled) {
             loop {
                 std::thread::park();
             }
@@ -156,7 +163,7 @@ impl GitCli {
         } else {
             Limits {
                 deadline: self.short,
-                cancel: self.stop,
+                cancel: self.stop.as_ref().map(Cancel::flag),
             }
         };
         match runner::run(&mut command, input, limits) {
@@ -184,7 +191,7 @@ impl GitCli {
             project: path.to_owned(),
             program: self.program.clone(),
             environment: self.environment.clone(),
-            stop: self.stop,
+            stop: self.stop.clone(),
             short: self.short,
             long: self.long,
         }
@@ -734,7 +741,7 @@ impl orq_core::Worktrees for GitCli {
             project: path.to_owned(),
             program: self.program.clone(),
             environment: self.environment.clone(),
-            stop: self.stop,
+            stop: self.stop.clone(),
             short: self.short,
             long: self.long,
         };
@@ -1368,12 +1375,5 @@ impl orq_core::DraftTree for GitCli {
             let _ = std::fs::remove_dir(parent);
         }
         Ok(())
-    }
-}
-
-impl GitCli {
-    /// Item 081: a cancellation value for this adapter (RED stub).
-    pub fn with_cancel(self, _cancel: orq_platform::Cancel) -> GitCli {
-        self
     }
 }

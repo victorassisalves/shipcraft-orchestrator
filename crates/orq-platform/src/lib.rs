@@ -1,7 +1,8 @@
 //! The support layer of ADR-011: every OS-specific operation lives behind `cfg` in this
-//! crate only, beside the portable command runner [`runner`], which has no `cfg`. On Unix
-//! each function does what the code it replaced did; elsewhere each refuses with
-//! [`UNSUPPORTED`] or answers the safe value its comment names.
+//! crate only, beside the portable command runner [`runner`], which has no `cfg`, and the
+//! run's cancel token [`Cancel`] (item 081). On Unix each function does what the code it
+//! replaced did; elsewhere each refuses with [`UNSUPPORTED`] or answers the safe value its
+//! comment names.
 #![forbid(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -340,6 +341,6 @@ pub fn signal_process(signal: GroupSignal, pid: u32) -> io::Result<ExitStatus> {
     }
 }
 
-/// Item 081: a run's cancellation value.
+/// Item 081: a run's cancel and the run on a thread of its own.
 pub mod cancel;
 pub use cancel::{Cancel, Outcome, until_cancelled};

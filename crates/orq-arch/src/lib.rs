@@ -409,7 +409,33 @@ pub fn os_specific_violations(sources: &[(&str, &str)]) -> Vec<String> {
     found
 }
 
-/// Item 081: reports source files that end the process (RED stub).
-pub fn exit_violations(_sources: &[(&str, &str)]) -> Vec<String> {
-    Vec::new()
+/// Item 081: `(path, text)` of each source file; one message per file and per call that ends
+/// the process (`process::exit`, `process::abort`, `libc::exit`, `libc::_exit`). The calls
+/// are read in the code text, bounded on both sides, or as a path a `std::{…}` group gives.
+pub fn exit_violations(sources: &[(&str, &str)]) -> Vec<String> {
+    let mut found = Vec::new();
+    for (path, text) in sources {
+        let code = code_text(text);
+        let groups = group_paths(&code);
+        let in_process = |name: &str| {
+            contains_bounded(&code, &format!("process::{name}"), true)
+                || groups.iter().any(|p| *p == format!("std::process::{name}"))
+        };
+        let calls = [
+            ("process::exit", in_process("exit")),
+            ("process::abort", in_process("abort")),
+            ("libc::exit", contains_bounded(&code, "libc::exit", true)),
+            ("libc::_exit", contains_bounded(&code, "libc::_exit", true)),
+        ];
+        for (name, called) in calls {
+            if called {
+                found.push(format!(
+                    "`{path}` calls `{name}`; only `main` ends the process, by returning its \
+                     exit code (ADR-012, item 081). Fix: return the result to the entry point \
+                     and let its `main` return the code."
+                ));
+            }
+        }
+    }
+    found
 }

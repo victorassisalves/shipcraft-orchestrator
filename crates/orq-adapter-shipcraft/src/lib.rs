@@ -11,11 +11,12 @@
 )]
 
 use orq_core::{ProjectStatus, Refusal, Role, Roles, ShipcraftRead, ToolError};
+use orq_platform::Cancel;
 use orq_platform::runner::{self, Ended, LONG_DEADLINE, Limits, SHORT_DEADLINE, deadline_detail};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 const CONFIG: &str = ".shipcraft.toml";
@@ -26,8 +27,9 @@ pub struct ShipcraftCli {
     program: PathBuf,
     temp_dir: Option<PathBuf>,
     marker: Option<(String, String)>,
-    /// Item 055: once set, no shipcraft starts; the calling thread parks instead.
-    stop: Option<&'static AtomicBool>,
+    /// Item 055: once set, no shipcraft starts; the calling thread parks instead (item 081: a
+    /// cancel, `with_stop`'s or `with_cancel`'s).
+    stop: Option<Cancel>,
     /// Item 078: the deadline of `status` and `report --json`.
     short: Duration,
     /// Item 078: the deadline of `red` (with `--fix` or `--redo`), `check` and `pr`.
@@ -56,7 +58,7 @@ impl ShipcraftCli {
         } else {
             Limits {
                 deadline: self.short,
-                cancel: self.stop,
+                cancel: self.stop.as_ref().map(Cancel::flag),
             }
         };
         match runner::run(command, None, limits) {
@@ -80,17 +82,23 @@ impl ShipcraftCli {
 
     /// Item 055: once `stop` is set, every call that would start shipcraft parks the calling
     /// thread for good instead, and no shipcraft starts; a stopped `pr` writes no body. The
-    /// flag is read at each call. Only for a process whose signal watcher exits it (orq run).
+    /// flag is read at each call. Only for a process that ends after a cancel (orq run); a
+    /// caller that lives on passes `with_cancel`, and the cancelled call parks until item 096.
     pub fn with_stop(self, stop: &'static AtomicBool) -> ShipcraftCli {
+        self.with_cancel(Cancel::watching(stop))
+    }
+
+    /// Item 081: `with_stop` over a cancel of the caller's.
+    pub fn with_cancel(self, cancel: Cancel) -> ShipcraftCli {
         Self {
-            stop: Some(stop),
+            stop: Some(cancel),
             ..self
         }
     }
 
     /// Item 055: parks the calling thread for good once the stop flag is set.
     fn gate(&self) {
-        if self.stop.is_some_and(|stop| stop.load(Ordering::SeqCst)) {
+        if self.stop.as_ref().is_some_and(Cancel::is_cancelled) {
             loop {
                 std::thread::park();
             }
@@ -1140,12 +1148,5 @@ impl ShipcraftCli {
                 "[roles] green_start is not \"after-red\" or \"beside-red\"",
             )),
         }
-    }
-}
-
-impl ShipcraftCli {
-    /// Item 081: a cancellation value for this adapter (RED stub).
-    pub fn with_cancel(self, _cancel: orq_platform::Cancel) -> ShipcraftCli {
-        self
     }
 }

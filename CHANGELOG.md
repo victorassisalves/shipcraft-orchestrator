@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.40.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.39.0...shipcraft-orchestrator-v0.40.0) (2026-12-12)
+
+
+### Features
+
+* item 070, item 053b's notifications, `orq queue` tells a person of each new wait (0.2 Flow) ([#118](https://github.com/victorassisalves/shipcraft-orchestrator/issues/118)) ([b9ae024](https://github.com/victorassisalves/shipcraft-orchestrator/commit/b9ae024380ea8b8d366dd54f1a22dcc5aefd8ad5))
+* item 071, a queue run records the item lock's `since` at the try that takes it (0.2 Flow) ([#116](https://github.com/victorassisalves/shipcraft-orchestrator/issues/116)) ([7819bad](https://github.com/victorassisalves/shipcraft-orchestrator/commit/7819bad80cedc5ed61b1c3c29e31335b7da221be))
+* item 072, the queue file accepts `--merge-wait=<minutes>` in its run flags (0.2 Flow) ([#120](https://github.com/victorassisalves/shipcraft-orchestrator/issues/120)) ([d77adff](https://github.com/victorassisalves/shipcraft-orchestrator/commit/d77adff5dcd58b92cfe0e0a3efd71b1297099e19))
+* item 073, `orq run` refuses inside an agent session that orq started, and `orq answer` decodes its arguments as the other commands do (0.2 Flow) ([#123](https://github.com/victorassisalves/shipcraft-orchestrator/issues/123)) ([7377156](https://github.com/victorassisalves/shipcraft-orchestrator/commit/73771563bca3ae383e4af289a79ddfdb9e0fe096))
+* item 074, orq-arch refuses a dependency inside a layer, and checks the core's sources and where tests live (architecture guardrails) ([#121](https://github.com/victorassisalves/shipcraft-orchestrator/issues/121)) ([119b241](https://github.com/victorassisalves/shipcraft-orchestrator/commit/119b2419777efae1afd0637a6bafc141a9fdfe9d))
+* item 082, refusals carry a stable code, `--json` prints an `orq-error` document on refusal, and `orq answer --json` (plan C1) ([#125](https://github.com/victorassisalves/shipcraft-orchestrator/issues/125)) ([193f45f](https://github.com/victorassisalves/shipcraft-orchestrator/commit/193f45f44e56ebb8a211d31802b032c0ee2d8cb6))
+
 ## [0.39.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.38.0...shipcraft-orchestrator-v0.39.0) (2026-12-12)
 
 

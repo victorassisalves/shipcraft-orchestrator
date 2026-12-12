@@ -5,13 +5,13 @@
 #[path = "fixtures/run_support.rs"]
 #[allow(dead_code)]
 mod support;
-use orq_core::Timestamp;
+use orq_core::{Timestamp, pending_shell_quote};
 use serde_json::{Value, json};
 use std::fs::{self, OpenOptions};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use support::{Case, text};
+use support::{Case, quote, text};
 
 const BIN: &str = env!("CARGO_BIN_EXE_orq");
 const GOLDEN: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/json-v1");
@@ -129,15 +129,45 @@ impl Fixture {
             .args(args);
         cmd.output().unwrap()
     }
-    /// stdout with this case's folder and the binary's path made fixed.
+    /// stdout with this case's folder and the binary's path made fixed. A command's `text`
+    /// shell-quotes an argument that holds one of these paths when the path has a space or an
+    /// apostrophe (`pending_shell_quote`), so that quoted form first becomes the argument as it
+    /// prints with no quoting; only then do the plain paths become `<orq>` and `<root>`.
     fn fixed(&self, out: &Output, code: i32) -> String {
         assert_eq!(out.status.code(), Some(code), "{out:?}");
         let root = self.c.root.to_str().unwrap();
         assert!(!root.contains(['"', '\\']) && !root.contains(char::is_control));
         let orq = Path::new(BIN).canonicalize().unwrap();
-        text(&out.stdout)
-            .replace(orq.to_str().unwrap(), ORQ)
-            .replace(self.c.root.to_str().unwrap(), ROOT)
+        let orq = orq.to_str().unwrap();
+        assert!(!orq.contains(['"', '\\']) && !orq.contains(char::is_control));
+        let plain = |t: &str| t.replace(orq, ORQ).replace(root, ROOT);
+        let mut got = text(&out.stdout).to_owned();
+        let mut args = Vec::new();
+        if let Ok(v) = serde_json::from_str::<Value>(&got) {
+            argv_of(&v, &mut args);
+        }
+        for a in args.iter().filter(|a| a.contains(orq) || a.contains(root)) {
+            let quoted = Value::from(pending_shell_quote(a)).to_string();
+            let quoted = &quoted[1..quoted.len() - 1];
+            if quoted != a.as_str() {
+                got = got.replace(quoted, a);
+            }
+        }
+        plain(&got)
+    }
+}
+
+/// Every string of every `argv` array in a document.
+fn argv_of(v: &Value, out: &mut Vec<String>) {
+    match v {
+        Value::Object(m) => {
+            if let Some(Value::Array(argv)) = m.get("argv") {
+                out.extend(argv.iter().filter_map(Value::as_str).map(str::to_owned));
+            }
+            m.values().for_each(|x| argv_of(x, out));
+        }
+        Value::Array(a) => a.iter().for_each(|x| argv_of(x, out)),
+        _ => {}
     }
 }
 
@@ -207,8 +237,8 @@ fn orq_report_v1_matches_its_golden_file() {
     fs::write(
         &fake,
         format!(
-            "#!/bin/sh\nexec /bin/cat '{}'\n",
-            f.c.root.join("shipcraft-report.jsonl").display()
+            "#!/bin/sh\nexec /bin/cat {}\n",
+            quote(&f.c.root.join("shipcraft-report.jsonl"))
         ),
     )
     .unwrap();

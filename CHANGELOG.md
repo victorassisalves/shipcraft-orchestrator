@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.43.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.42.0...shipcraft-orchestrator-v0.43.0) (2026-12-12)
+
+
+### Features
+
+* item 081, `orq run` is cancelled through a value, `orq_platform::Cancel`, and no crate calls `process::exit`: `main` returns every exit code (plan A3, part 1 of 2) ([#147](https://github.com/victorassisalves/shipcraft-orchestrator/issues/147)) ([c3bd6d2](https://github.com/victorassisalves/shipcraft-orchestrator/commit/c3bd6d24c03a5dd08bed17534b9458777a354d99))
+* item 096, a cancelled `orq run` returns instead of parking, takes no step after the cancel, and releases what it holds (plan A3, part 2 of 2) ([#148](https://github.com/victorassisalves/shipcraft-orchestrator/issues/148)) ([7a0141c](https://github.com/victorassisalves/shipcraft-orchestrator/commit/7a0141c87afe32e511da1743082b1a72020361e2))
+* item 100, the `orq run` use case applies its own safety rules and holds the item lock, so `orq-app` is the only way to a prepared write run ([#145](https://github.com/victorassisalves/shipcraft-orchestrator/issues/145)) ([93a39bd](https://github.com/victorassisalves/shipcraft-orchestrator/commit/93a39bd68606703afeb8d48337d9b2dc985867e0))
+
 ## [0.42.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.41.0...shipcraft-orchestrator-v0.42.0) (2026-12-12)
 
 

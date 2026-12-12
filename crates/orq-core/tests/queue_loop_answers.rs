@@ -57,7 +57,7 @@ fn fs3() -> QueueFactsRead {
     )])
 }
 fn log(p: &str, i: &str) -> PathBuf {
-    Path::new(D).join(format!("logs/{p}-{i}.log"))
+    PathBuf::from(format!("{D}/logs/{p}-{i}.log"))
 }
 fn start(p: &str, i: &str, kind: &str, pid: u32) -> String {
     format!(
@@ -160,7 +160,7 @@ impl QueueLock for Fixture {
         self.takes.borrow_mut().pop_front().unwrap_or_else(|| {
             let shared = self.shared.clone();
             Ok(QueueLockTake::Taken(QueueLockGuard::new(
-                &Path::new(D).join("queue.lock"),
+                &PathBuf::from(format!("{D}/queue.lock")),
                 Box::new(move || note(&shared, "release".into())),
             )))
         })

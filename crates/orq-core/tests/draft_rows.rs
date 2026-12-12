@@ -1154,10 +1154,11 @@ impl PackStore for StoreFake<'_> {
         if self.fail_at == Some(n) {
             return Err(fail("pack", "d"));
         }
-        Ok(d.join("orq/items")
-            .join(i)
-            .join("packs")
-            .join(format!("{}.txt", p.version())))
+        Ok(PathBuf::from(format!(
+            "{}/orq/items/{i}/packs/{}.txt",
+            d.display(),
+            p.version()
+        )))
     }
 }
 fn packed_drafted(

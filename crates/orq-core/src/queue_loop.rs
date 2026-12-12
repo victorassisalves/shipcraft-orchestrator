@@ -422,9 +422,7 @@ impl Run<'_, '_> {
     }
 
     fn log(&self, project: &str, item: &str) -> PathBuf {
-        self.folder
-            .join("logs")
-            .join(format!("{project}-{item}.log"))
+        crate::paths::join(&self.folder, format!("logs/{project}-{item}.log"))
     }
 
     fn alive(&self) -> usize {
@@ -1044,7 +1042,7 @@ fn take_queue_lock(spec: &QueueSpec, ports: &QueuePorts<'_>) -> Result<LockTaken
                 if last {
                     let path = match other {
                         QueueLockTake::Held { path, .. } => path,
-                        _ => folder.join("queue.lock"),
+                        _ => crate::paths::join(&folder, "queue.lock"),
                     };
                     return Err(Refusal::new(
                         "orq",

@@ -312,7 +312,11 @@ impl DraftPorts<'_> {
         let main = self.tree.main_checkout().map_err(|e| error_detail(&e))?;
         let mut name = main.file_name().unwrap_or_default().to_os_string();
         name.push(".orq");
-        let dir = main.with_file_name(name).join(format!("draft-{}", ask.id));
+        let beside = main.parent().unwrap_or(&main);
+        let dir = crate::paths::join(
+            &crate::paths::join(beside, name),
+            format!("draft-{}", ask.id),
+        );
         if let Err(e) = self.tree.add_detached(&dir) {
             return Err(self.probe(&dir, &e));
         }

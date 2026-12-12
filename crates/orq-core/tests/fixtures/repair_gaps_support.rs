@@ -1139,7 +1139,10 @@ impl WrongTestStore for RepairFake<'_> {
             common.display()
         ));
         self.keeps.borrow_mut().pop_front().unwrap_or_else(|| {
-            Ok(common.join(format!("orq/items/{item}/wrong-test/green-{attempt}.json")))
+            Ok(PathBuf::from(format!(
+                "{}/orq/items/{item}/wrong-test/green-{attempt}.json",
+                common.display()
+            )))
         })
     }
 }
@@ -1183,7 +1186,11 @@ impl PackFiles for Packs {
 }
 impl PackStore for Packs {
     fn keep(&self, d: &Path, i: &str, p: &Pack) -> Result<PathBuf, ToolError> {
-        Ok(d.join(format!("orq/items/{i}/packs/{}.txt", p.version())))
+        Ok(PathBuf::from(format!(
+            "{}/orq/items/{i}/packs/{}.txt",
+            d.display(),
+            p.version()
+        )))
     }
 }
 fn repairing(

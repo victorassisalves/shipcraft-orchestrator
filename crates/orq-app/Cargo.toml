@@ -8,6 +8,7 @@ publish.workspace = true
 [dependencies]
 orq-core = { path = "../orq-core" }
 orq-adapter-git = { path = "../orq-adapter-git" }
+orq-adapter-github = { path = "../orq-adapter-github" }
 orq-adapter-item-files = { path = "../orq-adapter-item-files" }
 orq-adapter-agent = { path = "../orq-adapter-agent" }
 orq-adapter-journal = { path = "../orq-adapter-journal" }

@@ -26,7 +26,7 @@ external = ["serde_json"]
 
 [layers.entry]
 # Command line, board and MCP server: thin translations to the core's commands. Until item
-# 095, `orq-cli` also reaches the core and the adapters directly (ADR-012).
+# 097, `orq-cli` also reaches the core and the adapters directly (ADR-012).
 crates = ["orq-cli"]
 may_depend_on = ["app", "core", "adapters", "support"]
 

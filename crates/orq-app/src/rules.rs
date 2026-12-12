@@ -118,7 +118,7 @@ pub fn run_checks(request: &RunRequest<'_>, env: &Environment) -> Result<RunChec
 }
 
 /// The control characters (but tab) dropped, as the core's lines drop them.
-fn clean(text: &str) -> String {
+pub(crate) fn clean(text: &str) -> String {
     text.chars()
         .filter(|c| *c == '\t' || !c.is_control())
         .collect()

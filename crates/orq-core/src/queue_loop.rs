@@ -602,6 +602,7 @@ impl Run<'_, '_> {
         let Some(waits) = read.pending() else {
             return Ok(());
         };
+        let mut sent = false;
         for wait in waits {
             if !wait.notified() || self.notified.iter().any(|id| id == wait.id()) {
                 continue;
@@ -609,6 +610,7 @@ impl Run<'_, '_> {
             if let Some(signal) = self.check() {
                 return Err(signal);
             }
+            sent = true;
             let id = wait.id().to_owned();
             self.notified.push(id.clone());
             let shown_id = crate::resume::clean(&id);
@@ -630,6 +632,11 @@ impl Run<'_, '_> {
                     ));
                 }
             }
+        }
+        // A signal that came during the last notice stops the queue too, before `--once`
+        // could end with success.
+        if sent && let Some(signal) = self.check() {
+            return Err(signal);
         }
         Ok(())
     }

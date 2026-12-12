@@ -31,6 +31,10 @@ pub struct GitCli {
     stop: Option<&'static AtomicBool>,
 }
 impl GitCli {
+    pub fn with_deadlines(self, _short: std::time::Duration, _long: std::time::Duration) -> GitCli {
+        self
+    }
+
     /// Item 055: once `stop` is set, every call that would start git parks the calling thread
     /// for good instead, and no git starts; orq's signal watcher then ends the process. The
     /// flag is read at each call. Values this one makes for another folder keep the flag.

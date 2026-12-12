@@ -28,6 +28,14 @@ pub struct ShipcraftCli {
     stop: Option<&'static AtomicBool>,
 }
 impl ShipcraftCli {
+    pub fn with_deadlines(
+        self,
+        _short: std::time::Duration,
+        _long: std::time::Duration,
+    ) -> ShipcraftCli {
+        self
+    }
+
     /// Item 055: once `stop` is set, every call that would start shipcraft parks the calling
     /// thread for good instead, and no shipcraft starts; a stopped `pr` writes no body. The
     /// flag is read at each call. Only for a process whose signal watcher exits it (orq run).

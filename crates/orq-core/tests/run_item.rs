@@ -1046,3 +1046,39 @@ fn mechanical_prompt_is_exact_pure_and_omits_interface_and_green_brief() {
         assert_eq!(p, p.clone());
     }
 }
+
+#[test]
+fn a_timed_out_commit_is_worded_as_a_failed_one_with_the_deadline_code() {
+    let detail = "timed out after 3600 s";
+    let mut a = Fake::new();
+    a.files();
+    a.commits = queue(vec![Err(ToolError::TimedOut {
+        what: "git commit".into(),
+        detail: detail.into(),
+    })]);
+    let mut b = Fake::new();
+    b.files();
+    b.commits = queue(vec![Err(fail("git commit", detail))]);
+    let (a, ap) = a.item_run();
+    let (b, bp) = b.item_run();
+    let a = a.unwrap_err();
+    let b = b.unwrap_err();
+    assert_eq!(ap, bp);
+    assert_eq!(a.text(), b.text());
+    assert_eq!(a.code(), "command_deadline");
+    assert_eq!(b.code(), "refused");
+}
+#[test]
+fn a_timed_out_shipcraft_pr_is_not_read_as_its_refusal() {
+    let mut f = behavior(0);
+    let branch = f.branch();
+    f.pr_end = Err(ToolError::TimedOut {
+        what: "shipcraft pr".into(),
+        detail: "timed out after 3600 s: pushing".into(),
+    });
+    let (r, p) = f.pr_run();
+    let r = r.unwrap_err();
+    assert_eq!(r.text(), Refusal::new("orq", "shipcraft pr failed", "timed out after 3600 s: pushing", &format!("check gh pr view {branch} (shipcraft pr may have pushed the branch and opened its PR), fix what failed, then run shipcraft pr on {branch} again and merge the PR yourself")).text());
+    assert!(!p.iter().any(|s| s == "orq: shipcraft pr ended: refused"));
+    assert_eq!(r.code(), "command_deadline");
+}

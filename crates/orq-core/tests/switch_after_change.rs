@@ -208,3 +208,24 @@ fn switch_failure_off_the_branch_keeps_the_before_line() {
     let r = Refusal::new("orq", "x", "y", "z");
     Fake::new(ToolError::Refused(r.clone()), vec![Ok("main".into())]).check(r, false);
 }
+
+#[test]
+fn a_timed_out_switch_that_left_the_branch_is_refused_after_it() {
+    Fake::new(
+        ToolError::TimedOut {
+            what: "git switch".into(),
+            detail: "timed out after 3600 s".into(),
+        },
+        vec![Ok("main".into()), Ok(B.into())],
+    )
+    .check(
+        Refusal::new(
+            "orq",
+            "git switch failed",
+            "timed out after 3600 s",
+            &recovery(),
+        )
+        .with_code("command_deadline"),
+        true,
+    );
+}

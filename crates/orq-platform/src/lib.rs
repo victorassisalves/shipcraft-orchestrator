@@ -310,3 +310,11 @@ pub fn hangup_ignored() -> bool {
 }
 
 pub mod links;
+
+/// The portable command runner.
+pub mod runner;
+
+/// Sends a signal to one process.
+pub fn signal_process(_signal: GroupSignal, _pid: u32) -> io::Result<ExitStatus> {
+    Err(unsupported())
+}

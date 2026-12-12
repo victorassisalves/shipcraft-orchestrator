@@ -130,7 +130,7 @@ fn stash_message(id: &str, attempt: u32) -> String {
 /// W0: a port error of the repair. A refusal's lines are quoted first.
 fn port_stop(error: ToolError, next: &str, progress: &mut dyn FnMut(&str)) -> Refusal {
     match error {
-        ToolError::Failed { what, detail } => Refusal::new(
+        ToolError::Failed { what, detail } | ToolError::TimedOut { what, detail } => Refusal::new(
             "orq",
             &format!("{what} failed during the wrong-test repair"),
             &safe(&detail),

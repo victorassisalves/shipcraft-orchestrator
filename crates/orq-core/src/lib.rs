@@ -315,6 +315,7 @@ pub mod refusal_code {
     pub const ANSWERS_UNUSABLE: &str = "answers_unusable";
     pub const ANSWER_ID_UNKNOWN: &str = "answer_id_unknown";
     pub const ANSWER_CHOICE_NOT_TAKEN: &str = "answer_choice_not_taken";
+    pub const COMMAND_DEADLINE: &str = "command_deadline";
     /// The usage document's code (choice 7); no `Refusal` carries it.
     pub const USAGE: &str = "usage";
 }
@@ -455,9 +456,19 @@ impl fmt::Display for Refusal {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ToolError {
-    Missing { program: String },
+    Missing {
+        program: String,
+    },
     Refused(Refusal),
-    Failed { what: String, detail: String },
+    Failed {
+        what: String,
+        detail: String,
+    },
+    /// The command ran past its deadline and orq stopped it.
+    TimedOut {
+        what: String,
+        detail: String,
+    },
 }
 
 /// Item 048: what `shipcraft check` printed about the open lock.
@@ -638,7 +649,7 @@ fn tool_refusal(error: ToolError) -> Refusal {
             "orq reads the project's state through Shipcraft and could not start it",
             "install Shipcraft or put it on PATH, then run again",
         ),
-        ToolError::Failed { what, detail } => Refusal::new(
+        ToolError::Failed { what, detail } | ToolError::TimedOut { what, detail } => Refusal::new(
             "orq",
             &format!("{what} failed"),
             &detail,
@@ -1199,11 +1210,12 @@ impl Stage<'_> {
                 &format!("orq run starts {program} and could not find it"),
                 &format!("install {program} or put it on PATH, then run again"),
             ),
-            ToolError::Failed { what, detail } => self.refuse(
-                &format!("{what} failed"),
-                &detail,
-                &format!("fix what {what} reported, then run again"),
-            ),
+            ToolError::Failed { what, detail } | ToolError::TimedOut { what, detail } => self
+                .refuse(
+                    &format!("{what} failed"),
+                    &detail,
+                    &format!("fix what {what} reported, then run again"),
+                ),
         }
     }
 }
@@ -1342,7 +1354,7 @@ pub(crate) fn final_message(label: &str, end: &SessionEnd, progress: &mut dyn Fn
 /// Item 037: a port error's detail on one line, control characters dropped.
 pub(crate) fn error_detail(error: &ToolError) -> String {
     let detail = match error {
-        ToolError::Failed { detail, .. } => detail.clone(),
+        ToolError::Failed { detail, .. } | ToolError::TimedOut { detail, .. } => detail.clone(),
         ToolError::Missing { program } => format!("{program} is not installed or not on PATH"),
         ToolError::Refused(refusal) => refusal.text().lines().next().unwrap_or("").to_owned(),
     };

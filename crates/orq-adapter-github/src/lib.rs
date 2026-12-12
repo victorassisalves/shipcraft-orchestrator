@@ -38,6 +38,10 @@ pub struct GhCli {
     stop: Option<&'static AtomicBool>,
 }
 impl GhCli {
+    pub fn with_deadline(self, _deadline: std::time::Duration) -> GhCli {
+        self
+    }
+
     /// Item 055: once `stop` is set, every call that would start gh parks the calling thread
     /// for good instead, and no gh starts. The flag is read at each call. Only for a process
     /// whose signal watcher exits it (orq run).

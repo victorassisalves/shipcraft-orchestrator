@@ -783,3 +783,33 @@ fn no_fetch_port_preserves_item_030_with_and_without_stale_facts() {
         assert!(only(&f, "fetch").is_empty());
     }
 }
+
+#[test]
+fn a_timed_out_fetch_of_a_fetched_base_prints_the_notice() {
+    let sp = s3();
+    let mut f = Fixture::new(&sp);
+    f.facts = Box::new(|_| fs3().with_base("p1", Ok(BaseState::Current)));
+    f.ends(&[("901", 40000, 0), ("902", 50000, 0), ("903", 55000, 0)]);
+    let (r, lines) = run(&f, &sp, false, |_, _| {
+        Err(ToolError::TimedOut {
+            what: "git fetch".into(),
+            detail: "exit 128: fatal: x".into(),
+        })
+    });
+    assert_eq!(r, Ok(QueueEnd::Idle));
+    assert_eq!(
+        lines,
+        [
+            notice(&["p1"]),
+            start("p1", "901", "fresh", 101),
+            start("p1", "902", "fresh", 102),
+            end("p1", "901", "exit 0", 101),
+            notice(&["p1"]),
+            start("p1", "903", "fresh", 103),
+            end("p1", "902", "exit 0", 102),
+            end("p1", "903", "exit 0", 103),
+            IDLE.into()
+        ]
+    );
+    assert_eq!(f.times("fetch"), [0, 40000]);
+}

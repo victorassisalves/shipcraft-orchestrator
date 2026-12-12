@@ -624,7 +624,9 @@ impl fmt::Display for Numbers {
 /// A port failure every step of `journal_numbers` answers the same way.
 fn tool_refusal(error: ToolError, failed: impl FnOnce(String, String) -> Refusal) -> Refusal {
     match error {
-        ToolError::Failed { what, detail } => failed(what, detail),
+        ToolError::Failed { what, detail } | ToolError::TimedOut { what, detail } => {
+            failed(what, detail)
+        }
         ToolError::Missing { program } => Refusal::new(
             "orq",
             &format!("{} is not installed or not on PATH", shown(&program)),

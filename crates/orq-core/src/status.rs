@@ -376,7 +376,9 @@ impl ProjectView {
 /// A tool error as one line (item 028, "`gather_project`").
 pub(crate) fn tool(e: &ToolError) -> String {
     match e {
-        ToolError::Failed { what, detail } => format!("{what} failed: {detail}"),
+        ToolError::Failed { what, detail } | ToolError::TimedOut { what, detail } => {
+            format!("{what} failed: {detail}")
+        }
         ToolError::Missing { program } => format!("{program} is not installed or not on PATH"),
         ToolError::Refused(refusal) => refusal.what().to_string(),
     }

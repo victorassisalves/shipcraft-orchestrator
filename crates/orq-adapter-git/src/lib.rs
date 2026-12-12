@@ -1338,6 +1338,8 @@ impl orq_core::DraftTree for GitCli {
         }
         match conflicts {
             Ok(conflicts) if !conflicts.is_empty() => Ok(conflicts),
+            // A deadline on the conflict listing is that listing's own timeout.
+            Err(timed_out @ ToolError::TimedOut { .. }) => Err(timed_out),
             _ => {
                 let stderr = String::from_utf8_lossy(&output.stderr);
                 let stderr = stderr.trim();

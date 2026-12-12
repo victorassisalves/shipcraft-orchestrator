@@ -434,18 +434,21 @@ impl DraftPorts<'_> {
                 let f = no_controls(&started.dir.display().to_string());
                 let branch = at.branch;
                 let join = DraftJoin::new(JoinOutcome::ApplyFailed).with_reason(&error_detail(&e));
-                let refusal = Refusal::new(
-                    "orq",
-                    &format!(
-                        "orq could not lay the draft's changes over the RED commit on {branch}"
-                    ),
-                    &format!(
-                        "{}; git apply --3way may have left changes or conflict entries in {}",
-                        error_detail(&e),
-                        no_controls(&at.root.display().to_string())
-                    ),
-                    &format!(
-                        "check git status on {branch} and set aside or drop what the join left there, then run orq run again, which resumes at the GREEN; the draft stays at {f}: remove it with git worktree remove --force {f} when you no longer need it"
+                let refusal = crate::deadline_coded(
+                    e.timed_out(),
+                    Refusal::new(
+                        "orq",
+                        &format!(
+                            "orq could not lay the draft's changes over the RED commit on {branch}"
+                        ),
+                        &format!(
+                            "{}; git apply --3way may have left changes or conflict entries in {}",
+                            error_detail(&e),
+                            no_controls(&at.root.display().to_string())
+                        ),
+                        &format!(
+                            "check git status on {branch} and set aside or drop what the join left there, then run orq run again, which resumes at the GREEN; the draft stays at {f}: remove it with git worktree remove --force {f} when you no longer need it"
+                        ),
                     ),
                 );
                 return (Err(refusal), join);

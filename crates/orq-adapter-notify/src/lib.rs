@@ -1,7 +1,8 @@
 //! Adapter: runs a person's program through the Notifier port (ADR-004).
 //!
 //! Item 020: `orq run --notify=<program>` runs `<program> <event> <item> <pr number> <pr url>
-//! <head>` at each notice, with no standard streams, in `/`, in its own process group, without
+//! <head>` at each notice with a PR; item 070: `orq queue` runs `<program> pending <id>` for
+//! each new wait. Each runs with no standard streams, in `/`, in its own process group, without
 //! the `GH_*`, `GITHUB_*` and `SHIPCRAFT_*` variables, for at most its timeout.
 use orq_core::{Notice, Notifier, ToolError};
 use std::path::{Path, PathBuf};
@@ -121,12 +122,14 @@ impl CommandNotifier {
     /// The program, started under the lock so a `stop` never misses it.
     fn start(&self, notice: &Notice) -> Result<(Child, u32), ToolError> {
         let mut command = Command::new(&self.program);
+        command.arg(notice.kind().name()).arg(safe(notice.item()));
+        if notice.has_pr() {
+            command
+                .arg(notice.number().to_string())
+                .arg(safe(notice.url()))
+                .arg(notice.head().as_str());
+        }
         command
-            .arg(notice.kind().name())
-            .arg(safe(notice.item()))
-            .arg(notice.number().to_string())
-            .arg(safe(notice.url()))
-            .arg(notice.head().as_str())
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())

@@ -92,7 +92,8 @@ An item enters Now only with problem, countable acceptance criteria and a succes
 Only what code and the product manager role could not solve, each with the evidence needed to decide, plus notifications.
 - Shipped: `orq pending <file> [--json]` (items 053 and 066)
 - Shipped: `orq answer <file> <id> retry|hold` (item 069)
-- Open: the notifications (item 070); answers to an item file's open decisions
+- Shipped: `orq queue` runs `--notify` with `pending <id>` for each new wait (item 070)
+- Open: answers to an item file's open decisions
 
 ### Idea: Read-only local board
 One card per item with RED and GREEN inside it, lanes per project, position derived from facts.

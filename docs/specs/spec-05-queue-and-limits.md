@@ -12,7 +12,7 @@ Tags: spec, v0.2
   - Work in progress overall: default 2, from 1 to 4.
   - Local agent sessions at once: default 2, from 1 to 2.
   - Runner slots, that is `shipcraft pr` calls at once: default 1, from 1 to 2.
-- The only run flags the file can pass are `--pack`, `--draft`, `--ci-cap`, `--review-cap` and `--notify`. Each child checks their values with its own usage rules (item 020).
+- The only run flags the file can pass are `--pack`, `--draft`, `--ci-cap`, `--review-cap` and `--notify`. Each child checks their values with its own usage rules (item 020). `orq queue` also checks `--notify` at its start and runs it for each new wait (item 070).
 - Item 050: a `--draft` run under the queue holds a session slot for its draft only when a second slot is free for the RED, and never waits for one.
 - orq keeps its locks and logs for the file in a folder next to it, `<file>.orq/`.
 

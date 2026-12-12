@@ -933,3 +933,70 @@ impl PendingEntry {
         self.at_row
     }
 }
+
+/// Item 070: one wait that `orq pending` lists, as `orq queue`'s notices read it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingWait {
+    id: String,
+    action: String,
+    held: bool,
+}
+impl PendingWait {
+    pub fn new(id: &str, action: &str, held: bool) -> Self {
+        Self {
+            id: id.into(),
+            action: action.into(),
+            held,
+        }
+    }
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+    pub fn action(&self) -> &str {
+        &self.action
+    }
+    pub fn held(&self) -> bool {
+        self.held
+    }
+    /// Item 070: whether `orq queue` sends a `pending` notice for it: not held by an
+    /// answer, and not a live merge wait (its `orq run` child sends item 020's notice).
+    pub fn notified(&self) -> bool {
+        !self.held && self.action != "merge"
+    }
+}
+
+/// Item 070: an evidence port that lists no file and reads nothing. No id and no `held`
+/// depends on evidence (item 070, fact 5).
+struct NoEvidence;
+impl PendingEvidence for NoEvidence {
+    fn common_dir(&self, _project: &Path) -> Result<PathBuf, ToolError> {
+        Err(ToolError::Failed {
+            what: "pending".into(),
+            detail: "no evidence is read".into(),
+        })
+    }
+    fn item_file(&self, _project: &Path, _item: &str) -> Option<PathBuf> {
+        None
+    }
+    fn is_file(&self, _path: &Path) -> bool {
+        false
+    }
+    fn modified(&self, _path: &Path) -> Option<Timestamp> {
+        None
+    }
+    fn head_text(&self, _path: &Path, _limit: u64) -> Result<Option<String>, ToolError> {
+        Ok(None)
+    }
+    fn tail_text(&self, _path: &Path, _limit: u64) -> Result<Option<String>, ToolError> {
+        Ok(None)
+    }
+}
+
+/// Item 070: the waits `pending_view` lists for `view`, read with no file.
+pub fn pending_waits(spec: &QueueSpec, view: &StatusView) -> Vec<PendingWait> {
+    pending_view(spec, view, &NoEvidence, Path::new("orq"))
+        .entries()
+        .iter()
+        .map(|entry| PendingWait::new(entry.id(), entry.action(), entry.held()))
+        .collect()
+}

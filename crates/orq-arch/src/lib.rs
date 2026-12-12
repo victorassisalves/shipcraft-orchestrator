@@ -2,7 +2,8 @@
 //! `tests/` read `architecture/blueprint.toml`, every crate manifest and the
 //! crates' sources, and fail when a judge here returns a message: a crate that
 //! depends on something its layer does not allow, a core source that reaches
-//! the outside, or a test in a product crate's `src/`.
+//! the outside, or a test in a product crate's `src/`, or a crate root without
+//! item 075's panic block (item 084).
 #![forbid(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -279,6 +280,99 @@ fn group_items(prefix: &str, rest: &str, paths: &mut Vec<String>) -> usize {
 
 /// Item 084: `(path, text)` of each crate root (the `src_path` of each lib or bin target); one
 /// message per root whose leading inner attributes do not include item 075's panic block.
-pub fn panic_block_violations(_roots: &[(&str, &str)]) -> Vec<String> {
-    Vec::new()
+pub fn panic_block_violations(roots: &[(&str, &str)]) -> Vec<String> {
+    let wanted: Vec<String> = ["forbid", "deny"]
+        .iter()
+        .map(|level| code_text(&panic_block(level)))
+        .collect();
+    let mut found = Vec::new();
+    for (path, text) in roots {
+        let holds = leading_inner_attributes(text)
+            .iter()
+            .any(|attribute| wanted.contains(&code_text(attribute)));
+        if !holds {
+            found.push(format!(
+                "`{path}` is a crate root without item 075's panic block: its leading inner \
+                 attributes do not include it. Fix: copy the `#![forbid(clippy::unwrap_used, …)]` \
+                 block of crates/orq-core/src/lib.rs, unchanged, after the module comment and \
+                 before the first item (`deny` in place of `forbid` only for an exception, item \
+                 075 choice 5)."
+            ));
+        }
+    }
+    found
+}
+
+/// The six lints of item 075's panic block, in its order.
+const PANIC_LINTS: [&str; 6] = [
+    "unwrap_used",
+    "expect_used",
+    "panic",
+    "unreachable",
+    "todo",
+    "unimplemented",
+];
+
+/// The reason of item 075's panic block.
+const PANIC_REASON: &str = "product code returns an error and never panics; tests may (item 075)";
+
+/// Item 075's panic block at `level` (`forbid`, or `deny` for an exception), built from its
+/// parts so that this file holds it only as its own attribute.
+fn panic_block(level: &str) -> String {
+    let lints: String = PANIC_LINTS
+        .iter()
+        .map(|lint| format!("clippy::{lint}, "))
+        .collect();
+    format!("#![{level}({lints}reason = \"{PANIC_REASON}\")]")
+}
+
+/// The inner attributes at the start of `text`, before its first item: whitespace and `//`
+/// lines are skipped; an attribute that never closes ends the list.
+fn leading_inner_attributes(text: &str) -> Vec<&str> {
+    let mut attributes = Vec::new();
+    let mut rest = text;
+    loop {
+        rest = rest.trim_start();
+        if rest.starts_with("//") {
+            rest = rest.find('\n').map_or("", |end| &rest[end + 1..]);
+        } else if rest.starts_with("#![") {
+            let Some(len) = attribute_len(rest) else {
+                break;
+            };
+            attributes.push(&rest[..len]);
+            rest = &rest[len..];
+        } else {
+            break;
+        }
+    }
+    attributes
+}
+
+/// The length of the attribute that starts `text` (`#![`), through its matching `]`, with
+/// brackets counted and `"..."` strings skipped; `None` when it never closes.
+fn attribute_len(text: &str) -> Option<usize> {
+    let mut depth = 0usize;
+    let mut chars = text.char_indices();
+    while let Some((at, c)) = chars.next() {
+        match c {
+            '[' => depth += 1,
+            ']' => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    return Some(at + 1);
+                }
+            }
+            '"' => loop {
+                match chars.next()?.1 {
+                    '\\' => {
+                        chars.next()?;
+                    }
+                    '"' => break,
+                    _ => {}
+                }
+            },
+            _ => {}
+        }
+    }
+    None
 }

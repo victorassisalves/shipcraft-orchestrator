@@ -129,6 +129,13 @@ name = "orq-core"
 version = "0.0.0"
 
 [[package]]
+name = "orq-platform"
+version = "0.0.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "proc-macro2"
 version = "1.0.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -2,13 +2,12 @@
 //! `orq pending <file>` lists. The answer is one line appended to `<file>.orq/answers.jsonl`
 //! under an exclusive lock; an agent session never answers.
 
-use orq_adapter_agent::SESSION_MARKER;
 use orq_adapter_item_files::QueueFile;
 use orq_adapter_journal::AnswerFiles;
+use orq_app::rules::SessionCommand;
 use orq_core::{
     PendingAnswerStore, PendingChoice, QueueSource, Refusal, WallClock, pending_answer,
-    pending_answer_session_refusal, pending_answer_store_refusal, pending_answered_text,
-    pending_view,
+    pending_answer_store_refusal, pending_answered_text, pending_view,
 };
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -29,8 +28,9 @@ pub(crate) fn answer(args: &[String]) -> ExitCode {
         return usage(json);
     };
     let refuse = |refusal: &Refusal| crate::refuse("answer", json, refusal);
-    if std::env::var_os(SESSION_MARKER).is_some() {
-        return refuse(&pending_answer_session_refusal(SESSION_MARKER));
+    let env = orq_app::rules::Environment::read();
+    if let Some(refusal) = orq_app::rules::session_refusal(SessionCommand::Answer, &env) {
+        return refuse(&refusal);
     }
     let spec = match QueueFile::new().read(Path::new(file)) {
         Ok(spec) => spec,

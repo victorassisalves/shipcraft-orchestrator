@@ -341,6 +341,7 @@ pub enum RefusalCode {
     CommandDeadline,
 }
 impl RefusalCode {
+    /// Every code, in the order of `refusal_code`'s constants.
     pub const ALL: &'static [RefusalCode] = &[
         Self::Refused,
         Self::ArgumentNotUtf8,
@@ -359,11 +360,30 @@ impl RefusalCode {
         Self::AnswerChoiceNotTaken,
         Self::CommandDeadline,
     ];
+    /// The code's name: the `refusal_code` constant of the same name.
     pub fn as_str(self) -> &'static str {
-        ""
+        match self {
+            Self::Refused => refusal_code::REFUSED,
+            Self::ArgumentNotUtf8 => refusal_code::ARGUMENT_NOT_UTF8,
+            Self::QueueFileMissing => refusal_code::QUEUE_FILE_MISSING,
+            Self::QueueFileUnreadable => refusal_code::QUEUE_FILE_UNREADABLE,
+            Self::QueueFileInvalid => refusal_code::QUEUE_FILE_INVALID,
+            Self::QueueFileInsideProject => refusal_code::QUEUE_FILE_INSIDE_PROJECT,
+            Self::GitMissing => refusal_code::GIT_MISSING,
+            Self::GitFailed => refusal_code::GIT_FAILED,
+            Self::JournalUnreadable => refusal_code::JOURNAL_UNREADABLE,
+            Self::JournalMissing => refusal_code::JOURNAL_MISSING,
+            Self::ReportItemUnknown => refusal_code::REPORT_ITEM_UNKNOWN,
+            Self::AnswerInAgentSession => refusal_code::ANSWER_IN_AGENT_SESSION,
+            Self::AnswersUnusable => refusal_code::ANSWERS_UNUSABLE,
+            Self::AnswerIdUnknown => refusal_code::ANSWER_ID_UNKNOWN,
+            Self::AnswerChoiceNotTaken => refusal_code::ANSWER_CHOICE_NOT_TAKEN,
+            Self::CommandDeadline => refusal_code::COMMAND_DEADLINE,
+        }
     }
-    pub fn from_name(_name: &str) -> Option<RefusalCode> {
-        None
+    /// The code named exactly `name`; `None` for any other text, `usage` included.
+    pub fn from_name(name: &str) -> Option<RefusalCode> {
+        Self::ALL.iter().copied().find(|kind| kind.as_str() == name)
     }
 }
 impl std::fmt::Display for RefusalCode {
@@ -394,38 +414,55 @@ pub struct Refusal {
     /// Item 082: boxed, so a `Result` that carries a refusal stays small.
     meta: Box<RefusalMeta>,
 }
-/// Item 082: a refusal's code and the values it cites.
+/// Item 082: a refusal's code and the values it cites; item 093: its kind, `why` and `next`,
+/// filled once when the refusal is built.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct RefusalMeta {
-    code: &'static str,
+    kind: RefusalCode,
+    why: String,
+    next: String,
     args: Vec<(&'static str, String)>,
 }
 impl RefusalMeta {
-    fn new() -> Box<RefusalMeta> {
+    fn new(why: String, next: String) -> Box<RefusalMeta> {
         Box::new(RefusalMeta {
-            code: refusal_code::REFUSED,
+            kind: RefusalCode::Refused,
+            why,
+            next,
             args: Vec::new(),
         })
     }
+    /// The rest of the first line after the first that starts with "Why: ", then of the first
+    /// after it that starts with "Next: "; empty when absent (item 082's rule).
+    fn read(text: &str) -> Box<RefusalMeta> {
+        let mut lines = text.lines().skip(1);
+        let why = lines.by_ref().find_map(|line| line.strip_prefix("Why: "));
+        let next = why.and_then(|_| lines.find_map(|line| line.strip_prefix("Next: ")));
+        Self::new(why.unwrap_or("").into(), next.unwrap_or("").into())
+    }
 }
 impl Refusal {
-    /// Item 093: the refusal's kind.
+    /// Item 093: the refusal's code, `RefusalCode::Refused` unless a site gave one.
     pub fn kind(&self) -> RefusalCode {
-        RefusalCode::Refused
+        self.meta.kind
     }
-    /// Item 093: the refusal with the given kind.
-    pub fn with_kind(self, _kind: RefusalCode) -> Refusal {
+    /// Item 093: the refusal with `kind` as its code; nothing else changes.
+    pub fn with_kind(mut self, kind: RefusalCode) -> Refusal {
+        self.meta.kind = kind;
         self
     }
-
-    /// Item 082: the refusal with `code` in place of its code; the text does not change.
-    pub fn with_code(mut self, code: &'static str) -> Refusal {
-        self.meta.code = code;
-        self
+    /// Item 082: the refusal with the kind named `code`; a name `RefusalCode::from_name` does
+    /// not know leaves the kind as it was (item 093). Kept for item 082's locked cases;
+    /// product code calls `with_kind`.
+    pub fn with_code(self, code: &'static str) -> Refusal {
+        match RefusalCode::from_name(code) {
+            Some(kind) => self.with_kind(kind),
+            None => self,
+        }
     }
     /// Item 082: the refusal's code, `refusal_code::REFUSED` unless a site gave one.
     pub fn code(&self) -> &str {
-        self.meta.code
+        self.kind().as_str()
     }
     /// Item 082: the refusal with `key` cited as `value` folded to one line; a later call
     /// with the same key replaces the value. The text does not change.
@@ -443,21 +480,11 @@ impl Refusal {
     }
     /// Item 082: the rest of the first line that starts with "Why: ".
     pub fn why(&self) -> &str {
-        self.text
-            .lines()
-            .skip(1)
-            .find_map(|line| line.strip_prefix("Why: "))
-            .unwrap_or("")
+        &self.meta.why
     }
     /// Item 082: the rest of the first line after the Why line that starts with "Next: ".
     pub fn next(&self) -> &str {
-        let mut lines = self.text.lines().skip(1);
-        if !lines.by_ref().any(|line| line.starts_with("Why: ")) {
-            return "";
-        }
-        lines
-            .find_map(|line| line.strip_prefix("Next: "))
-            .unwrap_or("")
+        &self.meta.next
     }
     /// orq's own: "<by> refused: <what>\nWhy: <why>\nNext: <next>".
     /// Each line break inside `what`, `why` or `next` becomes a single space (each line
@@ -468,7 +495,7 @@ impl Refusal {
             by: by.into(),
             text: format!("{by} refused: {what}\nWhy: {why}\nNext: {next}"),
             what,
-            meta: RefusalMeta::new(),
+            meta: RefusalMeta::new(why, next),
         }
     }
     /// A tool's refusal kept as text. `None` unless the first line is "<by> refused: <what>",
@@ -487,7 +514,7 @@ impl Refusal {
             by: by.into(),
             what: what.into(),
             text: text.into(),
-            meta: RefusalMeta::new(),
+            meta: RefusalMeta::read(text),
         })
     }
     pub fn by(&self) -> &str {
@@ -733,7 +760,7 @@ impl ToolError {
 /// same fields, coded `command_deadline` in place of any other code.
 pub(crate) fn deadline_coded(timed_out: bool, refusal: Refusal) -> Refusal {
     if timed_out {
-        refusal.with_code(refusal_code::COMMAND_DEADLINE)
+        refusal.with_kind(RefusalCode::CommandDeadline)
     } else {
         refusal
     }

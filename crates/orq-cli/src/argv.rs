@@ -1,7 +1,7 @@
 //! Decoding argv (item 057): an argument that is not UTF-8 gets usage or a refusal, never a
 //! panic. The program name is skipped without being decoded.
 
-use orq_core::{Refusal, refusal_arg, refusal_code};
+use orq_core::{Refusal, RefusalCode, refusal_arg};
 use std::ffi::OsString;
 use std::process::ExitCode;
 
@@ -51,7 +51,7 @@ fn run_path_flag(arg: &[u8]) -> bool {
 fn refuse(command: &str, json: bool, arg: &OsString) -> ExitCode {
     let shown = arg.to_string_lossy();
     let refusal = Refusal::new("orq", &format!("argument {shown} is not UTF-8"), WHY, NEXT)
-        .with_code(refusal_code::ARGUMENT_NOT_UTF8)
+        .with_kind(RefusalCode::ArgumentNotUtf8)
         .with_arg(refusal_arg::ARGUMENT, &shown);
     crate::refuse(command, json, &refusal)
 }

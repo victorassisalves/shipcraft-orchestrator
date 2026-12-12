@@ -46,7 +46,7 @@ sessions = 2    # local agent sessions at once, 1 to 2
 runners = 1     # shipcraft pr calls at once, 1 to 2
 
 [run]
-flags = ["--pack", "--ci-cap=3"]   # only --pack, --draft, --ci-cap=, --review-cap= and --notify=
+flags = ["--pack", "--ci-cap=3"]   # only --pack, --draft, --ci-cap=, --review-cap=, --merge-wait= and --notify=
 # The draft trial (items 049 to 051): add "--draft" to flags.
 # - --draft applies to every project of this file. Before adding it, check that each listed
 #   project sets [roles] green_start = "beside-red" and that its `shipcraft status` prints

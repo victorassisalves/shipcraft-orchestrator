@@ -14,8 +14,9 @@ use std::path::{Component, Path, PathBuf};
 
 /// The largest queue file orq reads, in bytes.
 const MAX_BYTES: u64 = 1 << 20;
-const FLAGS_WHY: &str =
-    "the only flags are --pack and --draft, and --ci-cap=, --review-cap= or --notify= with a value";
+const FLAGS_WHY: &str = "the only flags are --pack and --draft, and --ci-cap=, --review-cap=, --merge-wait= or --notify= with a value";
+const MERGE_WAIT_WHY: &str =
+    "--merge-wait= takes one to five digits, 0 to 10080 minutes, as orq run does";
 
 /// Reads a TOML queue file. Every read reads the file again.
 #[derive(Debug, Clone, Default)]
@@ -387,7 +388,7 @@ fn flags(f: &str, table: &toml::Table, projects: &[Project]) -> Result<Vec<Strin
         .ok_or_else(|| invalid(f, "run.flags must be an array of strings"))?;
     let mut names: Vec<&str> = Vec::new();
     for flag in &flags {
-        let valued = ["--ci-cap=", "--review-cap=", "--notify="]
+        let valued = ["--ci-cap=", "--review-cap=", "--merge-wait=", "--notify="]
             .iter()
             .any(|prefix| flag.len() > prefix.len() && flag.starts_with(prefix));
         if flag.chars().any(char::is_control)
@@ -403,6 +404,14 @@ fn flags(f: &str, table: &toml::Table, projects: &[Project]) -> Result<Vec<Strin
             return Err(invalid(f, &format!("run.flags has {name} twice")));
         }
         names.push(name);
+        if let Some(value) = flag.strip_prefix("--merge-wait=")
+            && orq_core::merge_wait_minutes(value).is_none()
+        {
+            return Err(invalid(
+                f,
+                &format!("run.flags has `{}`; {MERGE_WAIT_WHY}", show(flag)),
+            ));
+        }
         if let Some(program) = flag.strip_prefix("--notify=") {
             notify_place(f, flag, Path::new(program), projects)?;
         }

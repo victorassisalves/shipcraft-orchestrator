@@ -2547,6 +2547,15 @@ pub use pending::*;
 /// The default round caps for a run.
 pub const DEFAULT_CAPS: Caps = Caps { ci: 2, review: 2 };
 
+/// Item 072: the value rule of `--merge-wait=<minutes>` (item 020), for `orq run` and the queue
+/// file: one to five ASCII digits, 0 to 10080. Any other text is `None`.
+pub fn merge_wait_minutes(text: &str) -> Option<u32> {
+    if text.is_empty() || text.len() > 5 || !text.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    text.parse().ok().filter(|minutes| *minutes <= 10080)
+}
+
 /// Why a run asks for a person.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]

@@ -608,13 +608,6 @@ fn cap_value(text: &str) -> Option<u8> {
 }
 
 /// `--merge-wait`: one to five ASCII digits, 0 to 10080 (item 020).
-fn wait_value(text: &str) -> Option<u32> {
-    if text.is_empty() || text.len() > 5 || !text.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    text.parse().ok().filter(|minutes| *minutes <= 10080)
-}
-
 /// Stores a flag's value once; a second one, or a bad one, is a usage error.
 fn once<T>(slot: &mut Option<T>, value: Option<T>) -> Result<(), ()> {
     match (slot.is_some(), value) {
@@ -876,7 +869,7 @@ fn run(args: &[String]) -> ExitCode {
         } else if let Some(value) = arg.strip_prefix("--review-cap=") {
             once(&mut review_cap, cap_value(value))
         } else if let Some(value) = arg.strip_prefix("--merge-wait=") {
-            once(&mut merge_wait, wait_value(value))
+            once(&mut merge_wait, orq_core::merge_wait_minutes(value))
         } else if let Some(value) = arg.strip_prefix("--notify=") {
             let path = Some(value).filter(|path| path.starts_with('/'));
             once(&mut notify, path)

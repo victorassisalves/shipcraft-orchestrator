@@ -456,7 +456,7 @@ fn flags_refuse_unknown_missing_values_controls_and_duplicate_names() {
         "--ci-capx=1",
         "--review-cap",
         "--notify=",
-        "--merge-wait=5",
+        "--merge-wait",
         "pack",
         "--Pack",
         "",
@@ -471,7 +471,7 @@ fn flags_refuse_unknown_missing_values_controls_and_duplicate_names() {
             &t,
             &format!("[run]\nflags = [\"{flag}\"]\n"),
             &format!(
-                "run.flags has `{shown}`; the only flags are --pack and --draft, and --ci-cap=, --review-cap= or --notify= with a value"
+                "run.flags has `{shown}`; the only flags are --pack and --draft, and --ci-cap=, --review-cap=, --merge-wait= or --notify= with a value"
             ),
         );
     }
@@ -489,6 +489,17 @@ fn flags_refuse_unknown_missing_values_controls_and_duplicate_names() {
         &t,
         "[run]\nflags = [\"--draft\", \"--pack\", \"--draft\"]\n",
         "run.flags has --draft twice",
+    );
+    check_invalid(
+        &t,
+        "[run]\nflags = [\"--merge-wait=10081\"]\n",
+        "run.flags has `--merge-wait=10081`; --merge-wait= takes one to five digits, 0 to 10080 minutes, as orq run does",
+    );
+    assert_eq!(
+        t.read("[run]\nflags = [\"--merge-wait=5\"]\n")
+            .unwrap()
+            .flags(),
+        ["--merge-wait=5"]
     );
 }
 
@@ -699,7 +710,7 @@ fn first_fault_follows_schema_projects_location_limits_flags_then_entries() {
     check_invalid(
         &t,
         "[run]\nflags = [\"--x\"]\n[queue]\nnow = [\"x\"]\n",
-        "run.flags has `--x`; the only flags are --pack and --draft, and --ci-cap=, --review-cap= or --notify= with a value",
+        "run.flags has `--x`; the only flags are --pack and --draft, and --ci-cap=, --review-cap=, --merge-wait= or --notify= with a value",
     );
 }
 

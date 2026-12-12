@@ -119,6 +119,25 @@ fn core_sources_that_reach_the_outside_are_refused() {
 }
 
 #[test]
+fn absolute_std_paths_are_refused_like_std() {
+    let path = "crates/orq-core/src/example.rs";
+    let found = core_purity_violations(&[(
+        path,
+        "use ::std::{env, fs};\nuse ::std::time::{Instant, SystemTime};\n\nfn f() {\n    let _ = ::std::process::id();\n}\n",
+    )]);
+    assert_eq!(
+        found,
+        vec![
+            impure(path, "std::env"),
+            impure(path, "std::fs"),
+            impure(path, "std::process"),
+            impure(path, "std::time::Instant"),
+            impure(path, "std::time::SystemTime"),
+        ]
+    );
+}
+
+#[test]
 fn pure_sources_and_comments_pass() {
     assert!(core_purity_violations(&[("src/e.rs", "//! Reads std::fs through a port.\nuse std::fmt::Write;\nuse std::iter;\nuse std::ops::Range;\nuse std::path::{Path, PathBuf};\nuse std::time::Duration;\n\n/// Never calls println! or std::env::var.\nfn f(s: &mut String, evidence: &dyn Fn(&Path) -> bool) -> Option<Duration> {\n    writeln!(s, \"x\").ok(); // dbg!(s)\n    let _ = evidence(Path::new(\"a\")); // std::process\n    my_println!();\n    None\n}\n\nfn g(f: &mut std::fmt::Formatter<'_>, process: u8) -> std::fmt::Result {\n    write!(f, \"{}\", process)\n}\n")]).is_empty());
 }

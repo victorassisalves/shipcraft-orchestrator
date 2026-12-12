@@ -64,7 +64,8 @@ pub struct RunChecked {
     pub queue: Option<QueueSpec>,
     pub notifier: Option<CommandNotifier>,
     /// The item lock of a `--queue` run: its open file keeps the lock until the guard drops,
-    /// and `orq-cli` forgets it, so the lock holds until the process exits (item 027).
+    /// and the run use case keeps it until the process exits once the run runs (items 027 and
+    /// 100).
     pub item_lock: Option<ItemLockGuard>,
 }
 

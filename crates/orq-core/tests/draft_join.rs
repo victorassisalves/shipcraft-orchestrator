@@ -794,3 +794,22 @@ fn failed_apply_refuses_with_both_checkout_recovery_and_starts_no_green() {
             .any(|s| s.starts_with("orq: join:") || s.starts_with("orq: green started"))
     );
 }
+
+#[test] // 10
+fn timed_out_apply_keeps_checkout_recovery_and_carries_the_deadline_code() {
+    let mut f = Fake::new();
+    f.lays = Err(ToolError::TimedOut {
+        what: "git apply".into(),
+        detail: "timed out after 300 s".into(),
+    });
+    let (r, _) = f.run_drafted();
+    let refusal = r.unwrap_err();
+    assert_eq!(f.count("run"), 1);
+    assert_eq!(
+        refusal.text(),
+        format!(
+            "orq refused: orq could not lay the draft's changes over the RED commit on {BRANCH}\nWhy: timed out after 300 s; git apply --3way may have left changes or conflict entries in /work/project\nNext: check git status on {BRANCH} and set aside or drop what the join left there, then run orq run again, which resumes at the GREEN; the draft stays at {F}: remove it with git worktree remove --force {F} when you no longer need it"
+        )
+    );
+    assert_eq!(refusal.code(), orq_core::refusal_code::COMMAND_DEADLINE);
+}

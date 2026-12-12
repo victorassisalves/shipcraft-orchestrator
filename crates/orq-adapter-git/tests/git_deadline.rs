@@ -140,3 +140,53 @@ fn a_stop_during_git_stops_it_and_parks() {
         .expect("long-class call parked");
     assert_eq!(result, Ok(()));
 }
+
+#[test]
+fn a_deadline_listing_apply_conflicts_stays_a_git_diff_timeout() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let c = Case::new("078-conflict-list-deadline");
+    let from = c.root.join("draft");
+    for repo in [&from, &c.project] {
+        c.init_at(repo);
+        c.write_at(repo, "a.txt", "baseline\n");
+        c.git_ok(repo, &["add", "--all"]);
+        c.git_ok(repo, &["commit", "-m", "baseline"]);
+    }
+    let start = c.git_ok(&from, &["rev-parse", "HEAD"]);
+    c.write_at(&from, "a.txt", "draft\n");
+    c.git_ok(&from, &["add", "--all"]);
+    c.write("a.txt", "RED\n");
+    c.git(&["add", "--all"]);
+    c.git(&["commit", "-m", "RED"]);
+
+    let wrapper = c.root.join("bin/git");
+    fs::write(
+        &wrapper,
+        format!(
+            "#!/bin/sh\n[ \"$(pwd -P)\" = {} ] || [ \"$(pwd -P)\" = {} ] || exit 97\nif [ \"$1\" = diff ] && [ \"$2\" = --name-only ]; then exec sleep 3; fi\nexec {} \"$@\"\n",
+            quote(&from),
+            quote(&c.project),
+            quote(&c.git_program)
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
+    let git = GitCli::with_program(&c.project, &wrapper)
+        .with_environment(&[
+            ("PATH", "/usr/bin:/bin"),
+            ("HOME", c.home.to_str().unwrap()),
+            ("XDG_CONFIG_HOME", c.home.to_str().unwrap()),
+        ])
+        .with_deadlines(Duration::from_millis(300), seconds(3));
+    let result = git.lay_over(&from, &start, &c.project, &[]);
+    assert_eq!(
+        c.git(&["diff", "--name-only", "--diff-filter=U"]),
+        "a.txt",
+        "git apply --3way must leave a real conflict"
+    );
+    assert!(
+        matches!(&result, Err(ToolError::TimedOut { what, .. }) if what == "git diff"),
+        "expected git diff timeout, got {result:?}"
+    );
+}

@@ -2,7 +2,7 @@
 
 Date: 2026-12-12. Status: approved by the owner on 2026-12-12 (the architecture plan, delegated to the orchestrating session).
 
-Implementation at main: partly implemented by items 080, 093 and 094; item 095 is planned.
+Implementation at main: partly implemented by items 080, 093 and 094; items 095 and 097 are planned.
 
 ## Change to the Decision section
 
@@ -28,3 +28,11 @@ Every other item of the Decision, of its Blueprint change and of the two earlier
 ## Why
 
 The whole move is about 2,000 product lines, about 2,900 at the 1.44 overrun the process plans for, against its 1,000-line split rule (item 080, Measured). Each part leaves the workspace working and the five v1 documents byte for byte, so the desktop app notices none of them.
+
+## Change of 2026-12-12: item 095 splits in two
+
+Item 095's size count before its RED came to about 750 product lines, about 1,085 at the 1.44 overrun the process plans for, over its 1,000-line split rule (item 095, Measured). So it splits by use case. Where the items above say "item 095", read:
+
+- Item 095 moves the `run` use case and its wiring to `orq-app`, holds the run state there, picks the interrupt refusal from it through a run handle the signal watcher calls, and takes what item 079 handed on (its choice 7, L7 and L8).
+- Item 097 moves the `queue` use case and its wiring, adds the re-exports of the core types the entry points name (the sentence of the item above that begins "The blueprint changes in two steps.", "Item 095 leaves `entry` with `app` and `support` only, adds the re-exports, …", and of the last, "Item 095 adds the re-exports, when `entry` loses the core.", now read item 097), leaves `entry` with `app` and `support` only, moves `orq-cli`'s uses of the core and the adapters in its tests to dev-dependencies, and moves the entry's source guards to `orq-arch` or drops them as redundant once the blueprint holds `entry` to `app` and `support`. `SignalStop` and the queue's signal flags stay in the entry point, as the Decision says.
+- The move is items 079, 080, 093, 094, 095 and 097, then 081.

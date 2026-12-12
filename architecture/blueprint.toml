@@ -3,7 +3,7 @@
 version = 1
 
 # Every workspace crate belongs to exactly one layer.
-# `may_depend_on` lists the layers whose crates a crate of this layer may use.
+# `may_depend_on` lists the layers whose crates a crate of this layer may use; a layer lists itself to let its crates use each other (item 074).
 # `external` limits the crates.io dependencies of the layer; leave it out for no limit.
 
 [layers.core]

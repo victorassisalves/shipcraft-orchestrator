@@ -4,6 +4,16 @@
 //! <head>` at each notice with a PR; item 070: `orq queue` runs `<program> pending <id>` for
 //! each new wait. Each runs with no standard streams, in `/`, in its own process group, without
 //! the `GH_*`, `GITHUB_*` and `SHIPCRAFT_*` variables, for at most its timeout.
+#![forbid(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable,
+    clippy::todo,
+    clippy::unimplemented,
+    reason = "product code returns an error and never panics; tests may (item 075)"
+)]
+
 use orq_core::{Notice, Notifier, ToolError};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};

@@ -3,6 +3,15 @@
 //! project with standard input `/dev/null`, every inherited `GIT_*` variable removed, and
 //! `GIT_CEILING_DIRECTORIES` set to the canonical parent of the canonical project, so git
 //! never finds a repository above the project.
+#![forbid(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable,
+    clippy::todo,
+    clippy::unimplemented,
+    reason = "product code returns an error and never panics; tests may (item 075)"
+)]
 
 use orq_core::{Refusal, Sha, ToolError, VcsHistory, VcsRead, VcsWrite};
 use std::ffi::OsString;

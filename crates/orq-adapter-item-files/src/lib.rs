@@ -1,6 +1,15 @@
 //! Adapter: items as Markdown files under `docs/items` (ADR-010), behind the
 //! core's `ItemSource` port, and the TOML queue file behind its `QueueSource` port
 //! (item 024).
+#![forbid(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable,
+    clippy::todo,
+    clippy::unimplemented,
+    reason = "product code returns an error and never panics; tests may (item 075)"
+)]
 
 use orq_core::{
     Areas, DiscoveryCard, ItemError, ItemSource, ItemSpec, Lane, ReleaseTag, ReportedAt, ShippedFix,

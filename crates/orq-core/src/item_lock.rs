@@ -133,8 +133,10 @@ fn take_item_lock_with(
     let i = id.escape_debug().to_string();
     let shown = |path: &Path| path.display().to_string().escape_debug().to_string();
     let mut last: Option<ItemHolder> = None;
-    for n in 1..=ITEM_LOCK_TRIES {
-        let final_try = n == ITEM_LOCK_TRIES;
+    let mut n = 0;
+    loop {
+        n += 1;
+        let final_try = n >= ITEM_LOCK_TRIES;
         let previous = last.take();
         match locks.take(project, id, areas, since()) {
             Ok(ItemLockTake::Taken(guard)) => return Ok(guard),
@@ -211,7 +213,6 @@ fn take_item_lock_with(
         }
         clock.sleep(ITEM_LOCK_POLL);
     }
-    unreachable!("the last try always returns")
 }
 
 /// Item 071: takes the item lock as `take_item_lock` does, with the holder's `since` read from

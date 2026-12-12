@@ -1,5 +1,14 @@
 //! Adapter: reads a project's Shipcraft state, `.shipcraft.toml [roles]` and the
 //! text of `shipcraft status`, behind the core's `ShipcraftRead` port (ADR-003).
+#![forbid(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable,
+    clippy::todo,
+    clippy::unimplemented,
+    reason = "product code returns an error and never panics; tests may (item 075)"
+)]
 
 use orq_core::{ProjectStatus, Refusal, Role, Roles, ShipcraftRead, ToolError};
 use std::io::ErrorKind;

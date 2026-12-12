@@ -37,6 +37,7 @@ This folder was first taken from the planning tool on 2026-12-05 and is updated 
 | `adr/adr-010.md` | What runs inside the orchestrator and what stays outside (Hands-off) |
 | `adr/adr-011.md` | Platform support: macOS and Linux, Windows through WSL, native Windows in stages |
 | `adr/adr-011-amendment-support-layer.md` | Amendment: the support layer crate `orq-platform`, its two items (077 and 091) and its Windows answers |
+| `adr/adr-011-amendment-command-runner.md` | Amendment: one command runner for git, gh and shipcraft, its deadlines and the `command_deadline` code |
 | `adr/adr-012.md` | An application layer crate, `orq-app`, between the entry points and the core |
 | `adr/adr-012-amendment-json-errors.md` | Amendment: the `orq-error` and `orq-answer` documents land before `orq-app` (item 082) |
 | `adr/adr-012-amendment-json-snapshots.md` | Amendment: the snapshot test of the five JSON documents lands before `orq-app`, and item 080 keeps it passing (item 085) |

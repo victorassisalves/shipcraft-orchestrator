@@ -47,6 +47,27 @@ fn park_forever() -> ! {
     }
 }
 
+/// The flags of a write `orq run` that are not safety inputs (items 018 and 020).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RunOptions {
+    /// `--pack` (item 018).
+    pub pack: bool,
+    /// `--ci-cap` and `--review-cap`; `None` takes `orq_core::DEFAULT_CAPS` (item 020).
+    pub ci_cap: Option<u8>,
+    pub review_cap: Option<u8>,
+    /// `--merge-wait` in minutes (item 020).
+    pub merge_wait: Option<u32>,
+}
+
+/// A write run's checks, then what the run holds (item 100).
+pub fn check_and_prepare(
+    _request: &crate::rules::RunRequest<'_>,
+    _options: RunOptions,
+    _env: &crate::rules::Environment,
+) -> Result<PreparedRun, Refusal> {
+    Err(Refusal::new("orq", "", "", ""))
+}
+
 /// What `orq run`'s argv and item 093's checks give the run, owned (item 081 runs it on a
 /// thread of its own).
 pub struct RunOrder {

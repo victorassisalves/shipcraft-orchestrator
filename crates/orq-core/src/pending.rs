@@ -4,6 +4,8 @@ use crate::*;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+pub const ANSWER_SCHEMA: &str = "orq-answer";
+pub const ANSWER_VERSION: u32 = 1;
 pub const PENDING_SCHEMA: &str = "orq-pending";
 pub const PENDING_VERSION: u32 = 1;
 
@@ -235,6 +237,10 @@ pub struct PendingEntry {
     at_row: Option<Timestamp>,
 }
 impl PendingEntry {
+    // Item 082 RED: inert interface stub.
+    pub fn answer_choices(&self) -> Vec<PendingChoice> {
+        Vec::new()
+    }
     /// Item 066: the PR the queue log's last run names.
     pub fn pr(&self) -> Option<(u64, &str)> {
         self.pr.as_ref().map(|(n, url)| (*n, url.as_str()))

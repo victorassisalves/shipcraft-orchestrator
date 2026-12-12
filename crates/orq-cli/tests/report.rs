@@ -305,7 +305,14 @@ fn missing_journal_refuses_without_creating_it() {
     );
     refused(&report(&c, &[p]), &want);
     assert!(!dir.exists());
-    refused(&report(&c, &[p, "--json"]), &want);
+    let out = report(&c, &[p, "--json"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stderr.is_empty(), "{out:?}");
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["schema"], "orq-error");
+    assert_eq!(v["command"], "report");
+    assert_eq!(v["code"], "journal_missing");
+    assert_eq!(v["text"], want);
     assert!(!dir.exists());
 }
 #[test] // 12: unknown exact item suppresses skipped notices; non-repository stays empty.

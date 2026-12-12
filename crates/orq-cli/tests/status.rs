@@ -333,8 +333,16 @@ fn queue_refusals_match_the_reader_and_create_nothing() {
             let before = snap(&f.c.root);
             let out = f.status(&args);
             assert_eq!(out.status.code(), Some(1), "{out:?}");
-            assert!(out.stdout.is_empty());
-            assert_eq!(text(&out.stderr), want);
+            if json {
+                assert!(out.stderr.is_empty(), "{out:?}");
+                let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+                assert_eq!(v["schema"], "orq-error");
+                assert_eq!(v["command"], "status");
+                assert_eq!(v["text"], want.trim_end_matches('\n'));
+            } else {
+                assert!(out.stdout.is_empty());
+                assert_eq!(text(&out.stderr), want);
+            }
             assert!(!f.f.exists());
             assert_eq!(snap(&f.c.root), before);
         }

@@ -279,6 +279,40 @@ impl ProjectStatus {
     }
 }
 
+/// Item 082: the codes a `Refusal` carries, one per kind; snake_case ASCII, never renamed,
+/// and a case that prints one keeps it.
+pub mod refusal_code {
+    pub const REFUSED: &str = "refused";
+    pub const ARGUMENT_NOT_UTF8: &str = "argument_not_utf8";
+    pub const QUEUE_FILE_MISSING: &str = "queue_file_missing";
+    pub const QUEUE_FILE_UNREADABLE: &str = "queue_file_unreadable";
+    pub const QUEUE_FILE_INVALID: &str = "queue_file_invalid";
+    pub const QUEUE_FILE_INSIDE_PROJECT: &str = "queue_file_inside_project";
+    pub const GIT_MISSING: &str = "git_missing";
+    pub const GIT_FAILED: &str = "git_failed";
+    pub const JOURNAL_UNREADABLE: &str = "journal_unreadable";
+    pub const JOURNAL_MISSING: &str = "journal_missing";
+    pub const REPORT_ITEM_UNKNOWN: &str = "report_item_unknown";
+    pub const ANSWER_IN_AGENT_SESSION: &str = "answer_in_agent_session";
+    pub const ANSWERS_UNUSABLE: &str = "answers_unusable";
+    pub const ANSWER_ID_UNKNOWN: &str = "answer_id_unknown";
+    pub const ANSWER_CHOICE_NOT_TAKEN: &str = "answer_choice_not_taken";
+    /// The usage document's code (choice 7); no `Refusal` carries it.
+    pub const USAGE: &str = "usage";
+}
+/// Item 082: the keys of a refusal's `args`; a key's meaning never changes.
+pub mod refusal_arg {
+    pub const ARGUMENT: &str = "argument";
+    pub const FILE: &str = "file";
+    pub const JOURNAL: &str = "journal";
+    pub const ID: &str = "id";
+    pub const CHOICE: &str = "choice";
+    pub const ACTION: &str = "action";
+    pub const ITEM: &str = "item";
+}
+pub const ERROR_SCHEMA: &str = "orq-error";
+pub const ERROR_VERSION: u32 = 1;
+
 /// A refusal: `<by> refused: <what>`, then `Why: …`, then `Next: …`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Refusal {
@@ -287,6 +321,25 @@ pub struct Refusal {
     text: String,
 }
 impl Refusal {
+    // Item 082 RED: inert interface stubs; GREEN supplies the behavior.
+    pub fn with_code(self, _code: &'static str) -> Refusal {
+        self
+    }
+    pub fn code(&self) -> &str {
+        ""
+    }
+    pub fn with_arg(self, _key: &'static str, _value: &str) -> Refusal {
+        self
+    }
+    pub fn args(&self) -> &[(&'static str, String)] {
+        &[]
+    }
+    pub fn why(&self) -> &str {
+        ""
+    }
+    pub fn next(&self) -> &str {
+        ""
+    }
     /// orq's own: "<by> refused: <what>\nWhy: <why>\nNext: <next>".
     /// Each line break inside `what`, `why` or `next` becomes a single space (each line
     /// trimmed, blank lines dropped), so the text is always exactly three lines.

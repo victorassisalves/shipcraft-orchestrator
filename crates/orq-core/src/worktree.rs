@@ -116,6 +116,14 @@ impl CheckoutRun {
 /// Port: runs the item in one checkout and returns what `run_with_fixes` returns there.
 pub trait ItemCheckout {
     fn run(&self, run: &CheckoutRun, progress: &mut dyn FnMut(&str)) -> Result<ItemRun, Refusal>;
+    /// Reports each legacy checkout line as an untyped event by default.
+    fn run_events(
+        &self,
+        run: &CheckoutRun,
+        progress: &mut dyn FnMut(&RunEvent),
+    ) -> Result<ItemRun, Refusal> {
+        self.run(run, &mut |line| progress(&RunEvent::Line(line.to_owned())))
+    }
 }
 /// The ports of `run_in_worktree`.
 pub struct WorktreePorts<'a> {
@@ -607,5 +615,18 @@ fn reason(error: ToolError) -> String {
         }
         ToolError::Missing { program } => format!("{program} is not installed or not on PATH"),
         ToolError::Refused(refusal) => refusal.what().to_owned(),
+    })
+}
+
+/// Typed entry point (RED bridge stub).
+pub fn run_in_worktree_events(
+    project: &str,
+    item: &str,
+    base: &str,
+    ports: &WorktreePorts<'_>,
+    progress: &mut dyn FnMut(&RunEvent),
+) -> Result<ItemRun, Refusal> {
+    run_in_worktree(project, item, base, ports, &mut |line| {
+        progress(&RunEvent::Line(line.to_owned()))
     })
 }

@@ -30,8 +30,18 @@ jobs:
 
   test:
     # Includes the architecture tests (crates/orq-arch).
-    name: test
-    runs-on: ubuntu-latest
+    # macOS and Linux are fully supported and run the whole suite (ADR-011).
+    # The Linux job keeps the check name `test`; macOS reports `test-macos`.
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            name: test
+          - os: macos-latest
+            name: test-macos
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -41,3 +51,22 @@ jobs:
       - uses: taiki-e/install-action@nextest
       - name: Test
         run: cargo nextest run --workspace --locked --profile shipcraft
+
+  windows-core:
+    # ADR-011 stage 1: the workspace does not compile on Windows yet (its
+    # adapters use std::os::unix), so this job checks and tests orq-core only.
+    # Planned item 077 adds `cargo check --workspace` here.
+    name: windows-core
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Keep line endings as committed
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: Check orq-core
+        run: cargo check -p orq-core --locked
+      - name: Test orq-core
+        run: cargo test -p orq-core --locked

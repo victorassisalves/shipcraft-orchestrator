@@ -117,6 +117,18 @@ pub fn take_item_lock(
     areas: &Areas,
     since: Timestamp,
 ) -> Result<ItemLockGuard, Refusal> {
+    take_item_lock_with(locks, clock, project, id, areas, &|| since)
+}
+
+/// The tries both `take_item_lock` and `take_item_lock_now` make; `since` gives each try's.
+fn take_item_lock_with(
+    locks: &dyn ItemLocks,
+    clock: &dyn Clock,
+    project: &str,
+    id: &str,
+    areas: &Areas,
+    since: &dyn Fn() -> Timestamp,
+) -> Result<ItemLockGuard, Refusal> {
     let p = project.escape_debug().to_string();
     let i = id.escape_debug().to_string();
     let shown = |path: &Path| path.display().to_string().escape_debug().to_string();
@@ -124,7 +136,7 @@ pub fn take_item_lock(
     for n in 1..=ITEM_LOCK_TRIES {
         let final_try = n == ITEM_LOCK_TRIES;
         let previous = last.take();
-        match locks.take(project, id, areas, since) {
+        match locks.take(project, id, areas, since()) {
             Ok(ItemLockTake::Taken(guard)) => return Ok(guard),
             Ok(ItemLockTake::Held {
                 path,
@@ -212,5 +224,5 @@ pub fn take_item_lock_now(
     id: &str,
     areas: &Areas,
 ) -> Result<ItemLockGuard, Refusal> {
-    take_item_lock(locks, clock, project, id, areas, wall.now())
+    take_item_lock_with(locks, clock, project, id, areas, &|| wall.now())
 }

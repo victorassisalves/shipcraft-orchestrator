@@ -21,7 +21,7 @@ use orq_core::{
     OutsideWaits, PrPorts, QueueSource, QueueSpec, Refusal, ResumePorts, RunPorts, Sha,
     ShipcraftPr, SlotPorts, SlottedAgents, SlottedDraft, SlottedPr, Sums, Timestamp, Tokens,
     WallClock, WorktreePorts, interrupted_fix_refusal, interrupted_pr_refusal, interrupted_refusal,
-    interrupted_repair_refusal, outside_median, take_item_lock,
+    interrupted_repair_refusal, outside_median, take_item_lock_now,
 };
 use orq_core::{
     ItemHolder, ItemStatus, JournalRow, Phase, ProjectView, QueueEntry, STATUS_SCHEMA,
@@ -786,14 +786,13 @@ fn item_lock(
         let git = GitCli::new(Path::new(project));
         orq_core::start_areas(&files, &git, &git, &files, item, BASE)
     };
-    let since = SystemClock.now();
-    take_item_lock(
+    take_item_lock_now(
         &ItemLockFiles::new(&spec.folder()),
+        &SystemClock,
         &SystemClock,
         name,
         item,
         &areas,
-        since,
     )
 }
 

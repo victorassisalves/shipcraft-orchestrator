@@ -17,10 +17,18 @@ external = []
 crates = ["orq-adapter-journal", "orq-adapter-github", "orq-adapter-agent", "orq-adapter-git", "orq-adapter-item-files", "orq-adapter-shipcraft", "orq-adapter-notify"]
 may_depend_on = ["core", "support"]
 
-[layers.entry]
-# Command line, board and MCP server: thin translations to the core's commands.
-crates = ["orq-cli"]
+[layers.app]
+# The application layer (ADR-012): what every entry point shares. It never reads argv,
+# prints or exits.
+crates = ["orq-app"]
 may_depend_on = ["core", "adapters", "support"]
+external = ["serde_json"]
+
+[layers.entry]
+# Command line, board and MCP server: thin translations to the core's commands. Until item
+# 095, `orq-cli` also reaches the core and the adapters directly (ADR-012).
+crates = ["orq-cli"]
+may_depend_on = ["app", "core", "adapters", "support"]
 
 [layers.support]
 # OS-specific code behind cfg, in this layer only (ADR-011; items 077 and 091).

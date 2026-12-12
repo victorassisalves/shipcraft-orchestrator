@@ -106,6 +106,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "orq-app"
+version = "0.0.0"
+dependencies = [
+ "orq-core",
+ "serde_json",
+]
+
+[[package]]
 name = "orq-arch"
 version = "0.0.0"
 dependencies = [

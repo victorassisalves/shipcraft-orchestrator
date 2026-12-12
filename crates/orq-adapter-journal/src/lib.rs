@@ -15,7 +15,7 @@
 use orq_core::{
     AttemptEnd, AttemptKey, AttemptResult, AttemptStart, Clock, FixReason, ITEM_LOCK_POLL,
     ITEM_LOCK_TRIES, ItemRun, Journal, JournalRead, JournalRow, MergeRow, Phase, Role, RunHolder,
-    RunLock, SessionEnd, Sha, Timestamp, Tokens, ToolError,
+    RunLock, SessionEnd, Sha, Timestamp, Tokens, ToolError, WallClock,
 };
 use orq_platform::{OpenFlags, links};
 use serde_json::{Map, Value, json};
@@ -69,6 +69,19 @@ pub struct JournalFiles {
     state: Mutex<State>,
     /// What `acquire` sleeps on between its tries (item 035).
     clock: Arc<dyn Clock + Send + Sync>,
+}
+
+/// The `Clock` and `WallClock` ports of the system.
+pub struct SystemClock;
+
+impl Clock for SystemClock {
+    fn sleep(&self, _duration: Duration) {}
+}
+
+impl WallClock for SystemClock {
+    fn now(&self) -> Timestamp {
+        Timestamp::from_unix_millis(0)
+    }
 }
 
 /// The clock `new` gives: it sleeps the thread.

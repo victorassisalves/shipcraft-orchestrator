@@ -1,19 +1,182 @@
-use orq_core::{PendingAnswer, PendingAnswerStore, ToolError};
-use std::path::Path;
-pub struct AnswerFiles {}
+//! Item 069: the answers file of one queue file, `<folder>/answers.jsonl`: one JSON line per
+//! answer, append-only. `orq answer` appends under an exclusive OS lock, taken with
+//! `try_lock`; readers take no lock, open only a regular file and skip a line they cannot
+//! read, a torn last line included.
+
+use orq_core::{
+    PENDING_ANSWERS_FILE, PendingAnswer, PendingAnswerStore, PendingChoice, Timestamp, ToolError,
+};
+use serde_json::{Value, json};
+use std::fs::{self, DirBuilder, OpenOptions, TryLockError};
+use std::io::{ErrorKind, Read, Write};
+use std::os::unix::fs::{DirBuilderExt, FileExt, OpenOptionsExt};
+use std::path::{Path, PathBuf};
+
+/// The line's schema version.
+const VERSION: u64 = 1;
+
+/// The answers file `<folder>/answers.jsonl` (item 069).
+pub struct AnswerFiles {
+    folder: PathBuf,
+}
+
 impl AnswerFiles {
-    pub fn new(_folder: &Path) -> AnswerFiles {
-        AnswerFiles {}
+    /// Holds it; touches nothing. `folder`: `QueueSpec::folder()`.
+    pub fn new(folder: &Path) -> AnswerFiles {
+        Self {
+            folder: folder.into(),
+        }
+    }
+
+    fn path(&self) -> PathBuf {
+        self.folder.join(PENDING_ANSWERS_FILE)
     }
 }
+
+fn failed(detail: String) -> ToolError {
+    ToolError::Failed {
+        what: "answers".into(),
+        detail,
+    }
+}
+
+/// The answer a line holds, when it is one orq can read.
+fn answer(line: &[u8]) -> Option<PendingAnswer> {
+    let text = std::str::from_utf8(line).ok()?;
+    let Ok(Value::Object(object)) = serde_json::from_str::<Value>(text) else {
+        return None;
+    };
+    if object.get("v").and_then(Value::as_u64) != Some(VERSION) {
+        return None;
+    }
+    let id = object
+        .get("id")
+        .and_then(Value::as_str)
+        .filter(|id| id.matches('/').count() >= 2)?;
+    let choice = object
+        .get("choice")
+        .and_then(Value::as_str)
+        .and_then(PendingChoice::parse)?;
+    let at = object
+        .get("at")
+        .and_then(Value::as_str)
+        .and_then(Timestamp::parse)?;
+    let at_row = match object.get("at_row")? {
+        Value::Null => None,
+        Value::String(text) => Some(Timestamp::parse(text)?),
+        _ => return None,
+    };
+    Some(PendingAnswer::new(id, at_row, choice, at))
+}
+
+/// The line of `answer`, ended by `\n`.
+fn line(answer: &PendingAnswer) -> String {
+    format!(
+        "{}\n",
+        json!({
+            "v": VERSION,
+            "id": answer.id(),
+            "at_row": answer.at_row().map(|at| at.to_string()),
+            "choice": answer.choice().name(),
+            "at": answer.at().to_string(),
+        })
+    )
+}
+
 impl PendingAnswerStore for AnswerFiles {
     fn answers(&self) -> Result<Vec<PendingAnswer>, ToolError> {
-        Ok(Vec::new())
+        let path = self.path();
+        let shown = path.display();
+        let cannot_read = |e: std::io::Error| failed(format!("cannot read {shown}: {e}"));
+        // `O_NONBLOCK`: a FIFO opened for reading never makes the reader wait.
+        let file = match OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NONBLOCK)
+            .open(&path)
+        {
+            Ok(file) => file,
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => return Err(cannot_read(e)),
+        };
+        match file.metadata() {
+            Ok(meta) if meta.file_type().is_file() => {}
+            Ok(_) => return Err(failed(format!("{shown} is not a regular file"))),
+            Err(e) => return Err(cannot_read(e)),
+        }
+        let mut bytes = Vec::new();
+        (&file).read_to_end(&mut bytes).map_err(cannot_read)?;
+        let mut lines: Vec<&[u8]> = bytes.split(|b| *b == b'\n').collect();
+        // The part after the last `\n` has no `\n`: it is not read.
+        lines.pop();
+        Ok(lines.into_iter().filter_map(answer).collect())
     }
-    fn append(&self, _answer: &PendingAnswer) -> Result<(), ToolError> {
-        Err(ToolError::Failed {
-            what: "answers".into(),
-            detail: String::new(),
-        })
+
+    fn append(&self, answer: &PendingAnswer) -> Result<(), ToolError> {
+        let folder = &self.folder;
+        match DirBuilder::new().mode(0o700).create(folder) {
+            Ok(()) => {}
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+            Err(e) => {
+                return Err(failed(format!("cannot create {}: {e}", folder.display())));
+            }
+        }
+        crate::links::real_root(folder).map_err(failed)?;
+        let path = self.path();
+        let shown = path.display();
+        let cannot_open = |e: std::io::Error| failed(format!("cannot open {shown}: {e}"));
+        let not_regular = || failed(format!("cannot open {shown}: not a regular file"));
+        let link = || {
+            failed(format!(
+                "cannot open {shown}: {PENDING_ANSWERS_FILE} is a symlink"
+            ))
+        };
+        match fs::symlink_metadata(&path) {
+            Ok(meta) if meta.file_type().is_symlink() => return Err(link()),
+            Ok(meta) if !meta.file_type().is_file() => return Err(not_regular()),
+            Ok(_) => {}
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            Err(e) => return Err(cannot_open(e)),
+        }
+        let mut options = OpenOptions::new();
+        options.read(true).append(true).create(true).mode(0o600);
+        let file =
+            crate::links::open(&mut options, folder, PENDING_ANSWERS_FILE).map_err(|refused| {
+                match refused {
+                    crate::links::Refused::Link(_) => link(),
+                    crate::links::Refused::Io(e) => cannot_open(e),
+                }
+            })?;
+        match file.metadata() {
+            Ok(meta) if !meta.file_type().is_file() => return Err(not_regular()),
+            Ok(_) => {}
+            Err(e) => return Err(cannot_open(e)),
+        }
+        match file.try_lock() {
+            Ok(()) => {}
+            Err(TryLockError::WouldBlock) => {
+                return Err(failed(format!("{shown} is locked by another orq answer")));
+            }
+            Err(TryLockError::Error(e)) => {
+                return Err(failed(format!("cannot lock {shown}: {e}")));
+            }
+        }
+        let cannot_write = |e: std::io::Error| failed(format!("cannot write {shown}: {e}"));
+        let written = (|| -> std::io::Result<()> {
+            let len = file.metadata()?.len();
+            let mut bytes = Vec::new();
+            if len > 0 {
+                let mut last = [0u8; 1];
+                file.read_exact_at(&mut last, len - 1)?;
+                // A torn last line stays one unreadable line of its own.
+                if last[0] != b'\n' {
+                    bytes.push(b'\n');
+                }
+            }
+            bytes.extend_from_slice(line(answer).as_bytes());
+            (&file).write_all(&bytes)?;
+            file.sync_data()
+        })();
+        let _ = file.unlock();
+        written.map_err(cannot_write)
     }
 }

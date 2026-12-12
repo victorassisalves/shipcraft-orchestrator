@@ -11,7 +11,7 @@ use orq_adapter_agent::{AgentCli, ChildProcesses, DraftCli, SESSION_MARKER};
 use orq_adapter_git::GitCli;
 use orq_adapter_github::GhCli;
 use orq_adapter_item_files::{ItemFiles, QueueFile};
-use orq_adapter_journal::{ItemLockFiles, JournalFiles, QueueLockFile, SlotFiles};
+use orq_adapter_journal::{AnswerFiles, ItemLockFiles, JournalFiles, QueueLockFile, SlotFiles};
 use orq_adapter_notify::CommandNotifier;
 use orq_adapter_shipcraft::ShipcraftCli;
 use orq_core::{
@@ -32,6 +32,7 @@ use orq_core::{
     ItemLockList, QueueFacts, QueueFactsRead, QueuePorts, QueueStop, queue_facts_of, queue_loop,
     queue_session_refusal,
 };
+use orq_core::{PendingAnswer, PendingAnswerStore, PendingChoice};
 use serde_json::{Map, Value, json};
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 use signal_hook::iterator::Signals;
@@ -43,6 +44,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+mod answer;
 mod argv;
 mod pending;
 
@@ -1355,6 +1357,7 @@ fn main() -> ExitCode {
         Some("status") => status(&args[1..]),
         Some("queue") => queue(&args[1..]),
         Some("pending") => pending::pending(&args[1..]),
+        Some("answer") => answer::answer(&args[1..]),
         _ => usage(),
     }
 }
@@ -1467,6 +1470,15 @@ fn gather_projects(spec: &QueueSpec, extra: &[(&str, &str)]) -> Vec<ProjectView>
     let folder = spec.folder();
     let item_locks = ItemLockFiles::new(&folder);
     let journal = JournalFiles::new();
+    // Item 069: the queue file's answers; one that cannot be read gives no answer, and one
+    // dated after this clock (stepped back, or written by hand) is dropped.
+    let now = SystemClock.now();
+    let answers: Vec<PendingAnswer> = AnswerFiles::new(&folder)
+        .answers()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|answer| answer.at() <= now)
+        .collect();
     let mut views: Vec<ProjectView> = spec
         .projects()
         .iter()
@@ -1491,7 +1503,8 @@ fn gather_projects(spec: &QueueSpec, extra: &[(&str, &str)]) -> Vec<ProjectView>
                 project,
                 &ids,
                 &StatusPorts::new(&git, &journal, &journal, &item_locks, &items)
-                    .with_base_read(&git),
+                    .with_base_read(&git)
+                    .with_answers(&answers),
             )
         })
         .collect();
@@ -1811,6 +1824,7 @@ fn status_json(spec: &QueueSpec, view: &StatusView) -> Value {
                 "holder": entry.holder(),
                 "area": entry.area(),
                 "text": entry.text(),
+                "answer": entry.answer().map(PendingChoice::name),
             })
         })
         .collect();

@@ -27,7 +27,7 @@ fn read_failed(path: &Path, error: &std::io::Error) -> ToolError {
 
 /// The evidence adapter: metadata, `git rev-parse` and reads of regular files only; it
 /// opens no file for writing.
-struct EvidenceFiles;
+pub(crate) struct EvidenceFiles;
 impl PendingEvidence for EvidenceFiles {
     fn modified(&self, path: &Path) -> Option<Timestamp> {
         let meta = std::fs::metadata(path).ok().filter(|meta| meta.is_file())?;
@@ -164,6 +164,13 @@ fn entry_json(entry: &PendingEntry) -> Value {
             "label": decision.label(),
             "text": decision.text(),
         })).collect::<Vec<_>>(),
+        "answer": entry.answer().map_or(Value::Null, |answer| json!({
+            "id": answer.id(),
+            "choice": answer.choice().name(),
+            "at_row": answer.at_row().map(|at| at.to_string()),
+            "at": answer.at().to_string(),
+        })),
+        "held": entry.held(),
     })
 }
 
@@ -173,6 +180,7 @@ fn view_json(view: &PendingView) -> Value {
         "version": PENDING_VERSION,
         "file": view.file().display().to_string(),
         "count": view.entries().len(),
+        "held": view.entries().iter().filter(|entry| entry.held()).count(),
         "entries": view.entries().iter().map(entry_json).collect::<Vec<_>>(),
     })
 }

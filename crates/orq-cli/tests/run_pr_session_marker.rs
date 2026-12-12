@@ -289,14 +289,11 @@ fn tmp_empty(c: &Case) {
 fn check_marker(item: &str) {
     let c = Case::new("036-run-pr-marker");
     prepare(&c, "approved");
-    let out = command(&c, item)
-        .env("ORQ_SESSION", "outer-marker")
-        .output()
-        .unwrap();
+    let out = command(&c, item).output().unwrap();
     assert_eq!(out.status.code(), Some(0), "{out:?}");
     assert_eq!(
         read(&c, "marker"),
-        "status outer-marker\nred outer-marker\nstatus outer-marker\nstatus outer-marker\npr 002\n"
+        "status unset\nred unset\nstatus unset\nstatus unset\npr 002\n"
     );
 }
 #[test]

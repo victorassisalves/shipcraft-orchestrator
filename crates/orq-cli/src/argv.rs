@@ -29,7 +29,8 @@ pub(crate) fn decode(args: impl IntoIterator<Item = OsString>) -> Result<Vec<Str
         Some("status") if flag => crate::status_usage(),
         Some("queue") if flag => crate::queue_usage(),
         Some("pending") if flag => crate::pending::usage(),
-        Some("run" | "report" | "status" | "queue" | "pending") => refuse(arg),
+        Some("answer") if flag => crate::answer::usage(),
+        Some("run" | "report" | "status" | "queue" | "pending" | "answer") => refuse(arg),
         _ => crate::usage(),
     })
 }

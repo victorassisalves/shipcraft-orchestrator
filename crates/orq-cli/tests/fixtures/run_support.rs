@@ -61,6 +61,8 @@ impl Case {
                 cmd.env_remove(key);
             }
         }
+        // Item 073: test commands start outside an orq agent session unless set explicitly.
+        cmd.env_remove("ORQ_SESSION");
         cmd.env("GIT_CEILING_DIRECTORIES", &self.root)
             .env("HOME", &self.home)
             .env("XDG_CONFIG_HOME", &self.home);

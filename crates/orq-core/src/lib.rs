@@ -571,6 +571,20 @@ fn missing_role(phase: &str) -> Refusal {
     )
 }
 
+/// Item 073: `orq run`'s refusal when `marker` is set, as `orq queue` and `orq answer` refuse.
+pub fn run_session_refusal(marker: &str) -> Refusal {
+    Refusal::new(
+        "orq",
+        "orq run does not run inside an agent session that orq started",
+        &format!(
+            "{marker} is set, and orq sets it in every agent session it starts; a session must not start an item's run"
+        ),
+        &format!(
+            "run orq run from your own shell, outside every agent session; if this shell is not one, run unset {marker}, then run orq run again"
+        ),
+    )
+}
+
 /// The checks of `orq run --dry-run`, in the order under Behavior.
 pub fn dry_run(
     project: &str,

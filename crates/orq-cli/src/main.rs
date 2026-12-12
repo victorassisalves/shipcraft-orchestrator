@@ -26,7 +26,7 @@ use orq_core::{
 use orq_core::{
     ItemHolder, ItemStatus, JournalRow, Phase, ProjectView, QueueEntry, STATUS_SCHEMA,
     STATUS_VERSION, SlotKind, SlotProbe, SlotState, StatusPorts, StatusView, gather_project,
-    gather_unlisted, status_view, status_view_locks_unlisted,
+    gather_unlisted, pending_waits, status_view, status_view_locks_unlisted,
 };
 use orq_core::{
     ItemLockList, QueueFacts, QueueFactsRead, QueuePorts, QueueStop, queue_facts_of, queue_loop,
@@ -626,14 +626,17 @@ fn once<T>(slot: &mut Option<T>, value: Option<T>) -> Result<(), ()> {
     }
 }
 
-/// `--notify`'s notifier, or its refusals (item 020).
-fn notify_refusal(project: &str, path: &str) -> Result<CommandNotifier, Refusal> {
-    const NEXT: &str = "give --notify the absolute path of an executable file outside the project and its .orq folder, or leave --notify out";
-    let notifier = CommandNotifier::new(Path::new(path)).map_err(|error| {
+/// The `Next:` line of every `--notify` refusal (items 020 and 070).
+const NOTIFY_NEXT: &str = "give --notify the absolute path of an executable file outside the project and its .orq folder, or leave --notify out";
+
+/// `--notify`'s program as `CommandNotifier::new` judges it, or its refusal (items 020 and
+/// 070); `command` names the orq command in a `Missing` detail.
+fn notify_program(command: &str, path: &str) -> Result<CommandNotifier, Refusal> {
+    CommandNotifier::new(Path::new(path)).map_err(|error| {
         let detail = match error {
             orq_core::ToolError::Failed { detail, .. } => detail,
             orq_core::ToolError::Missing { program } => {
-                format!("orq run starts {program} and could not find it")
+                format!("{command} starts {program} and could not find it")
             }
             orq_core::ToolError::Refused(refusal) => {
                 refusal.text().lines().next().unwrap_or_default().to_owned()
@@ -644,9 +647,14 @@ fn notify_refusal(project: &str, path: &str) -> Result<CommandNotifier, Refusal>
             "orq",
             "--notify names no program orq can run",
             &clean(&detail),
-            NEXT,
+            NOTIFY_NEXT,
         )
-    })?;
+    })
+}
+
+/// `--notify`'s notifier, or its refusals (item 020).
+fn notify_refusal(project: &str, path: &str) -> Result<CommandNotifier, Refusal> {
+    let notifier = notify_program("orq run", path)?;
     if let Ok(canonical) = std::fs::canonicalize(project) {
         // `<project>.orq` as written and as resolved: a link there must not hide its target.
         let mut folders = vec![canonical.clone()];
@@ -670,7 +678,7 @@ fn notify_refusal(project: &str, path: &str) -> Result<CommandNotifier, Refusal>
                         "{} is inside {f}, which the agent sessions of orq run can write; orq would run what a session wrote, with orq's rights",
                         clean(&q.display().to_string())
                     ),
-                    NEXT,
+                    NOTIFY_NEXT,
                 ));
             }
         }
@@ -1527,15 +1535,24 @@ fn gather_projects(spec: &QueueSpec, extra: &[(&str, &str)]) -> Vec<ProjectView>
 }
 
 /// The queue's facts: item 028's gathering, without slot probes, through `queue_facts_of`
-/// (item 030).
-struct GatheredFacts;
+/// (item 030). Item 070: with `pending`, also the waits `orq pending` lists, read from the
+/// same views with no file.
+struct GatheredFacts {
+    pending: bool,
+}
 impl QueueFacts for GatheredFacts {
     fn gather(&self, spec: &QueueSpec, extra: &[(String, String)]) -> QueueFactsRead {
         let extra: Vec<(&str, &str)> = extra
             .iter()
             .map(|(project, item)| (project.as_str(), item.as_str()))
             .collect();
-        queue_facts_of(&gather_projects(spec, &extra))
+        let views = gather_projects(spec, &extra);
+        let read = queue_facts_of(&views);
+        if self.pending {
+            read.with_pending(pending_waits(spec, &status_view(spec, &views, &[], &[])))
+        } else {
+            read
+        }
     }
 }
 
@@ -1569,8 +1586,22 @@ fn hangup_ignored() -> bool {
 
 /// Item 032: the flags over `WATCHED` (SIGHUP left out when it was ignored). The first
 /// signal stores its number and arms; a second exits at once with 128 + its number.
-fn watch_queue_signals() -> std::io::Result<()> {
+/// Item 070: with a notifier, a watcher thread, set up before the flags, stops it at the
+/// first signal, so a running notify program's group is killed and no later one starts.
+fn watch_queue_signals(notifier: Option<CommandNotifier>) -> std::io::Result<()> {
     let ignored = hangup_ignored();
+    let watched: Vec<i32> = WATCHED
+        .into_iter()
+        .filter(|signal| !(*signal == SIGHUP && ignored))
+        .collect();
+    if let Some(notifier) = notifier {
+        let mut signals = Signals::new(&watched)?;
+        std::thread::spawn(move || {
+            if signals.forever().next().is_some() {
+                notifier.stop();
+            }
+        });
+    }
     for signal in WATCHED {
         if signal == SIGHUP && ignored {
             continue;
@@ -1615,6 +1646,21 @@ fn queue(args: &[String]) -> ExitCode {
             return ExitCode::from(1);
         }
     };
+    // Item 070: the queue's own notifier, from the file's one `--notify`, before the lock.
+    let notify = spec
+        .flags()
+        .iter()
+        .find_map(|flag| flag.strip_prefix("--notify="));
+    let notifier = match notify
+        .map(|path| notify_program("orq queue", path))
+        .transpose()
+    {
+        Ok(notifier) => notifier,
+        Err(refusal) => {
+            say(refusal);
+            return ExitCode::from(1);
+        }
+    };
     let program = match std::env::current_exe().and_then(std::fs::canonicalize) {
         Ok(program) => program,
         Err(e) => {
@@ -1631,9 +1677,12 @@ fn queue(args: &[String]) -> ExitCode {
     let held = ItemLockFiles::new(&folder);
     let lock = QueueLockFile::new(&folder);
     let children = ChildProcesses::new(&program);
-    let ports = QueuePorts::new(
+    let facts = GatheredFacts {
+        pending: notifier.is_some(),
+    };
+    let mut ports = QueuePorts::new(
         &source,
-        &GatheredFacts,
+        &facts,
         &held,
         &lock,
         &children,
@@ -1643,7 +1692,10 @@ fn queue(args: &[String]) -> ExitCode {
     .with_base_fetch(&GitBaseFetch)
     .with_stop(&SignalStop)
     .with_wait_lines();
-    if let Err(e) = watch_queue_signals() {
+    if let Some(notifier) = &notifier {
+        ports = ports.with_notifier(notifier);
+    }
+    if let Err(e) = watch_queue_signals(notifier.clone()) {
         say(Refusal::new(
             "orq",
             "orq queue cannot install its signal handlers",

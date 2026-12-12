@@ -127,19 +127,25 @@ pub struct QueueFactsRead {
     facts: Vec<ProjectFacts>,
     problems: Vec<(String, String)>,
     bases: Vec<(String, Result<BaseState, String>)>,
+    /// Item 070: the waits `orq pending` lists, when the gatherer read them.
+    pending: Option<Vec<crate::PendingWait>>,
 }
 impl QueueFactsRead {
-    pub fn with_pending(self, _waits: Vec<crate::PendingWait>) -> Self {
+    /// Item 070: these facts' waits for a person, in `orq pending`'s order.
+    pub fn with_pending(mut self, waits: Vec<crate::PendingWait>) -> Self {
+        self.pending = Some(waits);
         self
     }
+    /// Item 070: the waits `with_pending` gave; `None` when it was not called.
     pub fn pending(&self) -> Option<&[crate::PendingWait]> {
-        None
+        self.pending.as_deref()
     }
     pub fn new(facts: Vec<ProjectFacts>) -> Self {
         Self {
             facts,
             problems: vec![],
             bases: vec![],
+            pending: None,
         }
     }
     pub fn with_base(mut self, project: &str, base: Result<BaseState, String>) -> Self {
@@ -256,10 +262,13 @@ pub struct QueuePorts<'a> {
     wall: &'a dyn WallClock,
     base_fetch: Option<&'a dyn BaseFetch>,
     stop: Option<&'a dyn QueueStop>,
+    notifier: Option<&'a dyn crate::Notifier>,
     wait_lines: bool,
 }
 impl<'a> QueuePorts<'a> {
-    pub fn with_notifier(self, _notifier: &'a dyn crate::Notifier) -> Self {
+    /// Item 070: the queue sends a `pending` notice through it for each new wait.
+    pub fn with_notifier(mut self, notifier: &'a dyn crate::Notifier) -> Self {
+        self.notifier = Some(notifier);
         self
     }
     /// Item 036: the loop prints a line when a Now entry waits for an area or a fact.
@@ -290,6 +299,7 @@ impl<'a> QueuePorts<'a> {
             wall,
             base_fetch: None,
             stop: None,
+            notifier: None,
             wait_lines: false,
         }
     }
@@ -360,6 +370,8 @@ struct Run<'p, 'o> {
     kept: Vec<(String, String)>,
     /// Item 036: the last wait line printed per Now entry, keyed by `(project, item)`.
     waits: Vec<((String, String), String)>,
+    /// Item 070: the ids whose notice this process tried, sent or failed.
+    notified: Vec<String>,
 }
 
 impl Run<'_, '_> {
@@ -576,6 +588,48 @@ impl Run<'_, '_> {
         // 2.5. Item 036: the wait lines.
         if ports.wait_lines && !unread && self.stopping.is_none() {
             self.wait_lines(&plan);
+        }
+        // 2.6. Item 070: the notices.
+        self.notices(&read)
+    }
+
+    /// Item 070, step 2.6: one `pending` notice per new wait the facts list, once per id in
+    /// this process. A failed notice is one line and changes nothing else.
+    fn notices(&mut self, read: &QueueFactsRead) -> Result<(), i32> {
+        let Some(notifier) = self.ports.notifier else {
+            return Ok(());
+        };
+        let Some(waits) = read.pending() else {
+            return Ok(());
+        };
+        for wait in waits {
+            if !wait.notified() || self.notified.iter().any(|id| id == wait.id()) {
+                continue;
+            }
+            if let Some(signal) = self.check() {
+                return Err(signal);
+            }
+            let id = wait.id().to_owned();
+            self.notified.push(id.clone());
+            let shown_id = crate::resume::clean(&id);
+            match notifier.notify(&crate::Notice::pending(&id)) {
+                Ok(()) => self.line(&format!("orq queue: notified pending {shown_id}")),
+                Err(error) => {
+                    let why = match error {
+                        ToolError::Failed { detail, .. } => detail,
+                        ToolError::Missing { program } => {
+                            format!("orq queue starts {program} and could not find it")
+                        }
+                        ToolError::Refused(refusal) => {
+                            refusal.text().lines().next().unwrap_or_default().to_owned()
+                        }
+                    };
+                    self.line(&format!(
+                        "orq queue: notify of {shown_id} failed: {}",
+                        crate::resume::clean(&why)
+                    ));
+                }
+            }
         }
         Ok(())
     }
@@ -1043,6 +1097,7 @@ pub fn queue_loop(
         started_in_plan: false,
         kept: Vec::new(),
         waits: Vec::new(),
+        notified: Vec::new(),
     };
     if let Err(signal) = run.plan() {
         return Ok(run.halt(signal));

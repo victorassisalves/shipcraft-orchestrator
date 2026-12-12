@@ -11,26 +11,18 @@ name = "orq"
 path = "src/main.rs"
 
 [dependencies]
-orq-core = { path = "../orq-core" }
 # Item 080: the application layer (ADR-012).
 orq-app = { path = "../orq-app" }
-
-orq-adapter-shipcraft = { path = "../orq-adapter-shipcraft" }
-orq-adapter-item-files = { path = "../orq-adapter-item-files" }
-
-orq-adapter-agent = { path = "../orq-adapter-agent" }
-orq-adapter-git = { path = "../orq-adapter-git" }
-
-signal-hook = "0.4"
-
-orq-adapter-github = { path = "../orq-adapter-github" }
-orq-adapter-journal = { path = "../orq-adapter-journal" }
-# Item 020: `orq run --notify`.
-orq-adapter-notify = { path = "../orq-adapter-notify" }
 orq-platform = { path = "../orq-platform" }
-
+signal-hook = "0.4"
 # Item 019: `orq report --json`.
 serde_json = "1"
+
+# The tests reach the core and the adapters; `orq-arch` does not count dev-dependencies.
+[dev-dependencies]
+orq-core = { path = "../orq-core" }
+orq-adapter-item-files = { path = "../orq-adapter-item-files" }
+orq-adapter-shipcraft = { path = "../orq-adapter-shipcraft" }
 
 [lints]
 workspace = true

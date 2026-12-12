@@ -1,7 +1,7 @@
 //! Decoding argv (item 057): an argument that is not UTF-8 gets usage or a refusal, never a
 //! panic. The program name is skipped without being decoded.
 
-use orq_core::{Refusal, RefusalCode, refusal_arg};
+use orq_app::{Refusal, RefusalCode, refusal_arg};
 use std::ffi::OsString;
 use std::process::ExitCode;
 

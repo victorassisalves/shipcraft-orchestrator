@@ -2,7 +2,7 @@
 
 Date: 2026-12-12. Status: approved by the owner on 2026-12-12 (the architecture plan, delegated to the orchestrating session).
 
-Implementation at main: partly implemented by items 080, 093, 094 and 095; item 097 is planned.
+Implementation at main: implemented by items 080, 093, 094, 095 and 097.
 
 ## Change to the Decision section
 

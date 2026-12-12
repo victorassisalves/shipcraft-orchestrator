@@ -133,12 +133,7 @@ dependencies = [
 name = "orq-cli"
 version = "0.0.0"
 dependencies = [
- "orq-adapter-agent",
- "orq-adapter-git",
- "orq-adapter-github",
  "orq-adapter-item-files",
- "orq-adapter-journal",
- "orq-adapter-notify",
  "orq-adapter-shipcraft",
  "orq-app",
  "orq-core",

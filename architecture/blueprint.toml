@@ -25,10 +25,10 @@ may_depend_on = ["core", "adapters", "support"]
 external = ["serde_json"]
 
 [layers.entry]
-# Command line, board and MCP server: thin translations to the core's commands. Until item
-# 097, `orq-cli` also reaches the core and the adapters directly (ADR-012).
+# Command line, board and MCP server: thin translations to the application layer's use
+# cases (ADR-012). Their tests may reach the core and the adapters as dev-dependencies.
 crates = ["orq-cli"]
-may_depend_on = ["app", "core", "adapters", "support"]
+may_depend_on = ["app", "support"]
 
 [layers.support]
 # OS-specific code behind cfg, in this layer only (ADR-011; items 077 and 091).

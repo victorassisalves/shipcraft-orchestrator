@@ -170,3 +170,7 @@ This repository uses Shipcraft: a behavior change starts with a failing test and
 - [Conventional Commits](https://www.conventionalcommits.org) in commits and PR titles.
 - [Semantic Versioning](https://semver.org), with releases opened by release-please. The version lives in `version.txt`.
 - Code, comments, commits and command line output are in English. Interface texts live in catalogs per language.
+
+## License
+
+MIT. See `LICENSE`.

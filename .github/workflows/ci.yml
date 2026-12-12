@@ -83,3 +83,23 @@ jobs:
         run: cargo test -p orq-core --locked
       - name: Check the workspace
         run: cargo check --workspace --locked
+
+  # The check named in .shipcraft.toml [execution] suite_checks: shipcraft pr waits
+  # for it and shipcraft merge requires it. Green only when every job above
+  # succeeded; a failed, cancelled or skipped job makes it fail.
+  suite:
+    name: suite
+    needs: [lint, test, windows-core]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every needed job succeeded
+        env:
+          LINT: ${{ needs.lint.result }}
+          TEST: ${{ needs.test.result }}
+          WINDOWS: ${{ needs['windows-core'].result }}
+        run: |
+          [ "$LINT" = success ] || { echo "lint: $LINT"; exit 1; }
+          [ "$TEST" = success ] || { echo "test/test-macos: $TEST"; exit 1; }
+          [ "$WINDOWS" = success ] || { echo "windows-core: $WINDOWS"; exit 1; }

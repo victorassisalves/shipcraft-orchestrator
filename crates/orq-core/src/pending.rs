@@ -229,6 +229,10 @@ pub struct PendingEntry {
     pr: Option<(u64, String)>,
     refusal: Option<Vec<String>>,
     decisions: Vec<PendingDecision>,
+    /// Item 069: the answer that holds for its item.
+    answer: Option<PendingAnswer>,
+    /// Item 069: the `at` of the item's last journal row.
+    at_row: Option<Timestamp>,
 }
 impl PendingEntry {
     /// Item 066: the PR the queue log's last run names.
@@ -267,6 +271,8 @@ impl PendingEntry {
             pr: None,
             refusal: None,
             decisions: Vec::new(),
+            answer: None,
+            at_row: None,
         }
     }
     pub fn id(&self) -> &str {
@@ -503,9 +509,14 @@ pub fn pending_view(
             .flatten()
             .map(|text| pending_open_decisions(&text))
             .unwrap_or_default();
+        let answer = is.and_then(ItemStatus::answer).cloned();
+        let text = match &answer {
+            Some(answer) => format!("{}; answered {}", e.text(), answer.choice().name()),
+            None => e.text().to_owned(),
+        };
         let (why, action) = match merge_wait {
             Some(n) => (
-                format!("{}; orq run waits for your merge of PR #{n}", e.text()),
+                format!("{text}; orq run waits for your merge of PR #{n}"),
                 Action::new(
                     "merge",
                     format!(
@@ -515,7 +526,7 @@ pub fn pending_view(
                 ),
             ),
             None => (
-                e.text().to_owned(),
+                text,
                 item_action(&EntryFacts {
                     reason,
                     wrong_test: wrong_test.as_deref(),
@@ -548,6 +559,8 @@ pub fn pending_view(
             pr: facts.pr().map(|(n, url)| (n, url.to_owned())),
             refusal: facts.refusal().map(<[String]>::to_vec),
             decisions,
+            answer,
+            at_row: last.map(row_at),
         });
     }
     for pv in view.projects() {
@@ -619,10 +632,7 @@ fn log_facts(
     let fresh = match last {
         None => true,
         Some(row) => {
-            let at = match row {
-                JournalRow::Start(start) => start.at(),
-                JournalRow::End(end) => end.at(),
-            };
+            let at = row_at(row);
             evidence
                 .modified(log)
                 .is_some_and(|m| m.unix_millis() / 1000 >= at.unix_millis() / 1000)
@@ -652,6 +662,10 @@ impl fmt::Display for PendingView {
         writeln!(f, "orq pending of {file}")?;
         for entry in &self.entries {
             writeln!(f, "{}: {}", shown(&entry.id), shown(&entry.why))?;
+            // Item 069: a held entry prints only its first line.
+            if entry.held() {
+                continue;
+            }
             writeln!(f, "  next: {}", shown(&entry.next))?;
             if let Some(command) = &entry.command {
                 if command
@@ -700,10 +714,222 @@ impl fmt::Display for PendingView {
                 writeln!(f, "  decisions: {}", labels.join(", "))?;
             }
         }
-        write!(
-            f,
-            "pending: {} waiting for a person; orq status {file} shows the rest",
-            self.entries.len()
-        )
+        let held = self.entries.iter().filter(|entry| entry.held()).count();
+        let waiting = self.entries.len() - held;
+        if held == 0 {
+            write!(
+                f,
+                "pending: {waiting} waiting for a person; orq status {file} shows the rest"
+            )
+        } else {
+            write!(
+                f,
+                "pending: {waiting} waiting for a person, {held} held by an answer; orq status {file} shows the rest"
+            )
+        }
+    }
+}
+
+/// The `at` of a journal row.
+fn row_at(row: &JournalRow) -> Timestamp {
+    match row {
+        JournalRow::Start(start) => start.at(),
+        JournalRow::End(end) => end.at(),
+    }
+}
+
+/// Item 069: the answers file under `<file>.orq`.
+pub const PENDING_ANSWERS_FILE: &str = "answers.jsonl";
+
+/// Item 069: what a person answers to a wait.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum PendingChoice {
+    Retry,
+    Hold,
+}
+impl PendingChoice {
+    /// `retry` or `hold`, exactly; any other text is `None`.
+    pub fn parse(text: &str) -> Option<PendingChoice> {
+        match text {
+            "retry" => Some(PendingChoice::Retry),
+            "hold" => Some(PendingChoice::Hold),
+            _ => None,
+        }
+    }
+    pub fn name(self) -> &'static str {
+        match self {
+            PendingChoice::Retry => "retry",
+            PendingChoice::Hold => "hold",
+        }
+    }
+}
+
+/// Item 069: one answer, keyed to its item and to the `at` of the item's last row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingAnswer {
+    id: String,
+    at_row: Option<Timestamp>,
+    choice: PendingChoice,
+    at: Timestamp,
+}
+impl PendingAnswer {
+    pub fn new(
+        id: &str,
+        at_row: Option<Timestamp>,
+        choice: PendingChoice,
+        at: Timestamp,
+    ) -> PendingAnswer {
+        PendingAnswer {
+            id: id.into(),
+            at_row,
+            choice,
+            at,
+        }
+    }
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+    /// The text of the id before its first `/`.
+    pub fn project(&self) -> &str {
+        self.id.split('/').next().unwrap_or("")
+    }
+    /// The text between the id's first and second `/`; empty with fewer than two.
+    pub fn item(&self) -> &str {
+        let mut parts = self.id.splitn(3, '/');
+        match (parts.next(), parts.next(), parts.next()) {
+            (Some(_), Some(item), Some(_)) => item,
+            _ => "",
+        }
+    }
+    pub fn at_row(&self) -> Option<Timestamp> {
+        self.at_row
+    }
+    pub fn choice(&self) -> PendingChoice {
+        self.choice
+    }
+    pub fn at(&self) -> Timestamp {
+        self.at
+    }
+}
+
+/// Item 069: the answer that holds for an item: the last one for its item and last row, unless
+/// it is a `retry` an item lock taken at or after it spent.
+pub fn pending_current_answer<'a>(
+    answers: &'a [PendingAnswer],
+    project: &str,
+    item: &str,
+    last_row: Option<Timestamp>,
+    lock_since: Option<Timestamp>,
+) -> Option<&'a PendingAnswer> {
+    let candidate = answers.iter().rev().find(|answer| {
+        answer.project() == project && answer.item() == item && answer.at_row() == last_row
+    })?;
+    let spent = candidate.choice() == PendingChoice::Retry
+        && lock_since.is_some_and(|since| since >= candidate.at());
+    (!spent).then_some(candidate)
+}
+
+/// Port: the answers file of one queue file (item 069).
+pub trait PendingAnswerStore {
+    fn answers(&self) -> Result<Vec<PendingAnswer>, ToolError>;
+    fn append(&self, answer: &PendingAnswer) -> Result<(), ToolError>;
+}
+
+/// Whether an entry's action takes `choice` (item 069, choice 4).
+fn takes(action: &str, choice: PendingChoice) -> bool {
+    match choice {
+        PendingChoice::Retry => matches!(action, "rerun" | "pr_stage"),
+        PendingChoice::Hold => matches!(action, "rerun" | "pr_stage" | "judge_test"),
+    }
+}
+
+/// Item 069: the answer `choice` to the listed entry `id` of `view`, given at `at`.
+pub fn pending_answer(
+    view: &PendingView,
+    id: &str,
+    choice: PendingChoice,
+    at: Timestamp,
+) -> Result<PendingAnswer, Refusal> {
+    let file = view.file().display().to_string();
+    let Some(entry) = view.entries().iter().find(|entry| entry.id() == id) else {
+        return Err(Refusal::new(
+            "orq",
+            &format!("{id} is not a wait orq pending lists for {file}"),
+            &format!(
+                "orq pending {file} lists no entry with this id now; an entry leaves the list when its wait ends, and a new journal row gives it a new id"
+            ),
+            &format!("run orq pending {file} and answer an id it lists"),
+        ));
+    };
+    if !takes(entry.action(), choice) {
+        return Err(Refusal::new(
+            "orq",
+            &format!("{id} takes no answer {}", choice.name()),
+            &format!(
+                "its action is {}; retry answers only a rerun or pr_stage entry, and hold only a rerun, pr_stage or judge_test entry",
+                entry.action()
+            ),
+            &format!("do what its next line in orq pending {file} says"),
+        ));
+    }
+    Ok(PendingAnswer::new(id, entry.at_row(), choice, at))
+}
+
+/// Item 069: `orq answer` inside an agent session that orq started.
+pub fn pending_answer_session_refusal(marker: &str) -> Refusal {
+    Refusal::new(
+        "orq",
+        "orq answer does not run inside an agent session that orq started",
+        &format!(
+            "{marker} is set, and orq sets it in every agent session it starts; a session never answers for a person"
+        ),
+        &format!(
+            "answer from your own shell, outside every agent session; if this shell is not one, run unset {marker}, then run orq answer again"
+        ),
+    )
+}
+
+/// Item 069: the answers file of the queue file `file` cannot be read or written.
+pub fn pending_answer_store_refusal(file: &Path, error: &ToolError) -> Refusal {
+    let file = file.display().to_string();
+    Refusal::new(
+        "orq",
+        &format!("orq answer cannot use the answers of {file}"),
+        &crate::status::tool(error),
+        &format!(
+            "fix what the Why line says (orq keeps the answers of {file} in {file}.orq/{PENDING_ANSWERS_FILE}), then run orq answer again"
+        ),
+    )
+}
+
+/// Item 069: what `orq answer` prints once the answer is written.
+pub fn pending_answered_text(answer: &PendingAnswer) -> String {
+    let id = answer.id();
+    match answer.choice() {
+        PendingChoice::Retry => format!(
+            "orq: answered {id} with retry; orq queue starts it once, within its limits and areas, and orq status names the answer"
+        ),
+        PendingChoice::Hold => format!(
+            "orq: answered {id} with hold; orq pending lists it as held until a new journal row gives it a new id"
+        ),
+    }
+}
+
+impl PendingEntry {
+    /// Item 069: its item's answer; `None` for a project entry.
+    pub fn answer(&self) -> Option<&PendingAnswer> {
+        self.answer.as_ref()
+    }
+    /// Item 069: a `hold` answer on an entry that takes one.
+    pub fn held(&self) -> bool {
+        self.answer
+            .as_ref()
+            .is_some_and(|answer| answer.choice() == PendingChoice::Hold)
+            && takes(self.action, PendingChoice::Hold)
+    }
+    /// Item 069: the `at` of the item's last row; `None` with no row and for a project entry.
+    pub fn at_row(&self) -> Option<Timestamp> {
+        self.at_row
     }
 }

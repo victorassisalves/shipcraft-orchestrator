@@ -133,7 +133,8 @@ pub fn plan_queue_failing_closed(
 }
 
 /// The ports `gather_project` reads (item 028). `new` never gains an argument; a later port
-/// comes as an optional `with_<port>(self, &'a dyn <Port>) -> Self` builder.
+/// comes as an optional `with_<port>(self, &'a dyn <Port>) -> Self` builder, and later data
+/// as an optional `with_<data>(self, &'a <data>) -> Self` builder (item 069's `with_answers`).
 pub struct StatusPorts<'a> {
     git: &'a dyn ProjectGit,
     journal: &'a dyn JournalReader,
@@ -141,6 +142,8 @@ pub struct StatusPorts<'a> {
     item_locks: &'a dyn ItemLocks,
     items: &'a dyn ItemSource,
     base_read: Option<&'a dyn crate::BaseRead>,
+    /// Item 069: the queue file's answers, in file order.
+    answers: Option<&'a [PendingAnswer]>,
 }
 impl<'a> StatusPorts<'a> {
     pub fn new(
@@ -157,6 +160,7 @@ impl<'a> StatusPorts<'a> {
             item_locks,
             items,
             base_read: None,
+            answers: None,
         }
     }
     pub fn with_base_read(mut self, read: &'a dyn crate::BaseRead) -> Self {
@@ -185,6 +189,8 @@ pub struct ItemStatus {
     card_gate: bool,
     /// Item 065: the journal's merge of this item follows every other non-draft row of it.
     merged: bool,
+    /// Item 069: the answer that holds for this item.
+    answer: Option<PendingAnswer>,
 }
 impl ItemStatus {
     /// Only the id; every other fact empty.
@@ -205,6 +211,7 @@ impl ItemStatus {
             card: DiscoveryCard::unread(),
             card_gate: false,
             merged: false,
+            answer: None,
         }
     }
     /// The item file's card; `DiscoveryCard::unread()` when the file cannot be loaded.
@@ -278,6 +285,11 @@ impl ItemStatus {
         }
         if self.merged {
             facts = facts.with_merged();
+        }
+        if let Some(answer) = &self.answer
+            && answer.choice() == PendingChoice::Retry
+        {
+            facts = facts.with_retry(answer.at());
         }
         facts
     }
@@ -626,6 +638,25 @@ pub fn gather_project(
             view.items = read.items;
             for item in &mut view.items {
                 item.card_gate = project.card_gate();
+                if let Some(answers) = ports.answers {
+                    let last_row = item.rows.last().map(|row| match row {
+                        JournalRow::Start(start) => start.at(),
+                        JournalRow::End(end) => end.at(),
+                    });
+                    let lock_since = item
+                        .item_lock
+                        .as_ref()
+                        .and_then(ItemLockState::holder)
+                        .map(ItemHolder::since);
+                    item.answer = pending_current_answer(
+                        answers,
+                        project.name(),
+                        &item.id,
+                        last_row,
+                        lock_since,
+                    )
+                    .cloned();
+                }
             }
             view.main_branch = read.main_branch;
             if let Some(base_read) = ports.base_read {
@@ -703,6 +734,8 @@ pub struct StatusEntry {
     holder: Option<String>,
     area: Option<String>,
     text: String,
+    /// Item 069: the choice of its item's answer.
+    answer: Option<PendingChoice>,
 }
 impl StatusEntry {
     fn new(entry: &QueueEntry, word: &'static str, text: String) -> Self {
@@ -715,6 +748,7 @@ impl StatusEntry {
             holder: None,
             area: None,
             text,
+            answer: None,
         }
     }
     fn waits(entry: &QueueEntry, reason: &'static str, text: String) -> Self {
@@ -973,6 +1007,9 @@ impl fmt::Display for StatusView {
                 shown(queued.item()),
                 shown(&entry.text)
             );
+            if let Some(choice) = entry.answer {
+                line.push_str(&format!("; answered {}", choice.name()));
+            }
             let project = self.project(queued.project());
             if let Some(project) = project
                 && let Some(item) = project.item(queued.item())
@@ -1274,12 +1311,13 @@ fn build_view(
         .entries()
         .iter()
         .map(|planned| {
-            status_entry(
-                planned,
-                find(planned.entry().project()),
-                first_unread,
-                locks_unlisted,
-            )
+            let project = find(planned.entry().project());
+            let mut entry = status_entry(planned, project, first_unread, locks_unlisted);
+            entry.answer = project
+                .and_then(|project| project.item(planned.entry().item()))
+                .and_then(|item| item.answer.as_ref())
+                .map(PendingAnswer::choice);
+            entry
         })
         .collect();
     let allowed = projects
@@ -1302,5 +1340,25 @@ fn build_view(
         sessions: sessions.into(),
         runners: runners.into(),
         item_locks_error,
+    }
+}
+
+impl<'a> StatusPorts<'a> {
+    /// Item 069: the queue file's answers, in file order.
+    pub fn with_answers(mut self, answers: &'a [PendingAnswer]) -> Self {
+        self.answers = Some(answers);
+        self
+    }
+}
+impl ItemStatus {
+    /// Item 069: the answer that holds for this item.
+    pub fn answer(&self) -> Option<&PendingAnswer> {
+        self.answer.as_ref()
+    }
+}
+impl StatusEntry {
+    /// Item 069: the choice of its item's answer, in every state.
+    pub fn answer(&self) -> Option<PendingChoice> {
+        self.answer
     }
 }

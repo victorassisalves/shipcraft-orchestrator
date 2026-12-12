@@ -326,6 +326,8 @@ struct Started {
     start: QueueStart,
     pid: Option<u32>,
     alive: bool,
+    /// Item 069: the wall clock right before its spawn.
+    at: Timestamp,
 }
 
 /// The loop's state between two plans.
@@ -470,7 +472,7 @@ impl Run<'_, '_> {
         let started_here: Vec<StartedHere> = self
             .started
             .iter()
-            .map(|s| StartedHere::new(s.start.clone(), s.alive))
+            .map(|s| StartedHere::new(s.start.clone(), s.alive).with_at(s.at))
             .collect();
         let unread = read.unread() || !self.listing_works;
         let mut plan = plan_queue_failing_closed(
@@ -502,6 +504,8 @@ impl Run<'_, '_> {
                 .iter()
                 .find(|p| p.name() == project)
                 .and_then(|p| p.path().map(Path::to_path_buf));
+            // Item 069: each start's time, so a later `retry` can pass it (step 10).
+            let at = ports.wall.now();
             let spawned = match &path {
                 None => Err(format!(
                     "the queue file gives no path for project {project}"
@@ -534,6 +538,7 @@ impl Run<'_, '_> {
                         start: start.clone(),
                         pid: Some(pid),
                         alive: true,
+                        at,
                     });
                 }
                 Err(why) => {
@@ -544,6 +549,7 @@ impl Run<'_, '_> {
                         start: start.clone(),
                         pid: None,
                         alive: false,
+                        at,
                     });
                     let next = self.next_line();
                     self.stop(Refusal::new(

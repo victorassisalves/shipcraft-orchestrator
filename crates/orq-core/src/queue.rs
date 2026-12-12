@@ -1,5 +1,5 @@
 //! Item 022: the queue's values and its pure planner.
-use crate::{AttemptResult, DiscoveryCard, DiscoveryGap, JournalRow, Phase};
+use crate::{AttemptResult, DiscoveryCard, DiscoveryGap, JournalRow, Phase, Timestamp};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -165,6 +165,8 @@ pub struct ItemFacts {
     card: Option<DiscoveryCard>,
     /// Item 065: the journal's merge row follows every other non-draft row of the item.
     merged: bool,
+    /// Item 069: the time of the item's current, unspent `retry` answer.
+    retry: Option<Timestamp>,
 }
 impl ItemFacts {
     /// Item 065: the journal's merge row comes after every other non-draft row of the item.
@@ -186,6 +188,7 @@ impl ItemFacts {
             rows: Vec::new(),
             card: None,
             merged: false,
+            retry: None,
         }
     }
     pub fn id(&self) -> &str {
@@ -298,10 +301,16 @@ impl QueueStart {
 pub struct StartedHere {
     start: QueueStart,
     alive: bool,
+    /// Item 069: when this process started it; `None` when the start has no time.
+    at: Option<Timestamp>,
 }
 impl StartedHere {
     pub fn new(start: QueueStart, alive: bool) -> Self {
-        Self { start, alive }
+        Self {
+            start,
+            alive,
+            at: None,
+        }
     }
     pub fn start(&self) -> &QueueStart {
         &self.start
@@ -407,6 +416,7 @@ fn merge_item(into: &mut ItemFacts, other: &ItemFacts) {
     if into.rows.is_empty() && !into.merged {
         into.rows = other.rows.clone();
         into.merged = other.merged;
+        into.retry = other.retry;
     }
     // Item 052: a recorded card wins over none; among them, the first incomplete one.
     into.card = match (into.card.take(), &other.card) {
@@ -675,8 +685,12 @@ fn decide(
         return EntryState::Done;
     }
     let last = item.rows.last();
-    // 4. An ended row that needs a person.
-    if let Some(reason) = last.and_then(ended_reason) {
+    // Item 069: a current, unspent `retry` answer.
+    let retry = item.retry;
+    // 4. An ended row that needs a person; a `retry` passes a `refused` or `failed` end.
+    if let Some(reason) = last.and_then(ended_reason)
+        && (retry.is_none() || matches!(reason, PersonReason::WrongTest(_)))
+    {
         return EntryState::WaitsForPerson(reason);
     }
     // 5. A branch with no checkout.
@@ -691,24 +705,33 @@ fn decide(
     if item.old_layout {
         return EntryState::WaitsForPerson(PersonReason::OldLayout);
     }
-    // 7. An `ok` end after red.
-    if let Some(phase) = last.and_then(is_ok_end_after_red) {
+    // 7. An `ok` end after red; a `retry` passes it.
+    if retry.is_none()
+        && let Some(phase) = last.and_then(is_ok_end_after_red)
+    {
         return EntryState::WaitsForPerson(PersonReason::OkEnd(phase));
     }
-    // 8. The resume rule.
+    // 8. The resume rule; a `retry` passes it.
     let resume = item.worktree;
-    if resume && let Some(reason) = resume_refusal(&item.rows) {
+    if resume
+        && retry.is_none()
+        && let Some(reason) = resume_refusal(&item.rows)
+    {
         return EntryState::WaitsForPerson(reason);
     }
     // 9. Not in Now.
     if entry.list != QueueList::Now {
         return EntryState::Waits(WaitReason::NotInNow);
     }
-    // 10. Started already.
-    if started_here
-        .iter()
-        .any(|here| here.start.project == entry.project && here.start.item == entry.item)
-    {
+    // 10. Started already; with a `retry`, only a start older than the answer is passed.
+    if started_here.iter().any(|here| {
+        here.start.project == entry.project
+            && here.start.item == entry.item
+            && match (here.at, retry) {
+                (Some(at), Some(retry)) => at >= retry,
+                _ => true,
+            }
+    }) {
         return EntryState::Waits(WaitReason::StartedAlready);
     }
     // 10a. The discovery card (item 052): a gated project's fresh start needs a complete one.
@@ -790,4 +813,19 @@ fn decide(
     }
     live.insert(key);
     EntryState::CanStart(kind)
+}
+
+impl ItemFacts {
+    /// Item 069: the item has a current, unspent `retry` answer given at `at`.
+    pub fn with_retry(mut self, at: Timestamp) -> Self {
+        self.retry = Some(at);
+        self
+    }
+}
+impl StartedHere {
+    /// Item 069: this process started it at `at`.
+    pub fn with_at(mut self, at: Timestamp) -> Self {
+        self.at = Some(at);
+        self
+    }
 }

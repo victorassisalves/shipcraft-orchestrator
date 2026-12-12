@@ -99,6 +99,9 @@ pub enum ItemLockTake {
     },
 }
 pub trait ItemLocks {
+    fn step(&self, _project: &str, _id: &str, _holder: &ItemHolder) -> Option<crate::RunStep> {
+        None
+    }
     fn take(
         &self,
         project: &str,

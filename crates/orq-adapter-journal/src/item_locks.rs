@@ -21,6 +21,14 @@ pub struct ItemLockFiles {
 }
 
 impl ItemLockFiles {
+    pub fn write_step(
+        &self,
+        _project: &str,
+        _id: &str,
+        _step: orq_core::RunStep,
+    ) -> Result<(), ToolError> {
+        Ok(())
+    }
     /// Holds it; touches nothing. `folder`: `QueueSpec::folder()`, absolute (item 024).
     pub fn new(folder: &Path) -> ItemLockFiles {
         Self {

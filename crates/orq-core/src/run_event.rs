@@ -3,11 +3,42 @@
 //! printed before the events were typed, byte for byte.
 use crate::{FixReason, Sha};
 
+/// Item 098: the step of a running item.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum RunStep {
+    Red,
+    Draft,
+    Green,
+    Fix,
+    Pr,
+    MergeWait,
+}
+impl RunStep {
+    pub fn name(self) -> &'static str {
+        ""
+    }
+    pub fn parse(_name: &str) -> Option<RunStep> {
+        None
+    }
+}
+
 /// One step of a run. The typed variants are the lines the run state reads; every other
 /// line is `Line`, with its text as printed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum RunEvent {
+    RedStarted {
+        role: String,
+    },
+    RepairRedStarted {
+        role: String,
+    },
+    DraftWait,
+    MergeWait {
+        number: u64,
+        url: String,
+    },
     BranchCreated {
         branch: String,
         base: String,
@@ -68,6 +99,10 @@ pub enum RunEvent {
 impl std::fmt::Display for RunEvent {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::RedStarted { .. }
+            | Self::RepairRedStarted { .. }
+            | Self::DraftWait
+            | Self::MergeWait { .. } => Ok(()),
             Self::BranchCreated { branch, base } => {
                 write!(f, "orq: branch {branch} created from {base}")
             }
@@ -149,9 +184,16 @@ pub struct RunState {
     worktree: Option<(String, String)>,
 }
 impl RunState {
+    pub fn step(&self) -> Option<RunStep> {
+        None
+    }
     /// Folds one event into the state.
     pub fn apply(&mut self, event: &RunEvent) {
         match event {
+            RunEvent::RedStarted { .. }
+            | RunEvent::RepairRedStarted { .. }
+            | RunEvent::DraftWait
+            | RunEvent::MergeWait { .. } => {}
             RunEvent::WorktreeCreated {
                 worktree, branch, ..
             }

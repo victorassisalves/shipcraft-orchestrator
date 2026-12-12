@@ -193,6 +193,12 @@ pub struct ItemStatus {
     answer: Option<PendingAnswer>,
 }
 impl ItemStatus {
+    pub fn title(&self) -> Option<&str> {
+        None
+    }
+    pub fn step(&self) -> Option<crate::RunStep> {
+        None
+    }
     /// Only the id; every other fact empty.
     fn bare(id: &str) -> Self {
         Self {

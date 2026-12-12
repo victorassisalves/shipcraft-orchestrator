@@ -4,6 +4,23 @@ Takes a ready item to merge through the [Shipcraft](https://github.com/victorass
 
 Status: an early pilot. `orq --version` prints the version you run; the releases are in `CHANGELOG.md`. `orq run` takes one item to merge (0.1 Pilot), and `orq queue` runs a queue of items within limits (0.2 Flow, in progress). See `docs/roadmap.md`.
 
+## Platforms
+
+- macOS and Linux are supported. CI runs the full test suite on both on every PR.
+- Windows is supported only through WSL for now, where orq is a Linux program and every path given to it is a WSL path. orq calls `/bin/kill` and `/bin/sh` by path and uses Unix-only file and process APIs, so the workspace does not compile natively on Windows yet.
+- Native Windows comes in stages (`docs/adr/adr-011.md`). Stage 1 has started: a Windows CI job checks that `orq-core` compiles. The support layer that lets the whole workspace compile there, and stage 2 (a native port), are planned.
+
+## Prerequisites
+
+orq starts other programs and looks each one up on `PATH` by name:
+
+- `git`, for branches, worktrees, commits and the base fetch;
+- `gh`, signed in to the project's GitHub host, to read the PR, its CI and its review;
+- `shipcraft`, the gate each project uses (measured with Shipcraft 2.97.0; `--draft` needs 2.98.0 or later);
+- the agent CLI that the project's `.shipcraft.toml` `[roles]` names for each phase: `codex` or `claude`.
+
+Building orq needs the Rust toolchain pinned in `rust-toolchain.toml` (see Develop).
+
 ## Principles
 
 - **A deterministic pipeline.** State comes from durable facts (git, Shipcraft, CI, review), never from an agent's own account of its work.
@@ -43,6 +60,8 @@ These are the commands `orq` has today. Their lines and exit codes are in `docs/
 - `orq answer <file> <id> retry|hold [--json]` answers one entry of `orq pending`. With `--json` it prints an `orq-answer` document.
 - `orq report <project> [<item>] [--json]` prints attempts, fix rounds, time, tokens and known cost per item.
 - `orq --version` prints the version.
+
+Under `--json`, `orq status`, `orq pending`, `orq report` and `orq answer` print one document on stdout. On a refusal (exit 1) or a usage error (exit 2) it is an `orq-error` document with a stable `code`, and stderr stays empty (spec-04, item 082).
 
 `orq doctor` is in the spec but not delivered yet.
 

@@ -8,10 +8,21 @@ The blueprint is `architecture/blueprint.toml`. The tests in `crates/orq-arch` r
 |---|---|---|---|
 | core | `orq-core` | nothing | Item state machine, scheduler, ports (traits) and the command interface |
 | adapters | `orq-adapter-<port or tool>` | core | The implementation of one outside system's ports (ADR-004) |
-| entry | `orq-cli`, later the board and the MCP server | core, adapters | Translation from an outside request to a core command |
+| entry | `orq-cli`; the board and the MCP server are not built | core, adapters | Translation from an outside request to a core command |
 | tooling | `orq-arch` | nothing | Build and test helpers |
 
 Dependencies point inward: entry and adapters know the core; the core knows neither.
+
+### Planned layers
+
+Two layers are decided but not built. Neither is in `architecture/blueprint.toml` or `crates/` yet.
+
+| Layer | Decided by | Planned in | What changes |
+|---|---|---|---|
+| app (`orq-app`) | ADR-012, with its amendment | items 079, 080 and 081 | The use cases (run, queue, status, pending, answer, report), the port wiring, the JSON documents and the safety rules move out of `orq-cli`. `entry` then may depend only on `app` and the support layer. |
+| support | ADR-011 | item 077 | One crate for OS-specific code behind `cfg(unix)` and `cfg(windows)`, used by the adapters, the entry and `app`. |
+
+Until item 080, `entry` may depend on `core` and `adapters`, and `orq-cli` holds work ADR-012 moves: it builds the adapters for each command, implements some ports itself (for example `SystemClock` and `EvidenceFiles`), builds the JSON documents and checks the `ORQ_SESSION`, `--notify` and `--queue` refusals.
 
 ## Ports
 
@@ -25,7 +36,7 @@ The core reaches the outside world only through ports: version control and hosti
 - The core's sources use no `std::env`, `std::fs`, `std::io`, `std::net`, `std::os`, `std::process` or `std::thread`, no `std::time::Instant` or `std::time::SystemTime`, and no print macro or `dbg!`: the core reaches the outside only through ports (item 074, ADR-012, the ADR-004 amendment).
 - Tests live in each crate's `tests/` folder, never in `src/`, where the Shipcraft lock would not see them (item 074, the ADR-004 amendment).
 - Product code does not unwrap, expect or panic: each product crate's root forbids clippy's `unwrap_used`, `expect_used`, `panic`, `unreachable`, `todo` and `unimplemented`, and GitHub's lint job runs clippy (item 075, spec-06 point 1). Tests may panic.
-- An entry point adds no behavior. If two entry points would need the same logic, it belongs in the core.
+- An entry point adds no behavior. If two entry points would need the same logic, it belongs in the core, or in `orq-app` once it exists (ADR-012). `orq-cli` does not meet this rule yet (see Planned layers).
 - Sessions the pipeline starts never receive the control interface (command line with write commands, MCP server); enforced for the agent sessions by the agent adapter's argv since item 044.
 - State changes only on a durable fact. An agent's message is not a fact.
 

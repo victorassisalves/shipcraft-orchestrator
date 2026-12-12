@@ -2,6 +2,8 @@
 
 Date: 2026-12-05. Status: approved by the owner on 2026-12-05.
 
+Implementation at main: not implemented; orq never merges (spec-04's write set).
+
 ## Change to the Decision section
 
 Replace the item "At the Assisted level, merge waits for Victor's click and never expires into approval." with the items below. Every other item of the Decision stays as it is.

@@ -2,6 +2,8 @@
 
 Date: 2026-12-11. Status: records behavior already delivered by item 015; awaits the owner's approval.
 
+Implementation at main: implemented by item 015.
+
 ## Change to the Decision section
 
 Replace the item "The orchestrator talks to Shipcraft only through its command line." with the items below. Every other item of the Decision stays as it is.

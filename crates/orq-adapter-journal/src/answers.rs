@@ -161,8 +161,10 @@ impl PendingAnswerStore for AnswerFiles {
             }
         }
         let cannot_write = |e: std::io::Error| failed(format!("cannot write {shown}: {e}"));
+        let mut before = None;
         let written = (|| -> std::io::Result<()> {
             let len = file.metadata()?.len();
+            before = Some(len);
             let mut bytes = Vec::new();
             if len > 0 {
                 let mut last = [0u8; 1];
@@ -176,6 +178,15 @@ impl PendingAnswerStore for AnswerFiles {
             (&file).write_all(&bytes)?;
             file.sync_data()
         })();
+        if written.is_err() {
+            // A write cut short (a full disk, a file-size limit) must leave no
+            // part of its line: a complete answer missing only its newline
+            // would become readable once a later append ends that line.
+            if let Some(len) = before {
+                let _ = file.set_len(len);
+                let _ = file.sync_data();
+            }
+        }
         let _ = file.unlock();
         written.map_err(cannot_write)
     }

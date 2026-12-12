@@ -128,7 +128,7 @@ fn stash_message(id: &str, attempt: u32) -> String {
 }
 
 /// W0: a port error of the repair. A refusal's lines are quoted first.
-fn port_stop(error: ToolError, next: &str, progress: &mut dyn FnMut(&str)) -> Refusal {
+fn port_stop(error: ToolError, next: &str, progress: &mut dyn FnMut(&RunEvent)) -> Refusal {
     let timed_out = error.timed_out();
     let refusal = match error {
         ToolError::Failed { what, detail } | ToolError::TimedOut { what, detail } => Refusal::new(
@@ -144,9 +144,11 @@ fn port_stop(error: ToolError, next: &str, progress: &mut dyn FnMut(&str)) -> Re
             next,
         ),
         ToolError::Refused(refusal) => {
-            progress("orq: the wrong-test repair stopped on this refusal:");
+            progress(&RunEvent::Line(
+                "orq: the wrong-test repair stopped on this refusal:".to_owned(),
+            ));
             for line in refusal.text().lines() {
-                progress(&shown_line(line));
+                progress(&RunEvent::Line(shown_line(line)));
             }
             Refusal::new(
                 "orq",
@@ -196,27 +198,33 @@ impl Stop<'_> {
         }
     }
 
-    fn message(&self, progress: &mut dyn FnMut(&str)) {
+    fn message(&self, progress: &mut dyn FnMut(&RunEvent)) {
         if let Some((label, end)) = &self.message {
             final_message(label, end, progress);
         }
     }
 
     /// An orq refusal with `next`, after the final message.
-    fn refuse(&self, what: &str, why: &str, next: &str, progress: &mut dyn FnMut(&str)) -> Refusal {
+    fn refuse(
+        &self,
+        what: &str,
+        why: &str,
+        next: &str,
+        progress: &mut dyn FnMut(&RunEvent),
+    ) -> Refusal {
         self.message(progress);
         Refusal::new("orq", what, why, next)
     }
 
     /// W0, after the quoted lines and the final message.
-    fn port(&self, error: ToolError, progress: &mut dyn FnMut(&str)) -> Refusal {
+    fn port(&self, error: ToolError, progress: &mut dyn FnMut(&RunEvent)) -> Refusal {
         let refusal = port_stop(error, &self.next_past(), progress);
         self.message(progress);
         refusal
     }
 
     /// W9, with its Why.
-    fn no_redo(&self, lock: &str, why: &str, progress: &mut dyn FnMut(&str)) -> Refusal {
+    fn no_redo(&self, lock: &str, why: &str, progress: &mut dyn FnMut(&RunEvent)) -> Refusal {
         let what = format!(
             "the repair left no redo commit of lock {lock} on {}",
             self.recovery.branch
@@ -230,11 +238,13 @@ impl Stop<'_> {
         refusal: &Refusal,
         lock: &str,
         step: &str,
-        progress: &mut dyn FnMut(&str),
+        progress: &mut dyn FnMut(&RunEvent),
     ) -> Refusal {
-        progress("orq: shipcraft refused the repair:");
+        progress(&RunEvent::Line(
+            "orq: shipcraft refused the repair:".to_owned(),
+        ));
         for line in refusal.text().lines() {
-            progress(&shown_line(line));
+            progress(&RunEvent::Line(shown_line(line)));
         }
         self.refuse(
             &format!("Shipcraft refused the repair of lock {lock}"),
@@ -259,7 +269,7 @@ impl Repairs for JournalRows<'_> {
         &mut self,
         report: &WrongTestReport,
         at: &ReportAt<'_>,
-        progress: &mut dyn FnMut(&str),
+        progress: &mut dyn FnMut(&RunEvent),
     ) -> Result<(), Refusal> {
         let Some(fix) = &self.fix else {
             return Err(Refusal::new(
@@ -285,7 +295,9 @@ impl Repairs for JournalRows<'_> {
         let (agent, how) = (at.agent, at.how);
 
         // 9a, after the read: the line, the report kept, then the GREEN's end row.
-        progress(&format!("orq: green reported a wrong test: {test}"));
+        progress(&RunEvent::Line(format!(
+            "orq: green reported a wrong test: {test}"
+        )));
         // Item 043: each listed spelling of the report, found before the move; a path that
         // cannot be compared is unstaged too (fail closed).
         let unstage: Vec<String> = at
@@ -405,7 +417,7 @@ impl JournalRows<'_> {
         root: &Path,
         lock: &str,
         mut stop: Stop<'_>,
-        progress: &mut dyn FnMut(&str),
+        progress: &mut dyn FnMut(&RunEvent),
     ) -> Result<(), Refusal> {
         let Some(fix) = &self.fix else {
             return Ok(());
@@ -477,7 +489,9 @@ impl JournalRows<'_> {
         // 5. The repair RED session.
         let spec = plan.item();
         let path = spec.path().unwrap_or_default();
-        progress(&format!("orq: repair red started: {red_role}"));
+        progress(&RunEvent::Line(format!(
+            "orq: repair red started: {red_role}"
+        )));
         // Item 038: with packs, the repair RED's pack, after its start row and the clean tree.
         let extra = PackExtra::Repair {
             report: &format!("Test: {test}\n{}", report.reason()),
@@ -508,7 +522,7 @@ impl JournalRows<'_> {
             .map_err(|e| stop.port(e, progress))?;
         self.session(&end);
         let how = session_how(&end, request.timeout());
-        progress(&format!("orq: repair red ended: {how}"));
+        progress(&RunEvent::Line(format!("orq: repair red ended: {how}")));
         stop.message = Some(("repair red", end));
         let agent = red_role.agent.as_str();
 
@@ -640,7 +654,9 @@ impl JournalRows<'_> {
                         }
                         Err(e) => return Err(stop.port(e, progress)),
                     }
-                    progress(&format!("orq: shipcraft red --redo: redone {lock}"));
+                    progress(&RunEvent::Line(format!(
+                        "orq: shipcraft red --redo: redone {lock}"
+                    )));
                 }
                 let commit = format!("test: repair the RED for item {id}");
                 write.stage_all().map_err(|e| stop.port(e, progress))?;
@@ -652,7 +668,7 @@ impl JournalRows<'_> {
                     Err(e) => return Err(stop.port(e, progress)),
                 }
                 stop.past = true;
-                progress(&format!("orq: commit: {commit}"));
+                progress(&RunEvent::Line(format!("orq: commit: {commit}")));
                 let left = vcs.changed_paths().map_err(|e| stop.port(e, progress))?;
                 if let Some(first) = left.first() {
                     let why = format!(
@@ -689,10 +705,10 @@ impl JournalRows<'_> {
             let why = format!("HEAD's commit {} does not change {lock}", safe(&repaired));
             return Err(stop.no_redo(lock, &why, progress));
         }
-        progress(&format!(
-            "orq: red repaired: lock {lock} at {}",
-            safe(&repaired)
-        ));
+        progress(&RunEvent::RedRepaired {
+            lock: lock.to_string(),
+            head: safe(&repaired),
+        });
         stop.repaired = Some(safe(&repaired));
         // Item 039: a stop from here on records the redo commit on the repair RED's end row.
         if let Some(open) = &mut self.open {
@@ -726,23 +742,18 @@ impl JournalRows<'_> {
                     ),
                 ));
             }
-            progress(&format!("orq: restored: stash {}", stash.as_str()));
+            progress(&RunEvent::Restored { stash });
         }
         Ok(())
     }
 }
 
 /// Step 2's line: what the set-aside saved, and where the report is.
-fn set_aside_line(saved: Option<Sha>, report: &str, progress: &mut dyn FnMut(&str)) {
-    match saved {
-        Some(stash) => progress(&format!(
-            "orq: set aside: stash {}; report kept at {report}",
-            stash.as_str()
-        )),
-        None => progress(&format!(
-            "orq: set aside: nothing to stash; report kept at {report}"
-        )),
-    }
+fn set_aside_line(saved: Option<Sha>, report: &str, progress: &mut dyn FnMut(&RunEvent)) {
+    progress(&RunEvent::SetAside {
+        stash: saved,
+        report: report.to_owned(),
+    });
 }
 
 /// W11's Why: `<what>: <detail>`.
@@ -970,7 +981,7 @@ pub(super) fn restore_on_resume(
     guard: Guard,
     checkout: &Checkout,
     lock: Option<&str>,
-    progress: &mut dyn FnMut(&str),
+    progress: &mut dyn FnMut(&RunEvent),
 ) -> Result<(), Refusal> {
     let branch = checkout.branch.as_str();
     let (stash, head, sub, report, recorded) = match guard {
@@ -1002,9 +1013,9 @@ pub(super) fn restore_on_resume(
         .map_err(|e| port_stop(e, &recovery.next_after(&head), progress))?;
     let s = stash.as_str();
     if !listed.iter().any(|(id, _)| *id == stash) {
-        progress(&format!(
+        progress(&RunEvent::Line(format!(
             "orq: stash {s} is no longer in git stash list; orq did not restore it"
-        ));
+        )));
         return Ok(());
     }
     if let Err(e) = repairs.stash.stash_restore(&stash) {
@@ -1018,7 +1029,7 @@ pub(super) fn restore_on_resume(
             ),
         ));
     }
-    progress(&format!("orq: restored: stash {s}"));
+    progress(&RunEvent::Restored { stash });
     Ok(())
 }
 
@@ -1029,7 +1040,7 @@ fn resume_repair(
     resumable: Resumable,
     checkout: &Checkout,
     lock: Option<&str>,
-    progress: &mut dyn FnMut(&str),
+    progress: &mut dyn FnMut(&RunEvent),
 ) -> Result<(), Refusal> {
     let Some(repairs) = rows.fix.as_ref().and_then(|fix| fix.ports.repairs) else {
         return Ok(());

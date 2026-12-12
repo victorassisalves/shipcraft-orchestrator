@@ -127,6 +127,7 @@ pub fn run_item(
     ports: &PrPorts<'_>,
     progress: &mut dyn FnMut(&str),
 ) -> Result<ItemRun, Refusal> {
+    let progress = &mut |event: &RunEvent| progress(&event.to_string());
     let run = ports.green.run;
     // 1. Every check of the dry run, once.
     let plan = dry_run(project, item, run.shipcraft, run.items)?;
@@ -162,7 +163,7 @@ pub(super) fn item_lane(
     poll: Duration,
     ports: &PrPorts<'_>,
     rows: &mut dyn Rows,
-    progress: &mut dyn FnMut(&str),
+    progress: &mut dyn FnMut(&RunEvent),
 ) -> Result<ItemRun, Refusal> {
     let run = ports.green.run;
     if begin.plan.item().lane() == Lane::Behavior {
@@ -184,8 +185,11 @@ pub(super) fn item_lane(
                 .create_branch(&branch)
                 .map_err(|e| switch_refusal(e, run.vcs, base, &branch))?;
             let mut tracked = Item::tracked(Lane::Mechanical, rows.caps());
-            progress(&format!("orq: item {id}: {}", spec.title()));
-            progress(&format!("orq: branch {branch} created from {base}"));
+            progress(&RunEvent::Line(format!("orq: item {id}: {}", spec.title())));
+            progress(&RunEvent::BranchCreated {
+                branch: branch.to_string(),
+                base: base.to_string(),
+            });
             tracked.apply(Fact::Started);
             tracked
         }
@@ -194,14 +198,18 @@ pub(super) fn item_lane(
         base,
         branch: &branch,
     };
-    progress("orq: mechanical lane: no RED and no lock; the green session makes the change");
+    progress(&RunEvent::Line(
+        "orq: mechanical lane: no RED and no lock; the green session makes the change".to_owned(),
+    ));
 
     // 4. The base's tip, read before the session.
     let start = ports.green.history.head().map_err(|e| after.tool(e))?;
 
     // 5 and 6. The one session, the green role's (choices 1 and 2).
     let green_role = plan.green();
-    progress(&format!("orq: green started: {green_role}"));
+    progress(&RunEvent::GreenStarted {
+        role: green_role.to_string(),
+    });
     let prompt = match rows.pack(PackKind::Mechanical, spec, path, None, progress)? {
         Some(text) => text,
         None => MechanicalPrompt::new(spec, path).to_string(),
@@ -215,7 +223,7 @@ pub(super) fn item_lane(
     let end = run.agents.run(&request).map_err(|e| after.tool(e))?;
     rows.session(&end);
     let how = session_how(&end, request.timeout());
-    progress(&format!("orq: green ended: {how}"));
+    progress(&RunEvent::Line(format!("orq: green ended: {how}")));
 
     // 7 to 11. The facts, never the session's words; its final message precedes a refusal.
     let facts = MechanicalFacts {
@@ -231,9 +239,9 @@ pub(super) fn item_lane(
     };
     if let Err(refusal) = facts.check(progress) {
         if let Some(message) = end.final_message() {
-            progress("orq: green final message:");
+            progress(&RunEvent::Line("orq: green final message:".to_owned()));
             for line in message.lines() {
-                progress(&shown_line(line));
+                progress(&RunEvent::Line(shown_line(line)));
             }
         }
         return Err(refusal);
@@ -241,7 +249,9 @@ pub(super) fn item_lane(
 
     // 12. State pr.
     tracked.apply(Fact::GreenCommitted);
-    progress("orq: green committed: mechanical change, no lock");
+    progress(&RunEvent::Line(
+        "orq: green committed: mechanical change, no lock".to_owned(),
+    ));
     rows.ok(None).map_err(|e| after.tool(e))?;
 
     // 13. Item 009's PR stage, with choice 4's title and body.
@@ -296,7 +306,7 @@ impl Resumed<'_> {
         lock: &str,
         tracked: Item,
         rows: &mut dyn Rows,
-        progress: &mut dyn FnMut(&str),
+        progress: &mut dyn FnMut(&RunEvent),
     ) -> Result<ItemRun, Refusal> {
         let green_brief = green_brief(self.ports.green.run)?;
         let Checkout { branch, root } = checkout;
@@ -323,7 +333,7 @@ impl Resumed<'_> {
         at: PrAt<'_>,
         mut tracked: Item,
         rows: &mut dyn Rows,
-        progress: &mut dyn FnMut(&str),
+        progress: &mut dyn FnMut(&RunEvent),
     ) -> Result<ItemRun, Refusal> {
         let PrAt {
             branch,
@@ -379,7 +389,7 @@ struct MechanicalFacts<'f> {
     end: &'f SessionEnd,
 }
 impl MechanicalFacts<'_> {
-    fn check(&self, progress: &mut dyn FnMut(&str)) -> Result<(), Refusal> {
+    fn check(&self, progress: &mut dyn FnMut(&RunEvent)) -> Result<(), Refusal> {
         let (vcs, history, after) = (self.ports.run.vcs, self.ports.history, self.after);
         let (base, branch, agent, how) = (self.base, self.branch, self.agent, self.how);
 
@@ -482,7 +492,7 @@ impl MechanicalFacts<'_> {
                 let write = self.ports.run.vcs_write;
                 write.stage_all().map_err(|e| after.tool(e))?;
                 write.commit(&message).map_err(|e| after.tool(e))?;
-                progress(&format!("orq: commit: {message}"));
+                progress(&RunEvent::Line(format!("orq: commit: {message}")));
                 if !vcs.changed_paths().map_err(|e| after.tool(e))?.is_empty() {
                     return Err(after.refuse(
                         "the working tree has changes after the mechanical commit",

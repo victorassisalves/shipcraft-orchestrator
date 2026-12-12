@@ -194,9 +194,12 @@ fn merged_at(pr: &PullRequest, head: Sha) -> Option<PrDone> {
 }
 impl PrDone {
     /// The merged path's lines: `orq: merged <m>`, then `orq: done: item <id>`.
-    fn announce(&self, id: &str, progress: &mut dyn FnMut(&str)) {
-        progress(&format!("orq: merged {}", self.merge_commit.as_str()));
-        progress(&format!("orq: done: item {id}"));
+    fn announce(&self, id: &str, progress: &mut dyn FnMut(&RunEvent)) {
+        progress(&RunEvent::Line(format!(
+            "orq: merged {}",
+            self.merge_commit.as_str()
+        )));
+        progress(&RunEvent::Line(format!("orq: done: item {id}")));
     }
 }
 
@@ -266,7 +269,7 @@ pub(crate) trait Fixes {
         &mut self,
         round: &Round,
         at: &RoundAt<'_>,
-        progress: &mut dyn FnMut(&str),
+        progress: &mut dyn FnMut(&RunEvent),
     ) -> Result<Sha, Refusal>;
 }
 
@@ -315,14 +318,14 @@ fn notify(
     number: u64,
     url: &str,
     head: Sha,
-    progress: &mut dyn FnMut(&str),
+    progress: &mut dyn FnMut(&RunEvent),
 ) {
     let Some(notifier) = rows.notifier() else {
         return;
     };
     let notice = Notice::new(kind, item, number, &safe(url), head);
     match notifier.notify(&notice) {
-        Ok(()) => progress(&format!("orq: notified: {}", kind.name())),
+        Ok(()) => progress(&RunEvent::Line(format!("orq: notified: {}", kind.name()))),
         Err(error) => {
             let why = match error {
                 ToolError::Failed { detail, .. } | ToolError::TimedOut { detail, .. } => detail,
@@ -333,7 +336,10 @@ fn notify(
                     refusal.text().lines().next().unwrap_or_default().to_owned()
                 }
             };
-            progress(&format!("orq: notify failed: {}", safe(&why)));
+            progress(&RunEvent::Line(format!(
+                "orq: notify failed: {}",
+                safe(&why)
+            )));
         }
     }
 }
@@ -381,7 +387,7 @@ impl Judge<'_> {
         &self,
         tracked: &mut Item,
         rows: &mut dyn Rows,
-        progress: &mut dyn FnMut(&str),
+        progress: &mut dyn FnMut(&RunEvent),
     ) -> Result<PullRequest, Stop> {
         let branch = self.branch;
         let next = pr_next(branch);
@@ -410,7 +416,7 @@ impl Judge<'_> {
         pr: PullRequest,
         tracked: &mut Item,
         rows: &mut dyn Rows,
-        progress: &mut dyn FnMut(&str),
+        progress: &mut dyn FnMut(&RunEvent),
     ) -> Result<PullRequest, Stop> {
         let (branch, head) = (self.branch, self.head);
         let h = head.as_str();
@@ -447,7 +453,11 @@ impl Judge<'_> {
             .fixes()
             .map_or(tracked.rounds(), |fixes| fixes.replay(tracked, head));
         tracked.report(Report::Head(head));
-        progress(&format!("orq: pr #{n} {url} at {h}"));
+        progress(&RunEvent::PrRead {
+            number: n,
+            url: url.to_string(),
+            head,
+        });
 
         // Item 020: the replay alone reached this run's cap; no status is read.
         if rows.fixes().is_some() && tracked.state() == State::Waiting {
@@ -540,7 +550,9 @@ impl Judge<'_> {
                     passed: true,
                 });
                 let description = ci.map(|s| safe(s.description())).unwrap_or_default();
-                progress(&format!("orq: ci passed at {h}: {description}"));
+                progress(&RunEvent::Line(format!(
+                    "orq: ci passed at {h}: {description}"
+                )));
             }
             Some(StatusState::Pending) | None => {
                 return Err(self.no_result(n, "shipcraft/ci", ci));
@@ -577,7 +589,9 @@ impl Judge<'_> {
             }
             Some(StatusState::Success) => {
                 let description = review.map(|s| safe(s.description())).unwrap_or_default();
-                progress(&format!("orq: review approved at {h}: {description}"));
+                progress(&RunEvent::Line(format!(
+                    "orq: review approved at {h}: {description}"
+                )));
                 if let Some(refusal) = self.refused {
                     // Never reported: the item does not reach merge on a refused PR.
                     return Err(Stop::Shipcraft(refusal.clone()));
@@ -605,6 +619,7 @@ pub fn run_pr(
     ports: &PrPorts<'_>,
     progress: &mut dyn FnMut(&str),
 ) -> Result<PrRun, Refusal> {
+    let progress = &mut |event: &RunEvent| progress(&event.to_string());
     let run = ports.green.run;
     let plan = dry_run(project, item, run.shipcraft, run.items)?;
     behavior_lane(
@@ -627,7 +642,7 @@ fn behavior_lane(
     poll: Duration,
     ports: &PrPorts<'_>,
     rows: &mut dyn Rows,
-    progress: &mut dyn FnMut(&str),
+    progress: &mut dyn FnMut(&RunEvent),
 ) -> Result<PrRun, Refusal> {
     // 1. Item 007's steps, up to the closed lock.
     let done = green_steps(begin, base, timeout, ports.green, rows, progress)?;
@@ -653,7 +668,7 @@ fn behavior_pr(
     poll: Duration,
     ports: &PrPorts<'_>,
     rows: &mut dyn Rows,
-    progress: &mut dyn FnMut(&str),
+    progress: &mut dyn FnMut(&RunEvent),
 ) -> Result<PrRun, Refusal> {
     let GreenDone {
         plan,
@@ -716,7 +731,7 @@ impl PrStage<'_> {
         body: &str,
         tracked: &mut Item,
         rows: &mut dyn Rows,
-        progress: &mut dyn FnMut(&str),
+        progress: &mut dyn FnMut(&RunEvent),
     ) -> Result<PrDone, Refusal> {
         let head = self.head()?;
         self.pr_steps(title, body, head, tracked, rows, progress)
@@ -749,7 +764,7 @@ impl PrStage<'_> {
         body: &str,
         tracked: &mut Item,
         rows: &mut dyn Rows,
-        progress: &mut dyn FnMut(&str),
+        progress: &mut dyn FnMut(&RunEvent),
     ) -> Result<PrDone, Refusal> {
         let (head, fixed) = match self.after_fix {
             Some((head, fixed)) => (head, Some(fixed)),
@@ -804,20 +819,26 @@ impl PrStage<'_> {
         head: Sha,
         tracked: &mut Item,
         rows: &mut dyn Rows,
-        progress: &mut dyn FnMut(&str),
+        progress: &mut dyn FnMut(&RunEvent),
     ) -> Result<PrDone, Refusal> {
         let (ports, branch) = (self.ports, self.branch);
         let mut head = head;
         loop {
             // 3. `shipcraft pr`, with orq's title and body.
-            progress(&format!("orq: shipcraft pr started: {title}"));
+            progress(&RunEvent::PrStarted {
+                title: title.to_string(),
+            });
             let refused = match ports.pr.pr(title, body) {
                 Ok(()) => {
-                    progress("orq: shipcraft pr ended: exit 0");
+                    progress(&RunEvent::Line(
+                        "orq: shipcraft pr ended: exit 0".to_owned(),
+                    ));
                     None
                 }
                 Err(ToolError::Refused(refusal)) => {
-                    progress("orq: shipcraft pr ended: refused");
+                    progress(&RunEvent::Line(
+                        "orq: shipcraft pr ended: refused".to_owned(),
+                    ));
                     Some(refusal)
                 }
                 Err(error) => return Err(port_refusal(error, &pr_next(branch))),
@@ -834,11 +855,11 @@ impl PrStage<'_> {
                 Ok(pr) => return self.wait(pr, head, tracked, rows, progress),
                 Err(stop) => stop,
             };
-            let quote = |progress: &mut dyn FnMut(&str)| {
+            let quote = |progress: &mut dyn FnMut(&RunEvent)| {
                 if let Some(shipcraft) = &refused {
-                    progress("orq: shipcraft pr refused:");
+                    progress(&RunEvent::Line("orq: shipcraft pr refused:".to_owned()));
                     for line in shipcraft.text().lines() {
-                        progress(&shown_line(line));
+                        progress(&RunEvent::Line(shown_line(line)));
                     }
                 }
             };
@@ -869,7 +890,7 @@ impl PrStage<'_> {
         round: &Round,
         tracked: &Item,
         rows: &mut dyn Rows,
-        progress: &mut dyn FnMut(&str),
+        progress: &mut dyn FnMut(&RunEvent),
     ) -> Result<Sha, Refusal> {
         let (rounds, caps) = (tracked.rounds(), rows.caps());
         let (r, cap, line, kind) = match round.reason {
@@ -882,10 +903,10 @@ impl PrStage<'_> {
             _ => (rounds.ci_failures, caps.ci, "ci failed", NoticeKind::CiCap),
         };
         let description = safe(round.status.description());
-        progress(&format!(
+        progress(&RunEvent::Line(format!(
             "orq: {line} at {}: {description} (round {r} of {cap})",
             round.head.as_str()
-        ));
+        )));
         if tracked.state() == State::Waiting {
             let (n, url) = (round.number, &round.url);
             notify(&*rows, kind, self.id, n, url, round.head, progress);
@@ -949,7 +970,7 @@ impl PrStage<'_> {
         &self,
         replayed: &Replayed,
         rows: &dyn Rows,
-        progress: &mut dyn FnMut(&str),
+        progress: &mut dyn FnMut(&RunEvent),
     ) -> Refusal {
         let Replayed {
             reason,
@@ -1002,7 +1023,7 @@ impl PrStage<'_> {
         head: Sha,
         tracked: &mut Item,
         rows: &dyn Rows,
-        progress: &mut dyn FnMut(&str),
+        progress: &mut dyn FnMut(&RunEvent),
     ) -> Result<PrDone, Refusal> {
         let wait = Wait {
             hosting: self.ports.hosting,
@@ -1015,8 +1036,11 @@ impl PrStage<'_> {
             url: safe(pr.url()),
         };
         let merge_commit = wait.wait(tracked, rows, progress)?;
-        progress(&format!("orq: merged {}", merge_commit.as_str()));
-        progress(&format!("orq: done: item {}", self.id));
+        progress(&RunEvent::Line(format!(
+            "orq: merged {}",
+            merge_commit.as_str()
+        )));
+        progress(&RunEvent::Line(format!("orq: done: item {}", self.id)));
         Ok(PrDone {
             number: wait.number,
             url: wait.url,
@@ -1066,15 +1090,15 @@ impl Wait<'_> {
         &self,
         tracked: &mut Item,
         rows: &dyn Rows,
-        progress: &mut dyn FnMut(&str),
+        progress: &mut dyn FnMut(&RunEvent),
     ) -> Result<Sha, Refusal> {
         let (n, url, h) = (self.number, &self.url, self.head.as_str());
         let next = format!(
             "PR #{n} stays open at {url}; merge it yourself with shipcraft merge {n} once you checked it; orq run does not resume"
         );
-        progress(&format!(
+        progress(&RunEvent::Line(format!(
             "orq: waiting for your merge of PR #{n} (shipcraft merge {n}, or the button on {url}); orq never merges"
-        ));
+        )));
         // Item 020: the wait's notice, then its limit's start by the wall clock.
         notify(
             rows,
@@ -1189,10 +1213,10 @@ impl Wait<'_> {
                             ),
                         ));
                     }
-                    progress(&format!(
+                    progress(&RunEvent::Line(format!(
                         "orq: {what} failed: {detail}; reading again in {} s",
                         self.poll.as_secs()
-                    ));
+                    )));
                 }
                 Err(error) => return Err(port_refusal(error, &next)),
             }

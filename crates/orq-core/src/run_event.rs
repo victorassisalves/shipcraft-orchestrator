@@ -1,6 +1,10 @@
-//! Item 079: typed run reports and their pure state fold (RED stubs).
+//! Item 079: the typed report of a run (`RunEvent`) and the pure fold of the state the
+//! interrupt refusals read (`RunState`). `Display` prints each event as the line `orq run`
+//! printed before the events were typed, byte for byte.
 use crate::{FixReason, Sha};
 
+/// One step of a run. The typed variants are the lines the run state reads; every other
+/// line is `Line`, with its text as printed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum RunEvent {
@@ -62,35 +66,162 @@ pub enum RunEvent {
     Line(String),
 }
 impl std::fmt::Display for RunEvent {
-    fn fmt(&self, _f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        Ok(())
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::BranchCreated { branch, base } => {
+                write!(f, "orq: branch {branch} created from {base}")
+            }
+            Self::Resuming { id, phase, branch } => {
+                write!(f, "orq: resuming item {id} at {phase} on {branch}")
+            }
+            Self::GreenStarted { role } => write!(f, "orq: green started: {role}"),
+            Self::PrStarted { title } => write!(f, "orq: shipcraft pr started: {title}"),
+            Self::PrRead { number, url, head } => {
+                write!(f, "orq: pr #{number} {url} at {}", head.as_str())
+            }
+            Self::FixStarted {
+                role,
+                reason,
+                round,
+                cap,
+                head,
+            } => write!(
+                f,
+                "orq: fix started: {role} ({} round {round} of {cap}) at {}",
+                reason.name(),
+                head.as_str()
+            ),
+            Self::FixCommitted { head } => write!(f, "orq: fix committed at {}", head.as_str()),
+            Self::SetAside {
+                stash: Some(stash),
+                report,
+            } => write!(
+                f,
+                "orq: set aside: stash {}; report kept at {report}",
+                stash.as_str()
+            ),
+            Self::SetAside {
+                stash: None,
+                report,
+            } => write!(
+                f,
+                "orq: set aside: nothing to stash; report kept at {report}"
+            ),
+            Self::RedRepaired { lock, head } => {
+                write!(f, "orq: red repaired: lock {lock} at {head}")
+            }
+            Self::Restored { stash } => write!(f, "orq: restored: stash {}", stash.as_str()),
+            Self::WorktreeCreated {
+                worktree,
+                branch,
+                base: Some(base),
+            } => write!(
+                f,
+                "orq: worktree {worktree} created for {branch} from {base}"
+            ),
+            Self::WorktreeCreated {
+                worktree,
+                branch,
+                base: None,
+            } => write!(f, "orq: worktree {worktree} created for {branch}"),
+            Self::WorktreeReused { worktree, branch } => {
+                write!(f, "orq: worktree {worktree} reused for {branch}")
+            }
+            Self::WorktreeLeft { line, .. } | Self::Line(line) => f.write_str(line),
+        }
     }
 }
+/// A repair the interrupt refusal names: the stash, the report and, once the RED is
+/// repaired, its commit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RepairState {
     pub stash: Option<Sha>,
     pub report: String,
     pub repaired: Option<Sha>,
 }
+/// What a run's events say so far, for the interrupt refusals. `Line`s change nothing.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RunState {
-    _private: (),
+    branch: Option<String>,
+    pr_stage: Option<Option<(u64, String)>>,
+    fix_round: Option<Sha>,
+    repair: Option<RepairState>,
+    worktree: Option<(String, String)>,
 }
 impl RunState {
-    pub fn apply(&mut self, _event: &RunEvent) {}
+    /// Folds one event into the state.
+    pub fn apply(&mut self, event: &RunEvent) {
+        match event {
+            RunEvent::WorktreeCreated {
+                worktree, branch, ..
+            }
+            | RunEvent::WorktreeReused { worktree, branch } => {
+                self.worktree = Some((worktree.clone(), branch.clone()));
+            }
+            RunEvent::WorktreeLeft {
+                worktree,
+                removed: true,
+                ..
+            } => {
+                if self.worktree.as_ref().is_some_and(|(w, _)| w == worktree) {
+                    self.worktree = None;
+                }
+            }
+            RunEvent::SetAside { stash, report } => {
+                self.repair = Some(RepairState {
+                    stash: *stash,
+                    report: report.clone(),
+                    repaired: None,
+                });
+            }
+            RunEvent::Restored { .. } | RunEvent::GreenStarted { .. } => self.repair = None,
+            RunEvent::RedRepaired { head, .. } => {
+                if let (Some(repair), Some(head)) = (self.repair.as_mut(), Sha::parse(head)) {
+                    repair.repaired = Some(head);
+                }
+            }
+            RunEvent::BranchCreated { branch, .. } => self.branch = Some(branch.clone()),
+            RunEvent::Resuming { phase, branch, .. } => {
+                self.branch = Some(branch.clone());
+                if phase == "pr" {
+                    self.pr_stage = Some(None);
+                }
+            }
+            RunEvent::PrStarted { .. } => {
+                if !matches!(self.pr_stage, Some(Some(_))) {
+                    self.pr_stage = Some(None);
+                }
+            }
+            RunEvent::PrRead { number, url, .. } => {
+                self.pr_stage = Some(Some((*number, url.clone())));
+            }
+            RunEvent::FixStarted { head, .. } => self.fix_round = Some(*head),
+            RunEvent::FixCommitted { .. } => self.fix_round = None,
+            RunEvent::WorktreeLeft { .. } | RunEvent::Line(_) => {}
+        }
+    }
+    /// The run's branch, once created or resumed.
     pub fn branch(&self) -> Option<&str> {
-        None
+        self.branch.as_deref()
     }
+    /// `None` before `shipcraft pr` started; `Some(None)` started with no PR read; then the PR.
     pub fn pr_stage(&self) -> Option<Option<(u64, &str)>> {
-        None
+        self.pr_stage
+            .as_ref()
+            .map(|pr| pr.as_ref().map(|(n, url)| (*n, url.as_str())))
     }
+    /// The head a fix round started at, until the fix commits.
     pub fn fix_round(&self) -> Option<Sha> {
-        None
+        self.fix_round
     }
+    /// The repair kept since a set-aside, until a restore or a GREEN start.
     pub fn repair(&self) -> Option<&RepairState> {
-        None
+        self.repair.as_ref()
     }
+    /// The worktree and its branch, until the worktree is removed.
     pub fn worktree(&self) -> Option<(&str, &str)> {
-        None
+        self.worktree
+            .as_ref()
+            .map(|(w, b)| (w.as_str(), b.as_str()))
     }
 }

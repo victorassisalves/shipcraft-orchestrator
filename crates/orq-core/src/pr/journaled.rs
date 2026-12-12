@@ -50,6 +50,7 @@ pub fn run_journaled(
     ports: &JournalPorts<'_>,
     progress: &mut dyn FnMut(&str),
 ) -> Result<ItemRun, Refusal> {
+    let progress = &mut |event: &RunEvent| progress(&event.to_string());
     locked(project, item, ports, |plan, _git_dir| {
         journaled(plan, base, timeout, poll, ports, progress)
     })
@@ -125,7 +126,7 @@ fn journaled(
     timeout: Duration,
     poll: Duration,
     ports: &JournalPorts<'_>,
-    progress: &mut dyn FnMut(&str),
+    progress: &mut dyn FnMut(&RunEvent),
 ) -> Result<ItemRun, Refusal> {
     let (read, _) = open_journal(ports, progress)?;
     let id = plan.item().id().to_owned();
@@ -143,7 +144,7 @@ fn journaled(
 /// dir it read, for item 015's CI record (no second `VcsDirs` call).
 fn open_journal(
     ports: &JournalPorts<'_>,
-    progress: &mut dyn FnMut(&str),
+    progress: &mut dyn FnMut(&RunEvent),
 ) -> Result<(JournalRead, PathBuf), Refusal> {
     let before = Stage::BeforeBranch;
     let common = ports.dirs.common_dir().map_err(|e| before.tool(e))?;
@@ -160,10 +161,10 @@ fn open_journal(
         Err(error) => return Err(before.tool(error)),
     };
     for n in read.skipped() {
-        progress(&format!(
+        progress(&RunEvent::Line(format!(
             "orq: journal: skipped line {n} of {}: not a row orq reads",
             safe(read.path())
-        ));
+        )));
     }
     Ok((read, common))
 }
@@ -350,7 +351,7 @@ impl<'j> JournalRows<'j> {
         path: &str,
         red: Option<(&str, Option<Sha>)>,
         fix: Option<(&FixEvidence, u8, u8)>,
-        progress: &mut dyn FnMut(&str),
+        progress: &mut dyn FnMut(&RunEvent),
     ) -> Result<Option<String>, Refusal> {
         let extra = match fix {
             Some((evidence, round, cap)) => PackExtra::Fix(evidence, round, cap),
@@ -374,7 +375,7 @@ impl<'j> JournalRows<'j> {
         path: &str,
         red: Option<(&str, Option<Sha>)>,
         extra: PackExtra<'_>,
-        progress: &mut dyn FnMut(&str),
+        progress: &mut dyn FnMut(&RunEvent),
     ) -> Result<Option<String>, PackStop> {
         let Some(ctx) = &self.fix else {
             return Ok(None);
@@ -453,10 +454,10 @@ impl<'j> JournalRows<'j> {
         // 5 and 6. Kept, then shown.
         let kept = store.keep(&common_dir, &self.item, &pack).map_err(refuse)?;
         let version = pack.version();
-        progress(&format!(
+        progress(&RunEvent::Line(format!(
             "orq: pack {version} for {name}: {}",
             safe(&kept.display().to_string())
-        ));
+        )));
         let guides = pack
             .guides()
             .into_iter()
@@ -468,7 +469,7 @@ impl<'j> JournalRows<'j> {
 
     /// Step 6: the open attempt's end row after a refusal, `failed` or `refused` (choice 9).
     /// A row that cannot be appended gets a notice; the phase's refusal stands.
-    fn close(&mut self, progress: &mut dyn FnMut(&str)) {
+    fn close(&mut self, progress: &mut dyn FnMut(&RunEvent)) {
         let Some(Open { key, end, repaired }) = self.open.take() else {
             return;
         };
@@ -495,13 +496,13 @@ impl<'j> JournalRows<'j> {
                     format!("{program} is not installed or not on PATH")
                 }
             };
-            progress(&format!(
+            progress(&RunEvent::Line(format!(
                 "orq: journal: the end row of {} attempt {} of item {} was not written: {}",
                 key.phase().name(),
                 key.attempt(),
                 key.item(),
                 safe(&detail)
-            ));
+            )));
         }
     }
 }
@@ -560,7 +561,7 @@ impl Rows for JournalRows<'_> {
         spec: &ItemSpec,
         path: &str,
         red: Option<(&str, Option<Sha>)>,
-        progress: &mut dyn FnMut(&str),
+        progress: &mut dyn FnMut(&RunEvent),
     ) -> Result<Option<String>, Refusal> {
         self.make_pack(kind, spec, path, red, None, progress)
     }
@@ -583,7 +584,7 @@ impl Rows for JournalRows<'_> {
         Ok(())
     }
 
-    fn draft_end(&mut self, end: DraftEnd, progress: &mut dyn FnMut(&str)) {
+    fn draft_end(&mut self, end: DraftEnd, progress: &mut dyn FnMut(&RunEvent)) {
         let Some(key) = self.draft.take() else {
             return;
         };
@@ -601,10 +602,10 @@ impl Rows for JournalRows<'_> {
         if let (Some(text), Some((store, common_dir))) = (readings, store) {
             match store.keep_readings(&common_dir, &self.item, key.attempt(), &text) {
                 Ok(path) => join = join.with_readings(&path.to_string_lossy()),
-                Err(e) => progress(&format!(
+                Err(e) => progress(&RunEvent::Line(format!(
                     "orq: draft: readings not kept: {}",
                     error_detail(&e)
-                )),
+                ))),
             }
         }
         let mut row = AttemptEnd::new(key, self.wall.now(), result);
@@ -612,7 +613,10 @@ impl Rows for JournalRows<'_> {
             row = row.with_session(session);
         }
         if let Err(e) = self.append(JournalRow::End(row.with_join(join))) {
-            progress(&format!("orq: draft: no end row: {}", error_detail(&e)));
+            progress(&RunEvent::Line(format!(
+                "orq: draft: no end row: {}",
+                error_detail(&e)
+            )));
         }
     }
 }

@@ -34,6 +34,7 @@ pub fn run_resumable(
     ports: &ResumePorts<'_>,
     progress: &mut dyn FnMut(&str),
 ) -> Result<ItemRun, Refusal> {
+    let progress = &mut |event: &RunEvent| progress(&event.to_string());
     let settings = Resumed {
         ports: ports.journal.pr,
         base,
@@ -53,7 +54,7 @@ fn resumable(
     settings: &Resumed<'_>,
     ports: &ResumePorts<'_>,
     fix: Option<&FixPorts<'_>>,
-    progress: &mut dyn FnMut(&str),
+    progress: &mut dyn FnMut(&RunEvent),
 ) -> Result<ItemRun, Refusal> {
     let journal = ports.journal;
     let before = Stage::BeforeBranch;
@@ -81,11 +82,11 @@ fn resumable(
         journal.journal.append(&row).map_err(|e| before.tool(e))?;
         seen.push(row);
         let key = start.key();
-        progress(&format!(
+        progress(&RunEvent::Line(format!(
             "orq: journal: {} attempt {} of item {id} was left open; recorded as interrupted",
             key.phase().name(),
             key.attempt()
-        ));
+        )));
     }
 
     let mut rows = JournalRows::new(journal, &id, &seen).with_session_dir(git_dir);
@@ -125,11 +126,11 @@ fn resumable(
     if let Ok(run) = &result
         && let Err(e) = journal.journal.append_merge(run)
     {
-        progress(&format!(
+        progress(&RunEvent::Line(format!(
             "orq: journal: the merge of item {} is not recorded: {}",
             safe(run.item().id()),
             safe(&crate::status::tool(&e))
-        ));
+        )));
     }
     result
 }
@@ -157,7 +158,7 @@ fn resume(
     seen: &[JournalRow],
     settings: &Resumed<'_>,
     rows: &mut JournalRows<'_>,
-    progress: &mut dyn FnMut(&str),
+    progress: &mut dyn FnMut(&RunEvent),
 ) -> Result<ItemRun, Refusal> {
     let green = settings.ports.green;
     let (vcs, base) = (green.run.vcs, settings.base);
@@ -293,8 +294,12 @@ fn resume(
         (_, repairs::Guard::Repair(_)) => "repair",
         (decision, _) => phase_name(decision),
     };
-    progress(&format!("orq: item {id}: {}", spec.title()));
-    progress(&format!("orq: resuming item {id} at {phase} on {branch}"));
+    progress(&RunEvent::Line(format!("orq: item {id}: {}", spec.title())));
+    progress(&RunEvent::Resuming {
+        id: id.to_string(),
+        phase: phase.to_string(),
+        branch: branch.to_string(),
+    });
     // Item 037: after the redo commit, orq's entry is restored before the new GREEN; item 039:
     // before it, the repair resumes.
     let green_lock = match &decision {
@@ -384,9 +389,9 @@ fn merged_after_close(
     ports: &PrPorts<'_>,
     branch: &str,
     head_read: Option<String>,
-    progress: &mut dyn FnMut(&str),
+    progress: &mut dyn FnMut(&RunEvent),
 ) -> Option<PrDone> {
-    let failed = |why: &str, progress: &mut dyn FnMut(&str)| {
+    let failed = |why: &str, progress: &mut dyn FnMut(&RunEvent)| {
         merge_check_failed(branch, why, progress);
     };
     let text = match head_read {
@@ -416,11 +421,11 @@ fn merged_after_close(
 }
 
 /// Item 034 Behavior step 4's one line: a read the merge check needs failed.
-fn merge_check_failed(branch: &str, why: &str, progress: &mut dyn FnMut(&str)) {
-    progress(&format!(
+fn merge_check_failed(branch: &str, why: &str, progress: &mut dyn FnMut(&RunEvent)) {
+    progress(&RunEvent::Line(format!(
         "orq: could not check whether the PR of {branch} is merged: {}",
         safe(why)
-    ));
+    )));
 }
 
 /// A failed read's `<why>` (item 034 Behavior step 4).

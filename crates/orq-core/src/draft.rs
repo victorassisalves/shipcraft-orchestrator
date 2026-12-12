@@ -1,6 +1,6 @@
 //! Item 049: a draft GREEN beside the RED, in its own worktree, and the block's join.
 use crate::{
-    AttemptResult, DraftJoin, GreenPorts, JoinOutcome, Phase, PhasePrompt, Refusal, Role,
+    AttemptResult, DraftJoin, GreenPorts, JoinOutcome, Phase, PhasePrompt, Refusal, Role, RunEvent,
     SessionEnd, SessionRequest, ToolError, error_detail, session_how,
 };
 use std::{
@@ -265,11 +265,11 @@ pub(crate) enum Joined {
 }
 
 /// The kept line.
-fn kept(dir: &Path, reason: &str, progress: &mut dyn FnMut(&str)) {
+fn kept(dir: &Path, reason: &str, progress: &mut dyn FnMut(&RunEvent)) {
     let f = no_controls(&dir.display().to_string());
-    progress(&format!(
+    progress(&RunEvent::Line(format!(
         "orq: draft: kept {f}: {reason}; remove it with git worktree remove --force {f} once no process works in it and you no longer need its work"
-    ));
+    )));
 }
 
 /// The GREEN's role and the item's prompt parts, for the draft's request.
@@ -286,15 +286,15 @@ impl DraftPorts<'_> {
     pub(crate) fn start(
         &self,
         ask: &DraftAsk<'_>,
-        progress: &mut dyn FnMut(&str),
+        progress: &mut dyn FnMut(&RunEvent),
     ) -> Result<Started, String> {
         match self.try_start(ask, progress) {
             Ok(started) => {
-                progress(&format!(
+                progress(&RunEvent::Line(format!(
                     "orq: draft started: {} in {}",
                     ask.role,
                     no_controls(&started.dir.display().to_string())
-                ));
+                )));
                 Ok(started)
             }
             Err(detail) => {
@@ -307,7 +307,7 @@ impl DraftPorts<'_> {
     fn try_start(
         &self,
         ask: &DraftAsk<'_>,
-        progress: &mut dyn FnMut(&str),
+        progress: &mut dyn FnMut(&RunEvent),
     ) -> Result<Started, String> {
         let main = self.tree.main_checkout().map_err(|e| error_detail(&e))?;
         let mut name = main.file_name().unwrap_or_default().to_os_string();
@@ -362,21 +362,21 @@ impl DraftPorts<'_> {
     }
 
     /// The removal of `F`.
-    fn remove(&self, dir: &Path, progress: &mut dyn FnMut(&str)) {
+    fn remove(&self, dir: &Path, progress: &mut dyn FnMut(&RunEvent)) {
         let f = no_controls(&dir.display().to_string());
         match self.tree.remove_forced(dir) {
-            Ok(()) => progress(&format!("orq: draft: removed {f}")),
-            Err(e) => progress(&format!(
+            Ok(()) => progress(&RunEvent::Line(format!("orq: draft: removed {f}"))),
+            Err(e) => progress(&RunEvent::Line(format!(
                 "orq: draft: could not remove {f}: {}; once no process works in it (lsof -t +d {f} prints nothing), remove it with git worktree remove --force {f}",
                 error_detail(&e)
-            )),
+            ))),
         }
     }
 
     /// A refusal before the join: the draft stopped, `F` kept.
-    pub(crate) fn stop(&self, started: &Started, progress: &mut dyn FnMut(&str)) {
+    pub(crate) fn stop(&self, started: &Started, progress: &mut dyn FnMut(&RunEvent)) {
         self.runner.stop();
-        progress("orq: draft: stopped");
+        progress(&RunEvent::Line("orq: draft: stopped".to_owned()));
         kept(&started.dir, STOPPED, progress);
     }
 
@@ -386,16 +386,18 @@ impl DraftPorts<'_> {
         &self,
         started: &Started,
         at: &JoinAt<'_>,
-        progress: &mut dyn FnMut(&str),
+        progress: &mut dyn FnMut(&RunEvent),
     ) -> (Result<Joined, Refusal>, DraftEnd) {
-        progress("orq: draft: waiting for the draft session");
+        progress(&RunEvent::Line(
+            "orq: draft: waiting for the draft session".to_owned(),
+        ));
         let mut seen = Seen::default();
         let laid = match self.ready(started, at, progress, &mut seen) {
             Ok(laid) => laid,
             Err(reason) => {
-                progress(&format!(
+                progress(&RunEvent::Line(format!(
                     "orq: join: skipped: {reason}; the GREEN starts from the RED commit alone"
-                ));
+                )));
                 kept(&started.dir, "the join was skipped", progress);
                 let join = DraftJoin::new(JoinOutcome::Skipped).with_reason(&reason);
                 return (Ok(Joined::Skipped), seen.end(join));
@@ -411,7 +413,7 @@ impl DraftPorts<'_> {
         started: &Started,
         at: &JoinAt<'_>,
         laid: Ready,
-        progress: &mut dyn FnMut(&str),
+        progress: &mut dyn FnMut(&RunEvent),
     ) -> (Result<Joined, Refusal>, DraftJoin) {
         let Ready {
             staged,
@@ -454,12 +456,12 @@ impl DraftPorts<'_> {
                 return (Err(refusal), join);
             }
         };
-        progress(&format!(
+        progress(&RunEvent::Line(format!(
             "orq: join: {} path(s) laid over the RED commit, {} left marked as a conflict, {} left out",
             kept_paths.len(),
             conflicts.len(),
             left.len()
-        ));
+        )));
         let note = JoinNote::new(
             &kept_paths,
             &conflicts,
@@ -481,7 +483,7 @@ impl DraftPorts<'_> {
         &self,
         started: &Started,
         at: &JoinAt<'_>,
-        progress: &mut dyn FnMut(&str),
+        progress: &mut dyn FnMut(&RunEvent),
         seen: &mut Seen,
     ) -> Result<Ready, String> {
         let (dir, start, root) = (&started.dir, started.start.as_str(), at.root);
@@ -495,7 +497,7 @@ impl DraftPorts<'_> {
         })?;
         seen.session = Some(end.clone());
         let how = session_how(&end, at.timeout);
-        progress(&format!("orq: draft ended: {how}"));
+        progress(&RunEvent::Line(format!("orq: draft ended: {how}")));
         if end.timed_out() || end.exit_code() != Some(0) {
             return Err(format!("the draft session ended: {how}"));
         }
@@ -555,7 +557,7 @@ impl DraftPorts<'_> {
         started: &Started,
         committed: bool,
         left: &[String],
-        progress: &mut dyn FnMut(&str),
+        progress: &mut dyn FnMut(&RunEvent),
     ) {
         if !committed {
             kept(&started.dir, "no GREEN commit after the join", progress);
@@ -623,10 +625,10 @@ fn count(n: usize) -> u32 {
 }
 
 /// The `not started` line.
-pub(crate) fn not_started(detail: &str, progress: &mut dyn FnMut(&str)) {
-    progress(&format!(
+pub(crate) fn not_started(detail: &str, progress: &mut dyn FnMut(&RunEvent)) {
+    progress(&RunEvent::Line(format!(
         "orq: draft: not started: {detail}; the GREEN starts after the RED, as without --draft"
-    ));
+    )));
 }
 
 /// Item 050: the facts of a draft's end row in this run.

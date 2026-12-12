@@ -1,4 +1,4 @@
-use crate::{Areas, Clock, Refusal, Timestamp, ToolError};
+use crate::{Areas, Clock, Refusal, Timestamp, ToolError, WallClock};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -200,4 +200,17 @@ pub fn take_item_lock(
         clock.sleep(ITEM_LOCK_POLL);
     }
     unreachable!("the last try always returns")
+}
+
+/// Item 071: takes the item lock as `take_item_lock` does, with the holder's `since` read from
+/// `wall` at each try, right before that try's take.
+pub fn take_item_lock_now(
+    locks: &dyn ItemLocks,
+    clock: &dyn Clock,
+    wall: &dyn WallClock,
+    project: &str,
+    id: &str,
+    areas: &Areas,
+) -> Result<ItemLockGuard, Refusal> {
+    take_item_lock(locks, clock, project, id, areas, wall.now())
 }

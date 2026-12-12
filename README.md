@@ -40,7 +40,7 @@ These are the commands `orq` has today. Their lines and exit codes are in `docs/
 - `orq queue <file> [--once]` runs the queue file's Now items within its limits.
 - `orq status <file> [--json]` shows what runs, what waits and why. It is read-only.
 - `orq pending <file> [--json]` lists what waits for a person, with the evidence to decide. It is read-only.
-- `orq answer <file> <id> retry|hold` answers one entry of `orq pending`.
+- `orq answer <file> <id> retry|hold [--json]` answers one entry of `orq pending`. With `--json` it prints an `orq-answer` document.
 - `orq report <project> [<item>] [--json]` prints attempts, fix rounds, time, tokens and known cost per item.
 - `orq --version` prints the version.
 

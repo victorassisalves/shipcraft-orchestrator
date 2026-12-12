@@ -191,6 +191,7 @@ impl Fixture {
         let o = self.c.root.join("origin.git");
         fs::create_dir(&o).unwrap();
         self.c.git_ok(&o, &["init", "--bare", "-b", "main"]);
+        self.c.no_auto_maintenance_at(&o);
         self.c
             .git_ok(&self.p, &["push", o.to_str().unwrap(), "main"]);
         self.c
@@ -218,6 +219,7 @@ impl Fixture {
         let up = self.c.root.join("up");
         fs::create_dir(&up).unwrap();
         self.c.git_ok(&up, &["clone", o.to_str().unwrap(), "."]);
+        self.c.no_auto_maintenance_at(&up);
         // init_at's configuration, without reinitializing the clone.
         for (key, value) in [
             ("user.name", "t"),

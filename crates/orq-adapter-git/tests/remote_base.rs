@@ -86,12 +86,14 @@ impl Fixture {
             fs::create_dir(dir).unwrap();
         }
         f.sh(&f.o, &["init", "--bare", "-b", "main"]);
+        f.c.no_auto_maintenance_at(&f.o);
         f.c.init_at(&f.u);
         f.sh(&f.u, &["commit", "--allow-empty", "-m", "u1"]);
         f.sh(&f.u, &["push", f.o.to_str().unwrap(), "main"]);
         f.c.init_at(&f.x);
         f.sh(&f.x, &["commit", "--allow-empty", "-m", "x"]);
         f.sh(&f.p, &["clone", f.o.to_str().unwrap(), "."]);
+        f.c.no_auto_maintenance_at(&f.p);
         f.sh(&f.p, &["remote", "set-head", "origin", "-d"]);
         let shim = f.c.root.join("bin/git");
         fs::write(&shim, format!(r#"#!/bin/sh
@@ -217,6 +219,7 @@ fn base_state_reads_no_origin_unfetched_current_ahead_and_diverged_without_write
     let y = f.c.root.join("y");
     fs::create_dir(&y).unwrap();
     f.sh(&y, &["init", "-b", "trunk"]);
+    f.c.no_auto_maintenance_at(&y);
     f.sh(&y, &["commit", "--allow-empty", "-m", "y"]);
     f.sh(&y, &["remote", "add", "origin", f.o.to_str().unwrap()]);
     f.fetched(&y);
@@ -234,6 +237,7 @@ fn fetch_updates_only_remote_main_even_with_local_branch_refmap_and_tag_config()
     let p4 = f.c.root.join("p4");
     fs::create_dir(&p4).unwrap();
     f.sh(&p4, &["clone", f.o.to_str().unwrap(), "."]);
+    f.c.no_auto_maintenance_at(&p4);
     f.sh(&p4, &["remote", "set-head", "origin", "-d"]);
     f.sh(&p4, &["switch", "-c", "work"]);
     f.sh(
@@ -320,6 +324,7 @@ fn fetch_failures_keep_refs_and_report_first_fatal_line_and_no_origin_skips_fetc
     let nm = f.c.root.join("nomain.git");
     fs::create_dir(&nm).unwrap();
     f.sh(&nm, &["init", "--bare", "-b", "trunk"]);
+    f.c.no_auto_maintenance_at(&nm);
     f.sh(
         &f.u,
         &["push", nm.to_str().unwrap(), "main:refs/heads/trunk"],

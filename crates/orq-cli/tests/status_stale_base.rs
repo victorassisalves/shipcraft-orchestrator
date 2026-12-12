@@ -107,6 +107,7 @@ impl Fixture {
         fs::create_dir(f.c.root.join("tmp")).unwrap();
         fs::create_dir(&f.o).unwrap();
         f.c.git_ok(&f.o, &["init", "--bare", "-b", "main"]);
+        f.c.no_auto_maintenance_at(&f.o);
         f.c.init_at(&f.p1);
         for (id, area) in [("901", "a"), ("902", "b")] {
             f.item(&f.p1, id, area);
@@ -178,6 +179,7 @@ impl Fixture {
     fn clone_at(&self, p: &Path) {
         fs::create_dir(p).unwrap();
         self.c.git_ok(p, &["clone", self.o.to_str().unwrap(), "."]);
+        self.c.no_auto_maintenance_at(p);
         for (key, value) in [
             ("user.name", "t"),
             ("user.email", "t@example.invalid"),

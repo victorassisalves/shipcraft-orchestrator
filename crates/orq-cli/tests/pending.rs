@@ -260,6 +260,7 @@ impl Fixture {
         let origin = self.c.root.join("origin.git");
         fs::create_dir(&origin).unwrap();
         self.c.git_ok(&origin, &["init", "--bare", "-b", "main"]);
+        self.c.no_auto_maintenance_at(&origin);
         self.c
             .git_ok(&self.p1, &["push", origin.to_str().unwrap(), "main"]);
         self.c.git_ok(
@@ -270,6 +271,7 @@ impl Fixture {
         fs::create_dir(&up).unwrap();
         self.c
             .git_ok(&up, &["clone", origin.to_str().unwrap(), "."]);
+        self.c.no_auto_maintenance_at(&up);
         for (k, v) in [
             ("user.name", "t"),
             ("user.email", "t@example.invalid"),

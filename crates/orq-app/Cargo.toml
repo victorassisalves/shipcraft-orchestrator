@@ -9,6 +9,11 @@ publish.workspace = true
 orq-core = { path = "../orq-core" }
 orq-adapter-git = { path = "../orq-adapter-git" }
 orq-adapter-item-files = { path = "../orq-adapter-item-files" }
+orq-adapter-agent = { path = "../orq-adapter-agent" }
+orq-adapter-journal = { path = "../orq-adapter-journal" }
+orq-adapter-notify = { path = "../orq-adapter-notify" }
+orq-adapter-shipcraft = { path = "../orq-adapter-shipcraft" }
+orq-platform = { path = "../orq-platform" }
 serde_json = "1"
 
 [dev-dependencies]

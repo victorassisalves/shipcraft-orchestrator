@@ -319,6 +319,59 @@ pub mod refusal_code {
     /// The usage document's code (choice 7); no `Refusal` carries it.
     pub const USAGE: &str = "usage";
 }
+/// Item 093: the closed set of refusal codes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum RefusalCode {
+    Refused,
+    ArgumentNotUtf8,
+    QueueFileMissing,
+    QueueFileUnreadable,
+    QueueFileInvalid,
+    QueueFileInsideProject,
+    GitMissing,
+    GitFailed,
+    JournalUnreadable,
+    JournalMissing,
+    ReportItemUnknown,
+    AnswerInAgentSession,
+    AnswersUnusable,
+    AnswerIdUnknown,
+    AnswerChoiceNotTaken,
+    CommandDeadline,
+}
+impl RefusalCode {
+    pub const ALL: &'static [RefusalCode] = &[
+        Self::Refused,
+        Self::ArgumentNotUtf8,
+        Self::QueueFileMissing,
+        Self::QueueFileUnreadable,
+        Self::QueueFileInvalid,
+        Self::QueueFileInsideProject,
+        Self::GitMissing,
+        Self::GitFailed,
+        Self::JournalUnreadable,
+        Self::JournalMissing,
+        Self::ReportItemUnknown,
+        Self::AnswerInAgentSession,
+        Self::AnswersUnusable,
+        Self::AnswerIdUnknown,
+        Self::AnswerChoiceNotTaken,
+        Self::CommandDeadline,
+    ];
+    pub fn as_str(self) -> &'static str {
+        ""
+    }
+    pub fn from_name(_name: &str) -> Option<RefusalCode> {
+        None
+    }
+}
+impl std::fmt::Display for RefusalCode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 /// Item 082: the keys of a refusal's `args`; a key's meaning never changes.
 pub mod refusal_arg {
     pub const ARGUMENT: &str = "argument";
@@ -356,6 +409,15 @@ impl RefusalMeta {
     }
 }
 impl Refusal {
+    /// Item 093: the refusal's kind.
+    pub fn kind(&self) -> RefusalCode {
+        RefusalCode::Refused
+    }
+    /// Item 093: the refusal with the given kind.
+    pub fn with_kind(self, _kind: RefusalCode) -> Refusal {
+        self
+    }
+
     /// Item 082: the refusal with `code` in place of its code; the text does not change.
     pub fn with_code(mut self, code: &'static str) -> Refusal {
         self.meta.code = code;

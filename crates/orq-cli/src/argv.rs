@@ -1,7 +1,7 @@
 //! Decoding argv (item 057): an argument that is not UTF-8 gets usage or a refusal, never a
 //! panic. The program name is skipped without being decoded.
 
-use orq_core::Refusal;
+use orq_core::{Refusal, refusal_arg, refusal_code};
 use std::ffi::OsString;
 use std::os::unix::ffi::OsStrExt;
 use std::process::ExitCode;
@@ -23,14 +23,20 @@ pub(crate) fn decode(args: impl IntoIterator<Item = OsString>) -> Result<Vec<Str
     let command = if bad == 0 { None } else { args[0].to_str() };
     let arg = &args[bad];
     let flag = arg.as_bytes().first() == Some(&b'-');
+    // Item 082: under `--json` of the four commands that take it, usage and the refusal
+    // are the `orq-error` document.
+    let json = matches!(command, Some("report" | "status" | "pending" | "answer"))
+        && args[1..].iter().any(|arg| arg.as_bytes() == b"--json");
     Err(match command {
         Some("run") if flag && !run_path_flag(arg.as_bytes()) => crate::usage(),
-        Some("report") if flag => crate::report_usage(),
-        Some("status") if flag => crate::status_usage(),
+        Some("report") if flag => crate::report_usage(json),
+        Some("status") if flag => crate::status_usage(json),
         Some("queue") if flag => crate::queue_usage(),
-        Some("pending") if flag => crate::pending::usage(),
-        Some("answer") if flag => crate::answer::usage(),
-        Some("run" | "report" | "status" | "queue" | "pending" | "answer") => refuse(arg),
+        Some("pending") if flag => crate::pending::usage(json),
+        Some("answer") if flag => crate::answer::usage(json),
+        Some(command @ ("run" | "report" | "status" | "queue" | "pending" | "answer")) => {
+            refuse(command, json, arg)
+        }
         _ => crate::usage(),
     })
 }
@@ -41,9 +47,10 @@ fn run_path_flag(arg: &[u8]) -> bool {
     arg.contains(&b'=') && (name == b"--queue" || name == b"--notify")
 }
 
-fn refuse(arg: &OsString) -> ExitCode {
+fn refuse(command: &str, json: bool, arg: &OsString) -> ExitCode {
     let shown = arg.to_string_lossy();
-    let refusal = Refusal::new("orq", &format!("argument {shown} is not UTF-8"), WHY, NEXT);
-    crate::say(refusal);
-    ExitCode::from(1)
+    let refusal = Refusal::new("orq", &format!("argument {shown} is not UTF-8"), WHY, NEXT)
+        .with_code(refusal_code::ARGUMENT_NOT_UTF8)
+        .with_arg(refusal_arg::ARGUMENT, &shown);
+    crate::refuse(command, json, &refusal)
 }

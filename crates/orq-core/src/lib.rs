@@ -279,14 +279,105 @@ impl ProjectStatus {
     }
 }
 
+/// Item 082: the codes a `Refusal` carries, one per kind; snake_case ASCII, never renamed,
+/// and a case that prints one keeps it.
+pub mod refusal_code {
+    pub const REFUSED: &str = "refused";
+    pub const ARGUMENT_NOT_UTF8: &str = "argument_not_utf8";
+    pub const QUEUE_FILE_MISSING: &str = "queue_file_missing";
+    pub const QUEUE_FILE_UNREADABLE: &str = "queue_file_unreadable";
+    pub const QUEUE_FILE_INVALID: &str = "queue_file_invalid";
+    pub const QUEUE_FILE_INSIDE_PROJECT: &str = "queue_file_inside_project";
+    pub const GIT_MISSING: &str = "git_missing";
+    pub const GIT_FAILED: &str = "git_failed";
+    pub const JOURNAL_UNREADABLE: &str = "journal_unreadable";
+    pub const JOURNAL_MISSING: &str = "journal_missing";
+    pub const REPORT_ITEM_UNKNOWN: &str = "report_item_unknown";
+    pub const ANSWER_IN_AGENT_SESSION: &str = "answer_in_agent_session";
+    pub const ANSWERS_UNUSABLE: &str = "answers_unusable";
+    pub const ANSWER_ID_UNKNOWN: &str = "answer_id_unknown";
+    pub const ANSWER_CHOICE_NOT_TAKEN: &str = "answer_choice_not_taken";
+    /// The usage document's code (choice 7); no `Refusal` carries it.
+    pub const USAGE: &str = "usage";
+}
+/// Item 082: the keys of a refusal's `args`; a key's meaning never changes.
+pub mod refusal_arg {
+    pub const ARGUMENT: &str = "argument";
+    pub const FILE: &str = "file";
+    pub const JOURNAL: &str = "journal";
+    pub const ID: &str = "id";
+    pub const CHOICE: &str = "choice";
+    pub const ACTION: &str = "action";
+    pub const ITEM: &str = "item";
+}
+pub const ERROR_SCHEMA: &str = "orq-error";
+pub const ERROR_VERSION: u32 = 1;
+
 /// A refusal: `<by> refused: <what>`, then `Why: …`, then `Next: …`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Refusal {
     by: String,
     what: String,
     text: String,
+    /// Item 082: boxed, so a `Result` that carries a refusal stays small.
+    meta: Box<RefusalMeta>,
+}
+/// Item 082: a refusal's code and the values it cites.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct RefusalMeta {
+    code: &'static str,
+    args: Vec<(&'static str, String)>,
+}
+impl RefusalMeta {
+    fn new() -> Box<RefusalMeta> {
+        Box::new(RefusalMeta {
+            code: refusal_code::REFUSED,
+            args: Vec::new(),
+        })
+    }
 }
 impl Refusal {
+    /// Item 082: the refusal with `code` in place of its code; the text does not change.
+    pub fn with_code(mut self, code: &'static str) -> Refusal {
+        self.meta.code = code;
+        self
+    }
+    /// Item 082: the refusal's code, `refusal_code::REFUSED` unless a site gave one.
+    pub fn code(&self) -> &str {
+        self.meta.code
+    }
+    /// Item 082: the refusal with `key` cited as `value` folded to one line; a later call
+    /// with the same key replaces the value. The text does not change.
+    pub fn with_arg(mut self, key: &'static str, value: &str) -> Refusal {
+        let value = one_line(value);
+        match self.meta.args.iter_mut().find(|(k, _)| *k == key) {
+            Some((_, v)) => *v = value,
+            None => self.meta.args.push((key, value)),
+        }
+        self
+    }
+    /// Item 082: the values the refusal cites, in the order first added.
+    pub fn args(&self) -> &[(&'static str, String)] {
+        &self.meta.args
+    }
+    /// Item 082: the rest of the first line that starts with "Why: ".
+    pub fn why(&self) -> &str {
+        self.text
+            .lines()
+            .skip(1)
+            .find_map(|line| line.strip_prefix("Why: "))
+            .unwrap_or("")
+    }
+    /// Item 082: the rest of the first line after the Why line that starts with "Next: ".
+    pub fn next(&self) -> &str {
+        let mut lines = self.text.lines().skip(1);
+        if !lines.by_ref().any(|line| line.starts_with("Why: ")) {
+            return "";
+        }
+        lines
+            .find_map(|line| line.strip_prefix("Next: "))
+            .unwrap_or("")
+    }
     /// orq's own: "<by> refused: <what>\nWhy: <why>\nNext: <next>".
     /// Each line break inside `what`, `why` or `next` becomes a single space (each line
     /// trimmed, blank lines dropped), so the text is always exactly three lines.
@@ -296,6 +387,7 @@ impl Refusal {
             by: by.into(),
             text: format!("{by} refused: {what}\nWhy: {why}\nNext: {next}"),
             what,
+            meta: RefusalMeta::new(),
         }
     }
     /// A tool's refusal kept as text. `None` unless the first line is "<by> refused: <what>",
@@ -314,6 +406,7 @@ impl Refusal {
             by: by.into(),
             what: what.into(),
             text: text.into(),
+            meta: RefusalMeta::new(),
         })
     }
     pub fn by(&self) -> &str {

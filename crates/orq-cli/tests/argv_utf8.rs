@@ -223,12 +223,14 @@ fn non_utf8_status_pending_and_report_arguments_are_refused() {
         check(&temp, &[command, b"q\xff.toml"], 1, &not_utf8("q�.toml"));
     }
     check(&temp, &[b"report", b"proj\xff"], 1, &not_utf8("proj�"));
-    check(
-        &temp,
-        &[b"report", b"proj\xff", b"--json"],
-        1,
-        &not_utf8("proj�"),
-    );
+    let out = invoke(&temp, &[os(b"report"), os(b"proj\xff"), os(b"--json")]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stderr.is_empty(), "{out:?}");
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["schema"], "orq-error");
+    assert_eq!(v["code"], "argument_not_utf8");
+    assert_eq!(v["command"], "report");
+    assert_eq!(v["text"], not_utf8("proj�").trim_end_matches('\n'));
     check(&temp, &[b"report", b"proj", b"0\xff2"], 1, &not_utf8("0�2"));
 }
 #[test]

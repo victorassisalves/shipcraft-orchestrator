@@ -5,8 +5,8 @@
 use orq_adapter_git::GitCli;
 use orq_adapter_item_files::{ItemFiles, QueueFile};
 use orq_core::{
-    ItemSource, PENDING_SCHEMA, PENDING_VERSION, PendingEntry, PendingEvidence, PendingView, Phase,
-    QueueSource, Timestamp, ToolError, VcsDirs, pending_view,
+    ItemSource, PENDING_SCHEMA, PENDING_VERSION, PendingAnswer, PendingChoice, PendingEntry,
+    PendingEvidence, PendingView, Phase, QueueSource, Timestamp, ToolError, VcsDirs, pending_view,
 };
 use serde_json::{Value, json};
 use std::fs::File;
@@ -83,26 +83,23 @@ impl PendingEvidence for EvidenceFiles {
 }
 
 pub(crate) fn pending(args: &[String]) -> ExitCode {
-    let mut json = false;
+    let json = args.iter().any(|arg| arg == "--json");
     let mut positional = Vec::new();
     for arg in args {
         if arg == "--json" {
-            json = true;
+            continue;
         } else if arg.starts_with('-') {
-            return usage();
+            return usage(json);
         } else {
             positional.push(arg.as_str());
         }
     }
     let [file] = positional[..] else {
-        return usage();
+        return usage(json);
     };
     let spec = match QueueFile::new().read(Path::new(file)) {
         Ok(spec) => spec,
-        Err(refused) => {
-            crate::say(refused.refusal());
-            return ExitCode::from(1);
-        }
+        Err(refused) => return crate::refuse("pending", json, refused.refusal()),
     };
     let view = crate::queue_view(&spec);
     let program = std::env::current_exe()
@@ -121,9 +118,8 @@ pub(crate) fn pending(args: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-pub(crate) fn usage() -> ExitCode {
-    crate::say(PENDING_USAGE);
-    ExitCode::from(2)
+pub(crate) fn usage(json: bool) -> ExitCode {
+    crate::usage_error("pending", json, PENDING_USAGE)
 }
 
 fn path_json(path: Option<&Path>) -> Value {
@@ -164,13 +160,23 @@ fn entry_json(entry: &PendingEntry) -> Value {
             "label": decision.label(),
             "text": decision.text(),
         })).collect::<Vec<_>>(),
-        "answer": entry.answer().map_or(Value::Null, |answer| json!({
-            "id": answer.id(),
-            "choice": answer.choice().name(),
-            "at_row": answer.at_row().map(|at| at.to_string()),
-            "at": answer.at().to_string(),
-        })),
+        "answer": entry.answer().map_or(Value::Null, answer_json),
         "held": entry.held(),
+        "answers": entry
+            .answer_choices()
+            .into_iter()
+            .map(PendingChoice::name)
+            .collect::<Vec<_>>(),
+    })
+}
+
+/// The `answer` object of an entry, and of the `orq-answer` document (item 082).
+pub(crate) fn answer_json(answer: &PendingAnswer) -> Value {
+    json!({
+        "id": answer.id(),
+        "choice": answer.choice().name(),
+        "at_row": answer.at_row().map(|at| at.to_string()),
+        "at": answer.at().to_string(),
     })
 }
 

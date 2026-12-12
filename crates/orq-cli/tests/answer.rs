@@ -234,7 +234,7 @@ const T2: &str = "2026-01-05T10:10:00.000Z";
 const A: &str = "2026-01-05T11:00:00.000Z";
 const A1: &str = "2026-01-05T11:01:00.000Z";
 const ID: &str = "p1/901/refused/red-1";
-const USAGE: &str = "orq: usage: orq answer <file> <id> retry|hold\n";
+const USAGE: &str = "orq: usage: orq answer <file> <id> retry|hold [--json]\n";
 impl Fixture {
     fn refused(name: &str) -> Self {
         let f = Self::new(name);
@@ -346,7 +346,18 @@ fn usage_errors_read_and_write_nothing() {
         vec!["answer", q, ID, "maybe"],
         vec!["answer", q, ID, "Retry"],
     ] {
-        rejected(&f.command(&args).output().unwrap(), 2, USAGE);
+        let out = f.command(&args).output().unwrap();
+        if args.contains(&"--json") {
+            assert_eq!(out.status.code(), Some(2));
+            assert!(out.stderr.is_empty(), "{out:?}");
+            let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+            assert_eq!(v["schema"], "orq-error");
+            assert_eq!(v["command"], "answer");
+            assert_eq!(v["code"], "usage");
+            assert_eq!(v["text"], USAGE.trim_end_matches('\n'));
+        } else {
+            rejected(&out, 2, USAGE);
+        }
         assert!(!f.f.exists());
     }
     rejected(

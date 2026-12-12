@@ -348,8 +348,16 @@ fn queue_refusal_matches_queue_source_without_writes() {
             }
             let out = f.command(&args).output().unwrap();
             assert_eq!(out.status.code(), Some(1), "{out:?}");
-            assert!(out.stdout.is_empty());
-            assert_eq!(text(&out.stderr), format!("{refusal}\n"));
+            if j {
+                assert!(out.stderr.is_empty(), "{out:?}");
+                let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+                assert_eq!(v["schema"], "orq-error");
+                assert_eq!(v["command"], "pending");
+                assert_eq!(v["text"], refusal);
+            } else {
+                assert!(out.stdout.is_empty());
+                assert_eq!(text(&out.stderr), format!("{refusal}\n"));
+            }
         }
     }
     assert!(!f.f.exists());

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-const ANSWER_USAGE: &str = "orq: usage: orq answer <file> <id> retry|hold\n";
+const ANSWER_USAGE: &str = "orq: usage: orq answer <file> <id> retry|hold [--json]\n";
 
 struct Temp {
     root: PathBuf,

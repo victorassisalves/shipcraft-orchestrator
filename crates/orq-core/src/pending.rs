@@ -4,6 +4,8 @@ use crate::*;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+pub const ANSWER_SCHEMA: &str = "orq-answer";
+pub const ANSWER_VERSION: u32 = 1;
 pub const PENDING_SCHEMA: &str = "orq-pending";
 pub const PENDING_VERSION: u32 = 1;
 
@@ -235,6 +237,13 @@ pub struct PendingEntry {
     at_row: Option<Timestamp>,
 }
 impl PendingEntry {
+    /// Item 082: the choices `orq answer` takes for this entry, in the order Retry, Hold.
+    pub fn answer_choices(&self) -> Vec<PendingChoice> {
+        [PendingChoice::Retry, PendingChoice::Hold]
+            .into_iter()
+            .filter(|choice| takes(self.action(), *choice))
+            .collect()
+    }
     /// Item 066: the PR the queue log's last run names.
     pub fn pr(&self) -> Option<(u64, &str)> {
         self.pr.as_ref().map(|(n, url)| (*n, url.as_str()))
@@ -860,9 +869,12 @@ pub fn pending_answer(
                 "orq pending {file} lists no entry with this id now; an entry leaves the list when its wait ends, and a new journal row gives it a new id"
             ),
             &format!("run orq pending {file} and answer an id it lists"),
-        ));
+        )
+        .with_code(crate::refusal_code::ANSWER_ID_UNKNOWN)
+        .with_arg(crate::refusal_arg::ID, id)
+        .with_arg(crate::refusal_arg::FILE, &file));
     };
-    if !takes(entry.action(), choice) {
+    if !entry.answer_choices().contains(&choice) {
         return Err(Refusal::new(
             "orq",
             &format!("{id} takes no answer {}", choice.name()),
@@ -871,7 +883,12 @@ pub fn pending_answer(
                 entry.action()
             ),
             &format!("do what its next line in orq pending {file} says"),
-        ));
+        )
+        .with_code(crate::refusal_code::ANSWER_CHOICE_NOT_TAKEN)
+        .with_arg(crate::refusal_arg::ID, id)
+        .with_arg(crate::refusal_arg::CHOICE, choice.name())
+        .with_arg(crate::refusal_arg::ACTION, entry.action())
+        .with_arg(crate::refusal_arg::FILE, &file));
     }
     Ok(PendingAnswer::new(id, entry.at_row(), choice, at))
 }
@@ -888,6 +905,7 @@ pub fn pending_answer_session_refusal(marker: &str) -> Refusal {
             "answer from your own shell, outside every agent session; if this shell is not one, run unset {marker}, then run orq answer again"
         ),
     )
+    .with_code(crate::refusal_code::ANSWER_IN_AGENT_SESSION)
 }
 
 /// Item 069: the answers file of the queue file `file` cannot be read or written.
@@ -901,6 +919,8 @@ pub fn pending_answer_store_refusal(file: &Path, error: &ToolError) -> Refusal {
             "fix what the Why line says (orq keeps the answers of {file} in {file}.orq/{PENDING_ANSWERS_FILE}), then run orq answer again"
         ),
     )
+    .with_code(crate::refusal_code::ANSWERS_UNUSABLE)
+    .with_arg(crate::refusal_arg::FILE, &file)
 }
 
 /// Item 069: what `orq answer` prints once the answer is written.

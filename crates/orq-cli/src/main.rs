@@ -321,6 +321,7 @@ fn run(args: &[String]) -> ExitCode {
             notify,
         };
         let options = RunOptions {
+            lock_ends_with_run: false,
             pack,
             ci_cap,
             review_cap,

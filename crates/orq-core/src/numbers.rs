@@ -625,9 +625,9 @@ impl fmt::Display for Numbers {
 fn tool_refusal(error: ToolError, failed: impl FnOnce(String, String) -> Refusal) -> Refusal {
     let timed_out = error.timed_out();
     let refusal = match error {
-        ToolError::Failed { what, detail } | ToolError::TimedOut { what, detail } => {
-            failed(what, detail)
-        }
+        ToolError::Failed { what, detail }
+        | ToolError::TimedOut { what, detail }
+        | ToolError::Cancelled { what, detail } => failed(what, detail),
         ToolError::Missing { program } => Refusal::new(
             "orq",
             &format!("{} is not installed or not on PATH", shown(&program)),

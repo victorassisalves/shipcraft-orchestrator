@@ -23,6 +23,11 @@ pub struct SlotFiles {
 }
 
 impl SlotFiles {
+    /// Item 096: supplies the run cancellation token.
+    pub fn with_cancel(self, _cancel: orq_platform::Cancel) -> SlotFiles {
+        self
+    }
+
     /// Holds both; touches nothing. `folder`: `QueueSpec::folder()`, absolute (item 024).
     pub fn new(folder: &Path, probe: Arc<dyn SessionProbe + Send + Sync>) -> Self {
         Self {

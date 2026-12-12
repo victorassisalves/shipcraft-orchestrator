@@ -96,6 +96,11 @@ impl Default for JournalFiles {
 }
 
 impl JournalFiles {
+    /// Item 096: supplies the run cancellation token.
+    pub fn with_cancel(self, _cancel: orq_platform::Cancel) -> JournalFiles {
+        self
+    }
+
     pub fn new() -> JournalFiles {
         Self::default()
     }

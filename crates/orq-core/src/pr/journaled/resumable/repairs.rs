@@ -131,7 +131,9 @@ fn stash_message(id: &str, attempt: u32) -> String {
 fn port_stop(error: ToolError, next: &str, progress: &mut dyn FnMut(&RunEvent)) -> Refusal {
     let timed_out = error.timed_out();
     let refusal = match error {
-        ToolError::Failed { what, detail } | ToolError::TimedOut { what, detail } => Refusal::new(
+        ToolError::Failed { what, detail }
+        | ToolError::TimedOut { what, detail }
+        | ToolError::Cancelled { what, detail } => Refusal::new(
             "orq",
             &format!("{what} failed during the wrong-test repair"),
             &safe(&detail),

@@ -616,9 +616,9 @@ impl Run<'_, '_> {
                 Ok(()) => self.line(&format!("orq queue: notified pending {shown_id}")),
                 Err(error) => {
                     let why = match error {
-                        ToolError::Failed { detail, .. } | ToolError::TimedOut { detail, .. } => {
-                            detail
-                        }
+                        ToolError::Failed { detail, .. }
+                        | ToolError::TimedOut { detail, .. }
+                        | ToolError::Cancelled { detail, .. } => detail,
                         ToolError::Missing { program } => {
                             format!("orq queue starts {program} and could not find it")
                         }

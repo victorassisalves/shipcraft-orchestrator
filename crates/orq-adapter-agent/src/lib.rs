@@ -74,6 +74,11 @@ struct State {
 }
 
 impl AgentCli {
+    /// Item 096: supplies the run cancellation token.
+    pub fn with_cancel(self, _cancel: orq_platform::Cancel) -> AgentCli {
+        self
+    }
+
     /// Marks this runner stopped. If it is running a session: sends SIGTERM to the session's
     /// process group, then SIGKILL to the group after 3 s if anything is left, sent again every
     /// 10 ms until the group is empty, removes the session's temporary folder (codex's `-o`

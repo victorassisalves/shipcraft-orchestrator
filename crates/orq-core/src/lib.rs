@@ -558,6 +558,11 @@ pub enum ToolError {
         what: String,
         detail: String,
     },
+    /// Item 096: cancelled before or during the call; read as `Failed`.
+    Cancelled {
+        what: String,
+        detail: String,
+    },
 }
 
 /// Item 048: what `shipcraft check` printed about the open lock.
@@ -739,7 +744,9 @@ fn tool_refusal(error: ToolError) -> Refusal {
             "orq reads the project's state through Shipcraft and could not start it",
             "install Shipcraft or put it on PATH, then run again",
         ),
-        ToolError::Failed { what, detail } | ToolError::TimedOut { what, detail } => Refusal::new(
+        ToolError::Failed { what, detail }
+        | ToolError::TimedOut { what, detail }
+        | ToolError::Cancelled { what, detail } => Refusal::new(
             "orq",
             &format!("{what} failed"),
             &detail,
@@ -1319,12 +1326,13 @@ impl Stage<'_> {
                 &format!("orq run starts {program} and could not find it"),
                 &format!("install {program} or put it on PATH, then run again"),
             ),
-            ToolError::Failed { what, detail } | ToolError::TimedOut { what, detail } => self
-                .refuse(
-                    &format!("{what} failed"),
-                    &detail,
-                    &format!("fix what {what} reported, then run again"),
-                ),
+            ToolError::Failed { what, detail }
+            | ToolError::TimedOut { what, detail }
+            | ToolError::Cancelled { what, detail } => self.refuse(
+                &format!("{what} failed"),
+                &detail,
+                &format!("fix what {what} reported, then run again"),
+            ),
         };
         deadline_coded(timed_out, refusal)
     }
@@ -1464,7 +1472,9 @@ pub(crate) fn final_message(label: &str, end: &SessionEnd, progress: &mut dyn Fn
 /// Item 037: a port error's detail on one line, control characters dropped.
 pub(crate) fn error_detail(error: &ToolError) -> String {
     let detail = match error {
-        ToolError::Failed { detail, .. } | ToolError::TimedOut { detail, .. } => detail.clone(),
+        ToolError::Failed { detail, .. }
+        | ToolError::TimedOut { detail, .. }
+        | ToolError::Cancelled { detail, .. } => detail.clone(),
         ToolError::Missing { program } => format!("{program} is not installed or not on PATH"),
         ToolError::Refused(refusal) => refusal.text().lines().next().unwrap_or("").to_owned(),
     };

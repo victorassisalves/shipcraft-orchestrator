@@ -636,7 +636,9 @@ impl Tree<'_, '_> {
 /// A port error after the add, as the kept lines name it.
 fn reason(error: ToolError) -> String {
     clean(&match error {
-        ToolError::Failed { what, detail } | ToolError::TimedOut { what, detail } => {
+        ToolError::Failed { what, detail }
+        | ToolError::TimedOut { what, detail }
+        | ToolError::Cancelled { what, detail } => {
             format!("{what} failed: {detail}")
         }
         ToolError::Missing { program } => format!("{program} is not installed or not on PATH"),

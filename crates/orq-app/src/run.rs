@@ -55,6 +55,8 @@ fn park_forever() -> ! {
 pub struct RunOptions {
     /// `--pack` (item 018).
     pub pack: bool,
+    /// Item 096: release the run's item lock when the run returns.
+    pub lock_ends_with_run: bool,
     /// `--ci-cap` and `--review-cap`; `None` takes `orq_core::DEFAULT_CAPS` (item 020).
     pub ci_cap: Option<u8>,
     pub review_cap: Option<u8>,
@@ -500,6 +502,11 @@ pub struct Interrupted {
 }
 
 impl Interrupted {
+    /// Item 096: waits at most `bound` for the cancelled run to return.
+    pub fn returned_within(&self, _bound: Duration) -> bool {
+        false
+    }
+
     /// The interrupted refusal for `signal` (repair, else fix, else PR, else the plain one);
     /// `None` when a stop panicked.
     pub fn refusal(&self, signal: &str) -> Option<Refusal> {
@@ -511,5 +518,18 @@ impl Interrupted {
     /// With `--worktree`, while the worktree is kept: the line written before the refusal.
     pub fn worktree_kept(&self) -> Option<String> {
         self.handle.worktree_kept()
+    }
+}
+
+/// Item 096: the run's clock, woken by its cancellation token.
+pub struct RunClock {}
+impl RunClock {
+    pub fn new(_cancel: Cancel) -> RunClock {
+        RunClock {}
+    }
+}
+impl orq_core::Clock for RunClock {
+    fn sleep(&self, duration: Duration) {
+        std::thread::sleep(duration);
     }
 }

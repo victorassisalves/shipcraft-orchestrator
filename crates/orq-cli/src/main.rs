@@ -32,8 +32,8 @@
 )]
 
 use orq_app::queue::QueueHandle;
-use orq_app::rules::{Environment, RunRequest, run_checks};
-use orq_app::run::{RunHandle, RunOrder};
+use orq_app::rules::{Environment, RunRequest};
+use orq_app::run::{RunHandle, RunOptions};
 use orq_app::{QueueStop, Refusal, RunEvent};
 use serde_json::Value;
 #[cfg(unix)]
@@ -297,7 +297,8 @@ fn run(args: &[String]) -> ExitCode {
     }
     if !dry_run {
         // Items 073, 049, 050, 026, 020, 052 and 027: the safety checks of a write run, in
-        // their order, before anything else of the run (`orq_app::rules`, item 093).
+        // their order, before anything else of the run; the run use case applies them and
+        // keeps the item lock (items 093 and 100).
         let request = RunRequest {
             project,
             item,
@@ -306,30 +307,20 @@ fn run(args: &[String]) -> ExitCode {
             queue,
             notify,
         };
-        let checked = match run_checks(&request, &Environment::read()) {
-            Ok(checked) => checked,
-            Err(refusal) => {
-                say(refusal);
-                return ExitCode::from(1);
-            }
-        };
-        // Item 027: the item lock's guard is never dropped: its open file keeps the lock until
-        // the process exits, however it exits, and the text stays.
-        if let Some(guard) = checked.item_lock {
-            std::mem::forget(guard);
-        }
-        let prepared = orq_app::run::prepare(RunOrder {
-            project: project.to_owned(),
-            item: item.to_owned(),
-            worktree,
+        let options = RunOptions {
             pack,
-            draft,
             ci_cap,
             review_cap,
             merge_wait,
-            queue: checked.queue,
-            notifier: checked.notifier,
-        });
+        };
+        let prepared =
+            match orq_app::run::check_and_prepare(&request, options, &Environment::read()) {
+                Ok(prepared) => prepared,
+                Err(refusal) => {
+                    say(refusal);
+                    return ExitCode::from(1);
+                }
+            };
         if let Err(error) = watch_signals(prepared.handle()) {
             say(Refusal::new(
                 "orq",

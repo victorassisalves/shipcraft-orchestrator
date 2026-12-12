@@ -8,7 +8,7 @@ The blueprint is `architecture/blueprint.toml`. The tests in `crates/orq-arch` r
 |---|---|---|---|
 | core | `orq-core` | nothing | Item state machine, scheduler, ports (traits) and the command interface |
 | adapters | `orq-adapter-<port or tool>` | core, support | The implementation of one outside system's ports (ADR-004) |
-| app | `orq-app` | core, adapters, support | The JSON documents the entry points print and the composition they share (ADR-012, item 080), the safety rules (item 093), the read use cases and the `orq-report` document (item 094), the `orq run` use case and its run state (item 095), and the `orq queue` use case and the re-exports of the core names the entry points use (item 097) |
+| app | `orq-app` | core, adapters, support | The JSON documents the entry points print and the composition they share (ADR-012, item 080), the safety rules (item 093), the read use cases and the `orq-report` document (item 094), the `orq run` use case and its run state (item 095), which applies the write run's safety checks and holds its item lock (item 100), and the `orq queue` use case and the re-exports of the core names the entry points use (item 097) |
 | entry | `orq-cli`; the board and the MCP server are not built | app, support | Translation from an outside request to a use case of `orq-app` |
 | support | `orq-platform` | nothing | Every OS-specific operation, behind `cfg` (ADR-011, items 077 and 091), and the portable command runner for git, gh and shipcraft (item 078) |
 | tooling | `orq-arch` | nothing | Build and test helpers |

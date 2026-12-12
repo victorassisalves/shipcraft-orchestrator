@@ -2,9 +2,10 @@
 //! holds the run's state (item 079's `RunState`, folded from each typed event before the
 //! entry point's sink sees it) and picks the interrupt refusal from it through the
 //! [`RunHandle`] the entry point's signal watcher calls. Two steps, because the signal
-//! handlers go in between: [`prepare`] builds what the run holds, the entry installs its
-//! handlers with [`PreparedRun::handle`], then [`PreparedRun::run`] runs.
-use crate::rules::clean;
+//! handlers go in between: [`check_and_prepare`] applies the run's safety rules and builds
+//! what the run holds (item 100), the entry installs its handlers with
+//! [`PreparedRun::handle`], then [`PreparedRun::run`] runs.
+use crate::rules::{Environment, RunRequest, clean, run_checks};
 use orq_adapter_agent::{AgentCli, DraftCli, SESSION_MARKER};
 use orq_adapter_git::GitCli;
 use orq_adapter_github::GhCli;
@@ -13,10 +14,10 @@ use orq_adapter_journal::{JournalFiles, SlotFiles, SystemClock};
 use orq_adapter_notify::CommandNotifier;
 use orq_adapter_shipcraft::ShipcraftCli;
 use orq_core::{
-    AgentRunner, Caps, CheckoutRun, DraftRunner, FixPorts, GreenPorts, ItemCheckout, ItemRun,
-    ItemSource, JournalPorts, Phase, Plan, PrPorts, QueueSpec, Refusal, ResumePorts, RunEvent,
-    RunPorts, RunState, ShipcraftPr, SlotPorts, SlottedAgents, SlottedDraft, SlottedPr, WallClock,
-    WorktreePorts, interrupted_fix_refusal, interrupted_pr_refusal, interrupted_refusal,
+    AgentRunner, Caps, CheckoutRun, DraftRunner, FixPorts, GreenPorts, ItemCheckout, ItemLockGuard,
+    ItemRun, ItemSource, JournalPorts, Phase, Plan, PrPorts, QueueSpec, Refusal, ResumePorts,
+    RunEvent, RunPorts, RunState, ShipcraftPr, SlotPorts, SlottedAgents, SlottedDraft, SlottedPr,
+    WallClock, WorktreePorts, interrupted_fix_refusal, interrupted_pr_refusal, interrupted_refusal,
     interrupted_repair_refusal,
 };
 use std::path::Path;
@@ -59,35 +60,48 @@ pub struct RunOptions {
     pub merge_wait: Option<u32>,
 }
 
-/// A write run's checks, then what the run holds (item 100).
+/// A write `orq run`'s checks (item 093's `run_checks`, in their order, its refusal returned
+/// unchanged), then what the run holds: the only way to a `PreparedRun` (item 100).
 pub fn check_and_prepare(
-    _request: &crate::rules::RunRequest<'_>,
-    _options: RunOptions,
-    _env: &crate::rules::Environment,
+    request: &RunRequest<'_>,
+    options: RunOptions,
+    env: &Environment,
 ) -> Result<PreparedRun, Refusal> {
-    Err(Refusal::new("orq", "", "", ""))
-}
-
-/// What `orq run`'s argv and item 093's checks give the run, owned (item 081 runs it on a
-/// thread of its own).
-pub struct RunOrder {
-    pub project: String,
-    pub item: String,
-    /// `--worktree` (item 017).
-    pub worktree: bool,
-    /// `--pack` (item 018).
-    pub pack: bool,
-    /// `--draft` (item 049).
-    pub draft: bool,
-    /// `--ci-cap` and `--review-cap`; `None` takes `orq_core::DEFAULT_CAPS` (item 020).
-    pub ci_cap: Option<u8>,
-    pub review_cap: Option<u8>,
-    /// `--merge-wait` in minutes (item 020).
-    pub merge_wait: Option<u32>,
-    /// `RunChecked::queue` (item 093): the `--queue` file's spec.
-    pub queue: Option<QueueSpec>,
-    /// `RunChecked::notifier` (item 093): `--notify`'s program.
-    pub notifier: Option<CommandNotifier>,
+    let checked = run_checks(request, env)?;
+    let (project, item) = (request.project.to_owned(), request.item.to_owned());
+    // Item 029: every session gets `ORQ_SESSION=<item id>`.
+    let session = ItemFiles::new(Path::new(&project))
+        .load(&item)
+        .map(|spec| spec.id().to_owned())
+        .unwrap_or_else(|_| item.clone());
+    let agents = Arc::new(AgentCli::new().with_item(&session));
+    let draft = request
+        .draft
+        .then(|| Arc::new(DraftCli::new(AgentCli::new().with_item(&session))));
+    let queue = checked.queue.map(|spec| QueueRun {
+        slots: SlotFiles::new(&spec.folder(), Arc::clone(&agents) as _),
+        spec,
+    });
+    let worktree_run = request.worktree.then(|| (project.clone(), item.clone()));
+    Ok(PreparedRun {
+        project,
+        item,
+        pack: options.pack,
+        caps: Caps {
+            ci: options.ci_cap.unwrap_or(orq_core::DEFAULT_CAPS.ci),
+            review: options.review_cap.unwrap_or(orq_core::DEFAULT_CAPS.review),
+        },
+        merge_wait: options.merge_wait,
+        session,
+        queue,
+        agents,
+        draft,
+        journal: Arc::new(JournalFiles::new()),
+        notifier: checked.notifier,
+        state: Arc::new(Mutex::new(RunState::default())),
+        worktree_run,
+        item_lock: checked.item_lock,
+    })
 }
 
 /// What `orq run --queue=<file>` read and built before the run (item 026).
@@ -96,7 +110,7 @@ struct QueueRun {
     slots: SlotFiles,
 }
 
-/// What a write run holds between [`prepare`] and [`PreparedRun::run`].
+/// What a write run holds between [`check_and_prepare`] and [`PreparedRun::run`].
 pub struct PreparedRun {
     project: String,
     item: String,
@@ -112,6 +126,9 @@ pub struct PreparedRun {
     notifier: Option<CommandNotifier>,
     state: Arc<Mutex<RunState>>,
     worktree_run: Option<(String, String)>,
+    /// The item lock of a `--queue` run (items 027 and 100): dropping a prepared run that
+    /// never ran releases it; `run` forgets it first, so it then holds until the process exits.
+    item_lock: Option<ItemLockGuard>,
 }
 
 /// The handle the signal watcher calls (item 079 choice 7).
@@ -123,45 +140,6 @@ pub struct RunHandle {
     notifier: Option<CommandNotifier>,
     state: Arc<Mutex<RunState>>,
     worktree_run: Option<(String, String)>,
-}
-
-/// Builds what a write run holds: the agent and draft runners, the slots, the journal and the
-/// run state. The entry installs its signal handlers with `handle()` before `run`.
-pub fn prepare(order: RunOrder) -> PreparedRun {
-    // Item 029: every session gets `ORQ_SESSION=<item id>`.
-    let session = ItemFiles::new(Path::new(&order.project))
-        .load(&order.item)
-        .map(|spec| spec.id().to_owned())
-        .unwrap_or_else(|_| order.item.clone());
-    let agents = Arc::new(AgentCli::new().with_item(&session));
-    let draft = order
-        .draft
-        .then(|| Arc::new(DraftCli::new(AgentCli::new().with_item(&session))));
-    let queue = order.queue.map(|spec| QueueRun {
-        slots: SlotFiles::new(&spec.folder(), Arc::clone(&agents) as _),
-        spec,
-    });
-    let worktree_run = order
-        .worktree
-        .then(|| (order.project.clone(), order.item.clone()));
-    PreparedRun {
-        project: order.project,
-        item: order.item,
-        pack: order.pack,
-        caps: Caps {
-            ci: order.ci_cap.unwrap_or(orq_core::DEFAULT_CAPS.ci),
-            review: order.review_cap.unwrap_or(orq_core::DEFAULT_CAPS.review),
-        },
-        merge_wait: order.merge_wait,
-        session,
-        queue,
-        agents,
-        draft,
-        journal: Arc::new(JournalFiles::new()),
-        notifier: order.notifier,
-        state: Arc::new(Mutex::new(RunState::default())),
-        worktree_run,
-    }
 }
 
 impl PreparedRun {
@@ -181,11 +159,16 @@ impl PreparedRun {
     /// Each event is folded into the run state, then given to `progress`. Every git, gh and
     /// shipcraft adapter is wired `with_stop(stop)`; `notice` is the slot decorators' sink.
     pub fn run(
-        self,
+        mut self,
         stop: &'static AtomicBool,
         notice: Arc<dyn Fn(&str) + Send + Sync>,
         mut progress: Box<dyn FnMut(&RunEvent) + Send>,
     ) -> Result<ItemRun, Refusal> {
+        // Item 027: from here on, the item lock's open file keeps the lock until the process
+        // exits, however it exits, and its text stays.
+        if let Some(guard) = self.item_lock.take() {
+            std::mem::forget(guard);
+        }
         let settings = Settings {
             pack: self.pack,
             caps: self.caps,

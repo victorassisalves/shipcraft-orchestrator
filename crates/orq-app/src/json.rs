@@ -7,6 +7,11 @@ use orq_core::{
 use serde_json::{Map, Value, json};
 use std::path::Path;
 
+/// The `orq-report` document (items 019, 041 and 054).
+pub fn report_document(_numbers: &orq_core::Numbers) -> Value {
+    Value::Null
+}
+
 /// The `orq-error` document of `refusal`, refused by `command` (item 082).
 pub fn refusal_document(command: &str, refusal: &Refusal) -> Value {
     let args: Map<String, Value> = refusal

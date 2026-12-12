@@ -21,6 +21,7 @@
 
 mod evidence;
 pub mod json;
+pub mod read;
 pub use evidence::EvidenceFiles;
 
 pub mod rules;

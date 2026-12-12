@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.39.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.38.0...shipcraft-orchestrator-v0.39.0) (2026-12-12)
+
+
+### Features
+
+* item 069, item 053b, `orq answer` lets a person retry or hold a wait (0.2 Flow) ([#114](https://github.com/victorassisalves/shipcraft-orchestrator/issues/114)) ([d8e5480](https://github.com/victorassisalves/shipcraft-orchestrator/commit/d8e5480417559514df10d4061f988580faf4505b))
+
 ## [0.38.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.37.0...shipcraft-orchestrator-v0.38.0) (2026-12-11)
 
 

@@ -430,17 +430,17 @@ impl Tree<'_, '_> {
             let timed_out = error.timed_out();
             match error {
                 // Item 078: a deadline usually leaves the worktree made, as a failed hook.
-                ToolError::Failed { what, detail } | ToolError::TimedOut { what, detail } => {
-                    crate::deadline_coded(
-                        timed_out,
-                        Refusal::new(
-                            "orq",
-                            &format!("{} failed", clean(&what)),
-                            &clean(&detail),
-                            &self.made(&clean(&what), from.is_some()),
-                        ),
-                    )
-                }
+                ToolError::Failed { what, detail }
+                | ToolError::TimedOut { what, detail }
+                | ToolError::Cancelled { what, detail } => crate::deadline_coded(
+                    timed_out,
+                    Refusal::new(
+                        "orq",
+                        &format!("{} failed", clean(&what)),
+                        &clean(&detail),
+                        &self.made(&clean(&what), from.is_some()),
+                    ),
+                ),
                 other => before.tool(other),
             }
         })?;
@@ -636,7 +636,9 @@ impl Tree<'_, '_> {
 /// A port error after the add, as the kept lines name it.
 fn reason(error: ToolError) -> String {
     clean(&match error {
-        ToolError::Failed { what, detail } | ToolError::TimedOut { what, detail } => {
+        ToolError::Failed { what, detail }
+        | ToolError::TimedOut { what, detail }
+        | ToolError::Cancelled { what, detail } => {
             format!("{what} failed: {detail}")
         }
         ToolError::Missing { program } => format!("{program} is not installed or not on PATH"),

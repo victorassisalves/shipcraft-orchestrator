@@ -309,7 +309,9 @@ pub(crate) fn join(
                     r.text().lines().next().unwrap_or_default().to_owned(),
                     r.text().lines().map(shown).collect(),
                 ),
-                ToolError::Failed { what, detail } | ToolError::TimedOut { what, detail } => {
+                ToolError::Failed { what, detail }
+                | ToolError::TimedOut { what, detail }
+                | ToolError::Cancelled { what, detail } => {
                     (format!("{what} failed: {detail}"), vec![])
                 }
             };

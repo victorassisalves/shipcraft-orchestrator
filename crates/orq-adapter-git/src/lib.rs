@@ -30,9 +30,11 @@ pub struct GitCli {
     program: PathBuf,
     /// `None`: orq's own environment, read when a child starts.
     environment: Option<Vec<(OsString, OsString)>>,
-    /// Item 055: once set, no git starts; the calling thread parks instead (item 081: a
-    /// cancel, `with_stop`'s or `with_cancel`'s).
+    /// Item 055: once set, no git starts (item 081: a cancel, `with_stop`'s or
+    /// `with_cancel`'s).
     stop: Option<Cancel>,
+    /// Item 096: `with_cancel`'s cancelled call returns `Cancelled`; `with_stop`'s parks.
+    returns: bool,
     /// Item 078: the deadline of every git but the long class.
     short: Duration,
     /// Item 078: the deadline of `git commit`, `git switch` and `git worktree add`.
@@ -50,24 +52,39 @@ impl GitCli {
     /// Item 055: once `stop` is set, every call that would start git parks the calling thread
     /// for good instead, and no git starts; the process then ends. The flag is read at each
     /// call. Values this one makes for another folder keep the flag. Only for a process that
-    /// ends after a cancel (orq run); a caller that lives on passes `with_cancel`, and the
-    /// cancelled call parks until item 096.
-    pub fn with_stop(self, stop: &'static AtomicBool) -> GitCli {
-        self.with_cancel(Cancel::watching(stop))
-    }
-
-    /// Item 081: `with_stop` over a cancel of the caller's.
-    pub fn with_cancel(mut self, cancel: Cancel) -> GitCli {
-        self.stop = Some(cancel);
+    /// ends after a cancel (orq run); a caller that lives on passes `with_cancel`.
+    pub fn with_stop(mut self, stop: &'static AtomicBool) -> GitCli {
+        self.stop = Some(Cancel::watching(stop));
+        self.returns = false;
         self
     }
 
-    /// Item 055: parks the calling thread for good once the stop flag is set.
-    fn gate(&self) {
+    /// Item 081: `with_stop` over a cancel of the caller's; item 096: a cancelled call
+    /// returns `Cancelled` instead of parking.
+    pub fn with_cancel(mut self, cancel: Cancel) -> GitCli {
+        self.stop = Some(cancel);
+        self.returns = true;
+        self
+    }
+
+    /// Item 055: once the stop flag is set, no git starts.
+    fn gate(&self, what: &str) -> Result<(), ToolError> {
         if self.stop.as_ref().is_some_and(Cancel::is_cancelled) {
+            return Err(self.cancelled(what));
+        }
+        Ok(())
+    }
+
+    /// Item 096: a cancelled call's error; parks for good under `with_stop`.
+    fn cancelled(&self, what: &str) -> ToolError {
+        if !self.returns {
             loop {
                 std::thread::park();
             }
+        }
+        ToolError::Cancelled {
+            what: what.into(),
+            detail: "cancelled".into(),
         }
     }
 
@@ -82,6 +99,7 @@ impl GitCli {
             program: program.to_owned(),
             environment: None,
             stop: None,
+            returns: false,
             short: SHORT_DEADLINE,
             long: LONG_DEADLINE,
         }
@@ -142,7 +160,7 @@ impl GitCli {
             Some(vars) => vars.clone(),
             None => std::env::vars_os().collect(),
         };
-        self.gate();
+        self.gate(what)?;
         let mut command = Command::new(&self.program);
         command.args(args).current_dir(&project).env_clear();
         for (name, value) in base {
@@ -172,9 +190,7 @@ impl GitCli {
                 what: what.into(),
                 detail: deadline_detail(limits.deadline, &stdout, &stderr),
             }),
-            Ok(Ended::Cancelled) => loop {
-                std::thread::park();
-            },
+            Ok(Ended::Cancelled) => Err(self.cancelled(what)),
             Err(e) if e.kind() == ErrorKind::NotFound => Err(ToolError::Missing {
                 program: self.program.to_string_lossy().into_owned(),
             }),
@@ -192,6 +208,7 @@ impl GitCli {
             program: self.program.clone(),
             environment: self.environment.clone(),
             stop: self.stop.clone(),
+            returns: self.returns,
             short: self.short,
             long: self.long,
         }
@@ -742,6 +759,7 @@ impl orq_core::Worktrees for GitCli {
             program: self.program.clone(),
             environment: self.environment.clone(),
             stop: self.stop.clone(),
+            returns: self.returns,
             short: self.short,
             long: self.long,
         };
@@ -1345,8 +1363,9 @@ impl orq_core::DraftTree for GitCli {
         }
         match conflicts {
             Ok(conflicts) if !conflicts.is_empty() => Ok(conflicts),
-            // A deadline on the conflict listing is that listing's own timeout.
-            Err(timed_out @ ToolError::TimedOut { .. }) => Err(timed_out),
+            // A deadline on the conflict listing is that listing's own timeout; item 096: so
+            // is a cancel.
+            Err(own @ (ToolError::TimedOut { .. } | ToolError::Cancelled { .. })) => Err(own),
             _ => {
                 let stderr = String::from_utf8_lossy(&output.stderr);
                 let stderr = stderr.trim();

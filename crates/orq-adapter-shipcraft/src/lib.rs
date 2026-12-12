@@ -27,9 +27,11 @@ pub struct ShipcraftCli {
     program: PathBuf,
     temp_dir: Option<PathBuf>,
     marker: Option<(String, String)>,
-    /// Item 055: once set, no shipcraft starts; the calling thread parks instead (item 081: a
-    /// cancel, `with_stop`'s or `with_cancel`'s).
+    /// Item 055: once set, no shipcraft starts (item 081: a cancel, `with_stop`'s or
+    /// `with_cancel`'s).
     stop: Option<Cancel>,
+    /// Item 096: `with_cancel`'s cancelled call returns `Cancelled`; `with_stop`'s parks.
+    returns: bool,
     /// Item 078: the deadline of `status` and `report --json`.
     short: Duration,
     /// Item 078: the deadline of `red` (with `--fix` or `--redo`), `check` and `pr`.
@@ -48,7 +50,7 @@ impl ShipcraftCli {
 
     /// Item 078: runs `command` through the runner, stdin `/dev/null`: a `long` call gets the
     /// long deadline and no cancel, any other the short one and the stop flag. A deadline is
-    /// `TimedOut`; a stop during a short call parks the thread, as `gate` does.
+    /// `TimedOut`; a stop during a short call ends as `gate` does.
     fn output(&self, command: &mut Command, what: &str, long: bool) -> Result<Output, ToolError> {
         let limits = if long {
             Limits {
@@ -67,9 +69,7 @@ impl ShipcraftCli {
                 what: what.into(),
                 detail: deadline_detail(limits.deadline, &stdout, &stderr),
             }),
-            Ok(Ended::Cancelled) => loop {
-                std::thread::park();
-            },
+            Ok(Ended::Cancelled) => Err(self.cancelled(what)),
             Err(e) if e.kind() == ErrorKind::NotFound => Err(ToolError::Missing {
                 program: self.program.to_string_lossy().into_owned(),
             }),
@@ -83,25 +83,43 @@ impl ShipcraftCli {
     /// Item 055: once `stop` is set, every call that would start shipcraft parks the calling
     /// thread for good instead, and no shipcraft starts; a stopped `pr` writes no body. The
     /// flag is read at each call. Only for a process that ends after a cancel (orq run); a
-    /// caller that lives on passes `with_cancel`, and the cancelled call parks until item 096.
+    /// caller that lives on passes `with_cancel`.
     pub fn with_stop(self, stop: &'static AtomicBool) -> ShipcraftCli {
-        self.with_cancel(Cancel::watching(stop))
-    }
-
-    /// Item 081: `with_stop` over a cancel of the caller's.
-    pub fn with_cancel(self, cancel: Cancel) -> ShipcraftCli {
         Self {
-            stop: Some(cancel),
+            stop: Some(Cancel::watching(stop)),
+            returns: false,
             ..self
         }
     }
 
-    /// Item 055: parks the calling thread for good once the stop flag is set.
-    fn gate(&self) {
+    /// Item 081: `with_stop` over a cancel of the caller's; item 096: a cancelled call
+    /// returns `Cancelled` instead of parking.
+    pub fn with_cancel(self, cancel: Cancel) -> ShipcraftCli {
+        Self {
+            stop: Some(cancel),
+            returns: true,
+            ..self
+        }
+    }
+
+    /// Item 055: once the stop flag is set, no shipcraft starts.
+    fn gate(&self, what: &str) -> Result<(), ToolError> {
         if self.stop.as_ref().is_some_and(Cancel::is_cancelled) {
+            return Err(self.cancelled(what));
+        }
+        Ok(())
+    }
+
+    /// Item 096: a cancelled call's error; parks for good under `with_stop`.
+    fn cancelled(&self, what: &str) -> ToolError {
+        if !self.returns {
             loop {
                 std::thread::park();
             }
+        }
+        ToolError::Cancelled {
+            what: what.into(),
+            detail: "cancelled".into(),
         }
     }
 
@@ -128,6 +146,7 @@ impl ShipcraftCli {
             temp_dir: None,
             marker: None,
             stop: None,
+            returns: false,
             short: SHORT_DEADLINE,
             long: LONG_DEADLINE,
         }
@@ -258,7 +277,7 @@ impl ShipcraftRead for ShipcraftCli {
                 self.project.display()
             )));
         }
-        self.gate();
+        self.gate(STATUS)?;
         let output = self.output(
             Command::new(&self.program)
                 .arg("status")
@@ -330,7 +349,7 @@ impl ShipcraftCli {
                 format!("{} is not a directory", self.project.display()),
             ));
         }
-        self.gate();
+        self.gate(what)?;
         let output = self.output(
             Command::new(&self.program)
                 .arg("red")
@@ -497,7 +516,7 @@ impl orq_core::ShipcraftPr for ShipcraftCli {
                 self.project.display()
             )));
         }
-        self.gate();
+        self.gate(PR)?;
         let base = match &self.temp_dir {
             Some(dir) => dir.clone(),
             None => std::env::temp_dir(),
@@ -725,7 +744,7 @@ impl orq_core::ShipcraftRedo for ShipcraftCli {
                 self.project.display()
             )));
         }
-        self.gate();
+        self.gate(REDO)?;
         let output = self.output(
             Command::new(&self.program)
                 .args(["red", "--redo"])
@@ -976,7 +995,7 @@ impl orq_core::ShipcraftReport for ShipcraftCli {
                 )));
             }
         }
-        self.gate();
+        self.gate(REPORT)?;
         let output = self.output(
             Command::new(&self.program)
                 .args(["report", "--json"])
@@ -1045,7 +1064,7 @@ impl orq_core::ShipcraftCheck for ShipcraftCli {
                 self.project.display()
             )));
         }
-        self.gate();
+        self.gate(CHECK)?;
         let output = self.output(
             Command::new(&self.program)
                 .arg("check")

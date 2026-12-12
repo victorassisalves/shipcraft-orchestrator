@@ -20,14 +20,25 @@ const NOT: &str = "not a slot holder orq wrote; empty it once no orq run holds i
 pub struct SlotFiles {
     folder: PathBuf,
     probe: Arc<dyn SessionProbe + Send + Sync>,
+    /// Item 096: once set, `try_take` returns `Cancelled` and takes nothing.
+    cancel: Option<orq_platform::Cancel>,
 }
 
 impl SlotFiles {
+    /// Item 096: once cancelled, `try_take` returns `Cancelled` and takes nothing.
+    pub fn with_cancel(self, cancel: orq_platform::Cancel) -> SlotFiles {
+        SlotFiles {
+            cancel: Some(cancel),
+            ..self
+        }
+    }
+
     /// Holds both; touches nothing. `folder`: `QueueSpec::folder()`, absolute (item 024).
     pub fn new(folder: &Path, probe: Arc<dyn SessionProbe + Send + Sync>) -> Self {
         Self {
             folder: folder.into(),
             probe,
+            cancel: None,
         }
     }
 
@@ -213,6 +224,16 @@ impl Slots for SlotFiles {
         limit: u32,
         session_dir: &Path,
     ) -> Result<Option<SlotGuard>, ToolError> {
+        if self
+            .cancel
+            .as_ref()
+            .is_some_and(orq_platform::Cancel::is_cancelled)
+        {
+            return Err(ToolError::Cancelled {
+                what: "slot".into(),
+                detail: "cancelled".into(),
+            });
+        }
         let folder = &self.folder;
         if !folder.is_absolute() {
             return Err(failed(format!(

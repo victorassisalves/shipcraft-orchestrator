@@ -86,7 +86,7 @@ Enforced by: item 067 adds the list to spec-04 with the snapshot of criterion 10
 ### 4. After a signal, no new step
 
 Rule:
-- After SIGINT, SIGTERM or SIGHUP, `orq run` starts no new step and prints no new progress line. Every port call that writes (git, shipcraft, gh, an agent start) parks instead of running. A call already running finishes or is stopped, as item 008 says; a git, gh or shipcraft call that may run hooks or tests finishes, and any other is stopped (item 078).
+- After SIGINT, SIGTERM or SIGHUP, `orq run` starts no new step and prints no new progress line. Every port call that writes (git, shipcraft, gh, an agent start) returns at once as cancelled instead of running, and the run returns (item 096). A call already running finishes or is stopped, as item 008 says; a git, gh or shipcraft call that may run hooks or tests finishes, and any other is stopped (item 078).
 - No commit, push or session starts after the signal, whatever stderr and stdout are (a full pipe included).
 - `orq run` exits with 128 + n within 15 s of the signal when sessions run, and within 3 s when no session runs. These are the bounds of today's constants (two sessions stopped one after the other, plus three 1 s writes), not a new watchdog.
 - `orq queue` keeps its own signal rule (spec-05).

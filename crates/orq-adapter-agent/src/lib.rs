@@ -44,6 +44,9 @@ pub struct AgentCli {
     item: Option<String>,
     /// The session this runner runs, and whether `stop_session` was called (item 008).
     state: Mutex<State>,
+    /// Item 096: with a cancel, a stopped or cancelled `run` returns `Cancelled`; without
+    /// one, a stopped `run` parks.
+    cancel: Option<orq_platform::Cancel>,
 }
 
 /// How long `stop_session` waits after the group's SIGTERM before its SIGKILL.
@@ -74,14 +77,36 @@ struct State {
 }
 
 impl AgentCli {
+    /// Item 096: a stopped or cancelled `run` returns `Cancelled` instead of parking.
+    pub fn with_cancel(mut self, cancel: orq_platform::Cancel) -> AgentCli {
+        self.cancel = Some(cancel);
+        self
+    }
+
+    /// Item 096: stopped, or given a cancel that is set.
+    fn halted(&self, state: &State) -> bool {
+        state.stopped || self.cancel.as_ref().is_some_and(|c| c.is_cancelled())
+    }
+
+    /// Item 096: a halted `run`'s end: `Cancelled` with a cancel, a park for good without.
+    fn halt(&self) -> Result<SessionEnd, ToolError> {
+        if self.cancel.is_none() {
+            wait_forever();
+        }
+        Err(ToolError::Cancelled {
+            what: "agent session".into(),
+            detail: "cancelled".into(),
+        })
+    }
+
     /// Marks this runner stopped. If it is running a session: sends SIGTERM to the session's
     /// process group, then SIGKILL to the group after 3 s if anything is left, sent again every
     /// 10 ms until the group is empty, removes the session's temporary folder (codex's `-o`
     /// folder, claude's `CLAUDE_CODE_TMPDIR` folder), and returns the phase and agent ("codex"
     /// or "claude") of that session once the group is empty, or 3 s after the SIGKILL if the
     /// group still holds a process (item 047). Returns `None` at once when no session runs,
-    /// and on any call after the first. From the first call on, `run` never returns and starts
-    /// no session.
+    /// and on any call after the first. From the first call on, `run` starts no session and
+    /// never returns, or, given `with_cancel`, returns `Cancelled` (item 096).
     pub fn stop_session(&self) -> Option<(Phase, &'static str)> {
         let running = {
             let mut state = self.lock();
@@ -143,6 +168,7 @@ impl AgentCli {
             environment: None,
             item: None,
             state: Mutex::default(),
+            cancel: None,
         }
     }
     /// Runs these programs. A path with a `/` is made absolute against orq's working
@@ -157,6 +183,7 @@ impl AgentCli {
             environment: None,
             item: None,
             state: Mutex::default(),
+            cancel: None,
         }
     }
     /// The child's base environment is exactly these variables, minus every SHIPCRAFT_* one.
@@ -311,7 +338,8 @@ fn option(value: &Option<String>) -> Option<&str> {
     value.as_deref().filter(|text| !text.trim().is_empty())
 }
 
-/// Parks the calling thread for good: a stopped runner's `run` never returns (item 008 choice 6).
+/// Parks the calling thread for good: a stopped runner's `run` never returns (item 008 choice 6),
+/// unless it was given a cancel (item 096).
 fn wait_forever() -> ! {
     loop {
         std::thread::park();
@@ -320,14 +348,14 @@ fn wait_forever() -> ! {
 
 impl AgentRunner for AgentCli {
     fn run(&self, request: &SessionRequest) -> Result<SessionEnd, ToolError> {
-        if self.is_stopped() {
-            wait_forever();
+        if self.halted(&self.lock()) {
+            return self.halt();
         }
         let result = self.run_session(request);
         let mut state = self.lock();
         if state.stopped {
             drop(state);
-            wait_forever();
+            return self.halt();
         }
         state.running = None;
         result
@@ -457,11 +485,11 @@ impl AgentCli {
         let prepared = arg0.and_then(|()| orq_platform::own_group(&mut command));
         // The check and the spawn share one locked step, so a session never starts unseen.
         let mut state = self.lock();
-        if state.stopped {
+        if self.halted(&state) {
             drop(state);
             drop(output_dir);
             drop(claude_tmp);
-            wait_forever();
+            return self.halt();
         }
         let started = Instant::now();
         let spawned = prepared.and_then(|()| command.spawn());

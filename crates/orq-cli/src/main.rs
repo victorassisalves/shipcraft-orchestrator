@@ -71,12 +71,6 @@ static INTERRUPTED: AtomicBool = AtomicBool::new(false);
 /// How often `main` reads the first signal's record after an interrupted run (item 081).
 const SIGNAL_POLL: Duration = Duration::from_millis(10);
 
-fn wait_forever() -> ! {
-    loop {
-        std::thread::park();
-    }
-}
-
 /// How long the exit waits for its final stderr write (item 008 review round 1).
 const WRITE_BOUND: Duration = Duration::from_secs(1);
 
@@ -212,14 +206,12 @@ fn slot_notice(line: &str) {
 
 /// `orq run`'s progress event: its line written to stdout under its lock; `orq-app` has
 /// already folded the event into the run state (item 095).
-/// Item 055: once the signal came, the line is not written; stdout's lock is released and the
-/// thread parks for good, so `main`'s lines are the last ones; the thread stays parked until
-/// the process ends (item 096).
+/// Item 055: once the signal came, the line is not written, so `main`'s lines are the last
+/// ones; item 096: it returns instead of parking.
 fn progress_line(event: &RunEvent) {
     let mut stdout = std::io::stdout().lock();
     if INTERRUPTED.load(Ordering::SeqCst) {
-        drop(stdout);
-        wait_forever();
+        return;
     }
     let _ = writeln!(stdout, "{event}");
     let _ = stdout.flush();
@@ -325,6 +317,8 @@ fn run(args: &[String]) -> ExitCode {
             ci_cap,
             review_cap,
             merge_wait,
+            // Item 096: `orq run`'s item lock holds until its process exits (item 027).
+            lock_ends_with_run: false,
         };
         let prepared =
             match orq_app::run::check_and_prepare(&request, options, &Environment::read()) {

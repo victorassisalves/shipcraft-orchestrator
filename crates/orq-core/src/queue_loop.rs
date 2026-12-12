@@ -616,9 +616,9 @@ impl Run<'_, '_> {
                 Ok(()) => self.line(&format!("orq queue: notified pending {shown_id}")),
                 Err(error) => {
                     let why = match error {
-                        ToolError::Failed { detail, .. } | ToolError::TimedOut { detail, .. } => {
-                            detail
-                        }
+                        ToolError::Failed { detail, .. }
+                        | ToolError::TimedOut { detail, .. }
+                        | ToolError::Cancelled { detail, .. } => detail,
                         ToolError::Missing { program } => {
                             format!("orq queue starts {program} and could not find it")
                         }
@@ -818,7 +818,7 @@ impl Run<'_, '_> {
                         stale.push(project);
                         added = true;
                     }
-                    Err(e) if matches!(&e, ToolError::Failed { what, .. } | ToolError::TimedOut { what, .. } if what == "git fetch") =>
+                    Err(e) if matches!(&e, ToolError::Failed { what, .. } | ToolError::TimedOut { what, .. } | ToolError::Cancelled { what, .. } if what == "git fetch") =>
                     {
                         let why = crate::status::tool(&e);
                         match base_of(&project) {

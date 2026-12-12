@@ -103,6 +103,14 @@ impl Case {
         ] {
             self.git_ok(repo, &["config", key, value]);
         }
+        self.no_auto_maintenance_at(repo);
+    }
+    /// Item 086: git's automatic maintenance stays off in this fixture repository, so no
+    /// detached `git maintenance run --auto` or `git gc --auto` writes under it while a case runs.
+    pub fn no_auto_maintenance_at(&self, repo: &Path) {
+        for (key, value) in [("maintenance.auto", "false"), ("gc.auto", "0")] {
+            self.git_ok(repo, &["config", key, value]);
+        }
     }
     pub fn init(&self) {
         self.init_at(&self.project);

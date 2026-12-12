@@ -753,6 +753,7 @@ fn repeated_text_and_json_keep_every_path_unchanged_and_never_fetch() {
     let origin = f.c.root.join("origin.git");
     fs::create_dir(&origin).unwrap();
     f.c.git_ok(&origin, &["init", "--bare"]);
+    f.c.no_auto_maintenance_at(&origin);
     let up = f.c.root.join("up");
     f.c.init_at(&up);
     fs::write(up.join("README.md"), "up\n").unwrap();

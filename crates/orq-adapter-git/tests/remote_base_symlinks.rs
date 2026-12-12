@@ -31,12 +31,14 @@ impl Fixture {
             fs::create_dir(dir).unwrap();
         }
         f.sh(&f.o, &["init", "--bare", "-b", "main"]);
+        f.c.no_auto_maintenance_at(&f.o);
         f.c.init_at(&f.u);
         f.sh(&f.u, &["commit", "--allow-empty", "-m", "u1"]);
         f.sh(&f.u, &["push", f.o.to_str().unwrap(), "main"]);
         f.c.init_at(&f.x);
         f.sh(&f.x, &["commit", "--allow-empty", "-m", "x"]);
         f.sh(&f.p, &["clone", f.o.to_str().unwrap(), "."]);
+        f.c.no_auto_maintenance_at(&f.p);
         f.sh(&f.p, &["remote", "set-head", "origin", "-d"]);
         let shim = f.c.root.join("bin/git");
         fs::write(&shim, format!(r#"#!/bin/sh

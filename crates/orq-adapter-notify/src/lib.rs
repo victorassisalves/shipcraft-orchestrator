@@ -15,6 +15,7 @@
 )]
 
 use orq_core::{Notice, Notifier, ToolError};
+use orq_platform::GroupSignal;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -70,28 +71,22 @@ fn stopping() -> ToolError {
     failed("orq is stopping".into())
 }
 
-/// `/bin/kill -s KILL -- -<pgid>` with no standard streams; `true` when it exited 0.
+/// `/bin/kill -s KILL -- -<pgid>` with no standard streams, through the support layer;
+/// `true` when it exited 0.
 fn kill_group(pgid: u32) -> bool {
-    Command::new("/bin/kill")
-        .args(["-s", "KILL", "--", &format!("-{pgid}")])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success())
+    orq_platform::signal_group(GroupSignal::Kill, pgid).is_ok_and(|status| status.success())
 }
 
 impl CommandNotifier {
     /// `program`: an absolute path to an executable regular file (links followed once).
     pub fn new(program: &Path) -> Result<CommandNotifier, ToolError> {
-        use std::os::unix::fs::PermissionsExt;
         let shown = safe(&program.display().to_string());
         if !program.is_absolute() {
             return Err(failed(format!("{shown} is not an absolute path")));
         }
         let not_runnable = || failed(format!("{shown} is not an executable regular file"));
         let metadata = std::fs::metadata(program).map_err(|_| not_runnable())?;
-        if !metadata.is_file() || metadata.permissions().mode() & 0o111 == 0 {
+        if !metadata.is_file() || !orq_platform::is_executable(&metadata) {
             return Err(not_runnable());
         }
         let canonical = std::fs::canonicalize(program).map_err(|_| not_runnable())?;
@@ -144,10 +139,8 @@ impl CommandNotifier {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .current_dir("/");
-        {
-            use std::os::unix::process::CommandExt;
-            command.process_group(0);
-        }
+        // An error here takes the spawn's error path, as a failed spawn does.
+        let prepared = orq_platform::own_group(&mut command);
         command.env_clear();
         for (name, value) in std::env::vars_os() {
             let text = name.to_string_lossy();
@@ -162,8 +155,8 @@ impl CommandNotifier {
         if state.stopping {
             return Err(stopping());
         }
-        let child = command
-            .spawn()
+        let child = prepared
+            .and_then(|()| command.spawn())
             .map_err(|error| failed(format!("cannot start {}: {error}", self.shown)))?;
         let pid = child.id();
         state.running.push(pid);

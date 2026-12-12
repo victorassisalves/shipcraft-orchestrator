@@ -64,9 +64,9 @@ jobs:
         run: cargo nextest run --workspace --locked --profile shipcraft
 
   windows-core:
-    # ADR-011 stage 1: the workspace does not compile on Windows yet (its
-    # adapters use std::os::unix), so this job checks and tests orq-core only.
-    # Item 091 adds `cargo check --workspace` here; item 077 checks orq-platform.
+    # ADR-011 stage 1: the whole workspace compiles on Windows (item 091) and
+    # only orq-core is tested there (item 083). Every OS-specific operation
+    # refuses there with a WSL message until stage 2.
     name: windows-core
     runs-on: windows-latest
     timeout-minutes: 15
@@ -81,5 +81,5 @@ jobs:
         run: cargo check -p orq-core --locked
       - name: Test orq-core
         run: cargo test -p orq-core --locked
-      - name: Check orq-platform
-        run: cargo check -p orq-platform --locked
+      - name: Check the workspace
+        run: cargo check --workspace --locked

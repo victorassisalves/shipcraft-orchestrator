@@ -678,7 +678,6 @@ impl orq_core::WrongTestFiles for ItemFiles {
         path: &str,
     ) -> Result<bool, orq_core::ToolError> {
         use orq_core::WRONG_TEST_FILE;
-        use std::os::unix::fs::MetadataExt;
         let first = path.split('/').next().unwrap_or(path);
         let failed = |e: std::io::Error| orq_core::ToolError::Failed {
             what: WRONG_TEST_FILE.into(),
@@ -695,7 +694,7 @@ impl orq_core::WrongTestFiles for ItemFiles {
         let Some(other) = lstat(&root.join(first))? else {
             return Ok(false);
         };
-        Ok(report.dev() == other.dev() && report.ino() == other.ino())
+        orq_platform::same_file(&report, &other).map_err(failed)
     }
 }
 

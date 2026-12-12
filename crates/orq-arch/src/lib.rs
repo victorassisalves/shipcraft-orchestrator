@@ -376,3 +376,35 @@ fn attribute_len(text: &str) -> Option<usize> {
     }
     None
 }
+
+/// Item 091: `(path, text)` of each source file outside the support layer; one message per file
+/// and per OS-specific name it uses (`std::os`, `libc`, `"/bin/`, `"/tmp`).
+pub fn os_specific_violations(sources: &[(&str, &str)]) -> Vec<String> {
+    let mut found = Vec::new();
+    for (path, text) in sources {
+        let code = code_text(text);
+        let std_os = contains_bounded(&code, "std::os", true)
+            || group_paths(&code)
+                .iter()
+                .any(|p| p == "std::os" || p.starts_with("std::os::"));
+        let uses = [
+            ("std::os", std_os),
+            ("libc", contains_bounded(&code, "libc", true)),
+            ("\"/bin/", code.contains("\"/bin/")),
+            (
+                "\"/tmp",
+                code.contains("\"/tmp\"") || code.contains("\"/tmp/"),
+            ),
+        ];
+        for (what, used) in uses {
+            if used {
+                found.push(format!(
+                    "`{path}` uses `{what}`, which only the support layer may use (ADR-011). \
+                     Fix: call orq-platform, or add the operation there behind cfg(unix) and \
+                     cfg(not(unix))."
+                ));
+            }
+        }
+    }
+    found
+}

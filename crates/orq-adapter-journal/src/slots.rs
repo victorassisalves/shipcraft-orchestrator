@@ -2,12 +2,11 @@
 //! `<folder>/{session,runner}-<k>.lock`, whose text names the holder's pid and session dir.
 
 use orq_core::{SessionProbe, SlotGuard, SlotKind, SlotState, Slots, ToolError};
+use orq_platform::GroupSignal;
 use serde_json::{Map, Value, json};
-use std::fs::{self, DirBuilder, File, OpenOptions, TryLockError};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{ErrorKind, Read};
-use std::os::unix::fs::{DirBuilderExt, FileExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::sync::Arc;
 
 /// The holder line's schema version (item 012 choice 2).
@@ -48,20 +47,22 @@ impl SlotFiles {
             Err(e) if e.kind() == ErrorKind::NotFound => {}
             Err(e) => return Err(cannot_take(e)),
         }
-        let file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .custom_flags(libc::O_NOFOLLOW)
-            .open(path)
-            .map_err(|e| {
-                if orq_platform::links::is_loop(&e) {
-                    not_regular()
-                } else {
-                    cannot_take(e)
-                }
-            })?;
+        let file = orq_platform::open(
+            OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create(true)
+                .truncate(false),
+            path,
+            crate::NO_FOLLOW,
+        )
+        .map_err(|e| {
+            if orq_platform::links::is_loop(&e) {
+                not_regular()
+            } else {
+                cannot_take(e)
+            }
+        })?;
         match file.metadata() {
             Ok(meta) if !meta.file_type().is_file() => return Err(not_regular()),
             Ok(_) => {}
@@ -110,12 +111,7 @@ impl SlotFiles {
         let (pid, session_dir) =
             holder_line(text).map_err(|why| format!("cannot read {shown}: {why}"))?;
         if pid != std::process::id() {
-            let status = Command::new("/bin/kill")
-                .args(["-s", "0", "--", &format!("-{pid}")])
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status()
+            let status = orq_platform::signal_group(GroupSignal::Probe, pid)
                 .map_err(|e| format!("cannot run /bin/kill: {e}"))?;
             match status.code() {
                 None => return Err(format!("cannot run /bin/kill: {status}")),
@@ -241,7 +237,7 @@ impl Slots for SlotFiles {
         if limit == 0 {
             return Ok(None);
         }
-        match DirBuilder::new().mode(0o700).create(folder) {
+        match orq_platform::create_private_dir(folder) {
             Ok(()) => {}
             Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
             Err(e) => {
@@ -266,7 +262,7 @@ impl Slots for SlotFiles {
             };
             let written = file
                 .set_len(0)
-                .and_then(|()| file.write_all_at(line.as_bytes(), 0));
+                .and_then(|()| orq_platform::write_all_at(&file, line.as_bytes(), 0));
             if let Err(e) = written {
                 release_file(file);
                 first_unjudged.get_or_insert(format!("cannot write {}: {e}", path.display()));

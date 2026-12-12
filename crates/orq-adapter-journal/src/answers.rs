@@ -6,10 +6,10 @@
 use orq_core::{
     PENDING_ANSWERS_FILE, PendingAnswer, PendingAnswerStore, PendingChoice, Timestamp, ToolError,
 };
+use orq_platform::OpenFlags;
 use serde_json::{Value, json};
-use std::fs::{self, DirBuilder, OpenOptions, TryLockError};
+use std::fs::{self, OpenOptions, TryLockError};
 use std::io::{ErrorKind, Read, Write};
-use std::os::unix::fs::{DirBuilderExt, FileExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 /// The line's schema version.
@@ -91,7 +91,7 @@ fn tail_start(file: &fs::File, len: u64) -> std::io::Result<u64> {
     while end > 0 {
         let start = end.saturating_sub(chunk.len() as u64);
         let part = &mut chunk[..(end - start) as usize];
-        file.read_exact_at(part, start)?;
+        orq_platform::read_exact_at(file, part, start)?;
         if let Some(at) = part.iter().rposition(|b| *b == b'\n') {
             return Ok(start + at as u64 + 1);
         }
@@ -106,11 +106,11 @@ impl PendingAnswerStore for AnswerFiles {
         let shown = path.display();
         let cannot_read = |e: std::io::Error| failed(format!("cannot read {shown}: {e}"));
         // `O_NONBLOCK`: a FIFO opened for reading never makes the reader wait.
-        let file = match OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NONBLOCK)
-            .open(&path)
-        {
+        let non_blocking = OpenFlags {
+            non_blocking: true,
+            ..OpenFlags::default()
+        };
+        let file = match orq_platform::open(OpenOptions::new().read(true), &path, non_blocking) {
             Ok(file) => file,
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
             Err(e) => return Err(cannot_read(e)),
@@ -130,7 +130,7 @@ impl PendingAnswerStore for AnswerFiles {
 
     fn append(&self, answer: &PendingAnswer) -> Result<(), ToolError> {
         let folder = &self.folder;
-        match DirBuilder::new().mode(0o700).create(folder) {
+        match orq_platform::create_private_dir(folder) {
             Ok(()) => {}
             Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
             Err(e) => {
@@ -155,12 +155,15 @@ impl PendingAnswerStore for AnswerFiles {
             Err(e) => return Err(cannot_open(e)),
         }
         let mut options = OpenOptions::new();
-        options.read(true).append(true).create(true).mode(0o600);
+        options.read(true).append(true).create(true);
         let file = orq_platform::links::open(
             &mut options,
             folder,
             PENDING_ANSWERS_FILE,
-            orq_platform::OpenFlags::default(),
+            OpenFlags {
+                private: true,
+                ..OpenFlags::default()
+            },
         )
         .map_err(|refused| match refused {
             orq_platform::links::Refused::Link(_) => link(),
@@ -188,11 +191,11 @@ impl PendingAnswerStore for AnswerFiles {
             let mut bytes = Vec::new();
             if len > 0 {
                 let mut last = [0u8; 1];
-                file.read_exact_at(&mut last, len - 1)?;
+                orq_platform::read_exact_at(&file, &mut last, len - 1)?;
                 if last[0] != b'\n' {
                     let start = tail_start(&file, len)?;
                     let mut tail = vec![0u8; (len - start) as usize];
-                    file.read_exact_at(&mut tail, start)?;
+                    orq_platform::read_exact_at(&file, &mut tail, start)?;
                     if self::answer(&tail).is_some() {
                         // A complete answer missing only its newline (a write
                         // killed before it ended) is cut, so it never becomes

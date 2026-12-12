@@ -22,7 +22,6 @@ use serde_json::{Map, Value, json};
 use std::collections::HashSet;
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{ErrorKind, Read, Write};
-use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -178,8 +177,7 @@ fn write_line(opened: &Opened, value: &Value) -> Result<Result<(), ToolError>, T
     let mut bytes = Vec::new();
     if length > 0 {
         let mut last = [0u8];
-        file.read_exact_at(&mut last, length - 1)
-            .map_err(cannot_write)?;
+        orq_platform::read_exact_at(file, &mut last, length - 1).map_err(cannot_write)?;
         if last[0] != b'\n' {
             bytes.push(b'\n');
         }
@@ -837,6 +835,13 @@ impl orq_core::JournalReader for JournalFiles {
         ))
     }
 }
+
+/// The flags of the lock files' opens: a symlink at the last name is refused (item 091).
+const NO_FOLLOW: OpenFlags = OpenFlags {
+    private: false,
+    no_follow: true,
+    non_blocking: false,
+};
 
 mod slots;
 pub use slots::SlotFiles;

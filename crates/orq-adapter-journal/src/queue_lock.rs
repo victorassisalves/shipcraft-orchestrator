@@ -3,10 +3,10 @@
 //! take rewrites it whole.
 
 use orq_core::{QueueLock, QueueLockGuard, QueueLockTake, Timestamp, ToolError};
+use orq_platform::OpenFlags;
 use serde_json::{Value, json};
-use std::fs::{self, DirBuilder, File, OpenOptions, TryLockError};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{ErrorKind, Read};
-use std::os::unix::fs::{DirBuilderExt, FileExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 /// The holder line's schema version.
@@ -92,7 +92,7 @@ impl QueueLock for QueueLockFile {
                 folder.display()
             )));
         }
-        match DirBuilder::new().mode(0o700).create(folder) {
+        match orq_platform::create_private_dir(folder) {
             Ok(()) => {}
             Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
             Err(e) => {
@@ -114,21 +114,25 @@ impl QueueLock for QueueLockFile {
             Err(e) if e.kind() == ErrorKind::NotFound => {}
             Err(e) => return Err(cannot_take(e)),
         }
-        let file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .mode(0o600)
-            .custom_flags(libc::O_NOFOLLOW)
-            .open(&path)
-            .map_err(|e| {
-                if orq_platform::links::is_loop(&e) {
-                    not_regular()
-                } else {
-                    cannot_take(e)
-                }
-            })?;
+        let file = orq_platform::open(
+            OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create(true)
+                .truncate(false),
+            &path,
+            OpenFlags {
+                private: true,
+                ..crate::NO_FOLLOW
+            },
+        )
+        .map_err(|e| {
+            if orq_platform::links::is_loop(&e) {
+                not_regular()
+            } else {
+                cannot_take(e)
+            }
+        })?;
         match file.metadata() {
             Ok(meta) if !meta.file_type().is_file() => return Err(not_regular()),
             Ok(_) => {}
@@ -156,7 +160,7 @@ impl QueueLock for QueueLockFile {
         );
         let written = file
             .set_len(0)
-            .and_then(|()| file.write_all_at(line.as_bytes(), 0));
+            .and_then(|()| orq_platform::write_all_at(&file, line.as_bytes(), 0));
         if let Err(e) = written {
             let _ = file.unlock();
             return Err(failed(format!("cannot write {shown}: {e}")));

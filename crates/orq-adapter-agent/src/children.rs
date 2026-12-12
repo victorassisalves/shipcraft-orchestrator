@@ -1,11 +1,10 @@
 //! Item 030: the queue's children, each `orq run` in its own process group with its output
 //! appended to its log.
 use orq_core::{ChildExit, ChildRequest, Children, ToolError};
+use orq_platform::OpenFlags;
 use std::collections::HashMap;
-use std::fs::{self, DirBuilder, File, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
-use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Mutex, MutexGuard};
@@ -52,7 +51,7 @@ impl Children for ChildProcesses {
         if let Some(queue) = logs.parent() {
             orq_platform::links::real_root(queue).map_err(failed)?;
         }
-        match DirBuilder::new().mode(0o700).create(logs) {
+        match orq_platform::create_private_dir(logs) {
             Ok(()) => {}
             Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
             Err(e) => return Err(failed(format!("cannot create {}: {e}", logs.display()))),
@@ -70,19 +69,21 @@ impl Children for ChildProcesses {
             Err(e) if e.kind() == ErrorKind::NotFound => {}
             Err(e) => return Err(failed(format!("cannot open {shown}: {e}"))),
         }
-        let mut file: File = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .mode(0o600)
-            .custom_flags(libc::O_NOFOLLOW)
-            .open(log)
-            .map_err(|e| {
-                if orq_platform::links::is_loop(&e) {
-                    not_regular()
-                } else {
-                    failed(format!("cannot open {shown}: {e}"))
-                }
-            })?;
+        let flags = OpenFlags {
+            private: true,
+            no_follow: true,
+            ..OpenFlags::default()
+        };
+        let mut file: File =
+            orq_platform::open(OpenOptions::new().create(true).append(true), log, flags).map_err(
+                |e| {
+                    if orq_platform::links::is_loop(&e) {
+                        not_regular()
+                    } else {
+                        failed(format!("cannot open {shown}: {e}"))
+                    }
+                },
+            )?;
         match file.metadata() {
             Ok(meta) if !meta.file_type().is_file() => return Err(not_regular()),
             Ok(_) => {}
@@ -106,15 +107,16 @@ impl Children for ChildProcesses {
             .try_clone()
             .and_then(|out| Ok((out, file.try_clone()?)))
             .and_then(|(out, err)| {
-                Command::new(&self.program)
+                let mut command = Command::new(&self.program);
+                command
                     .args(&args)
                     .current_dir(request.path())
-                    .process_group(0)
                     .stdin(Stdio::null())
                     .stdout(out)
                     .stderr(err)
-                    .env("GIT_TERMINAL_PROMPT", "0")
-                    .spawn()
+                    .env("GIT_TERMINAL_PROMPT", "0");
+                orq_platform::own_group(&mut command)?;
+                command.spawn()
             });
         let child = match start {
             Ok(child) => child,
@@ -143,7 +145,7 @@ impl Children for ChildProcesses {
             Ok(Some(status)) => {
                 let exit = match status.code() {
                     Some(code) => ChildExit::Code(code),
-                    None => ChildExit::Signal(status.signal().unwrap_or(0)),
+                    None => ChildExit::Signal(orq_platform::exit_signal(&status).unwrap_or(0)),
                 };
                 // The log's own handle, the one the child wrote to; an error is ignored.
                 if let Some((_, mut log)) = children.remove(&pid) {

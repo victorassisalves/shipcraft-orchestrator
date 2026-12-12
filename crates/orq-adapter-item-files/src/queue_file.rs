@@ -9,7 +9,6 @@ use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io::{ErrorKind, Read};
-use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 
 /// The largest queue file orq reads, in bytes.
@@ -102,7 +101,8 @@ fn read_bytes(file: &Path, f: &str) -> Result<(PathBuf, u64, Vec<u8>), Refusal> 
     if bytes.len() as u64 > MAX_BYTES {
         return Err(too_large());
     }
-    Ok((canonical, meta.nlink(), bytes))
+    let links = orq_platform::link_count(&meta).map_err(|e| io_error(f, &e))?;
+    Ok((canonical, links, bytes))
 }
 
 /// Everything after the bytes are read, in Behavior's order.

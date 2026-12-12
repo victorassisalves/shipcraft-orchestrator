@@ -121,12 +121,12 @@ Input: `(path, text)` pairs. Output: for each pair in input order, up to two mes
 
 - PR 121 review, Blocking 1: absolute `::std` groups and paths must be refused like `std`; a leading `::` before `std` counts as `std` under the Behavior rule.
 - L1: `Path` methods that touch the file system (`exists`, `is_file`, `canonicalize`, `metadata`, `read_dir`) are not refused: they name no `std::fs`. A text method-name ban would also refuse the port call `evidence.is_file(&path)` (`crates/orq-core/src/pending.rs:449`), which calls the port trait's own `is_file` (`pending.rs:160`). A check on resolved paths, such as clippy's `disallowed-methods`, would not (Choices, 3).
-- L2: aliases escape the scan: `use std as s;`, `use std::time; time::Instant::now()`, or a macro that expands to a refused path.
+- L2: aliases and globs escape the scan: `use std as s;`, `use std::time; time::Instant::now()`, a glob over a parent of a refused name (`use std::*;`, `use std::time::*;`, `use std::{time::*};`, found by the independent check of #121), or a macro that expands to a refused path. A glob directly over a refused module (`use std::fs::*;`) is refused.
 - L3: string literals and `/* */` comments are read as code, so a refused path inside them counts, and a `//` inside a string literal cuts the rest of that line. `orq-core/src` has neither today (fact 3); a later false refusal is fixed by rewording the text.
 - L4: `cfg(any(test, …))`, `cfg_attr(test, …)` and doctests in `///` comments (the scan drops those lines) are not seen as tests in `src/`. Doctests run in the suite and the lock does not see them either (`.shipcraft.toml:7`). No crate has a fenced code block in a `///` comment in `src/` today.
 - L5: `blueprint.rs` and `sources.rs` each read the blueprint with their own code (about 20 lines in `sources.rs`). Moving the readers into the library would need errors in place of panics (choice 2). A shared test kit is left to a later item.
 - L6: item 077 adds the support layer by editing the blueprint only (choice 4). If it wants its crate checked like the core, or a name rule (open decision (a)), it adds that to `orq-arch` itself.
-- L7: both scans read only `crates/<name>/src`. A crate's `build.rs`, `benches/` and `examples/` are not scanned, and the core's compile-time `env!`, `option_env!`, `include_str!` and `include_bytes!` are not refused. No crate has a `build.rs`, `benches/` or `examples/` today, and `crates/orq-core/src` uses none of those macros.
+- L7: both scans read only `crates/<name>/src`. A crate's `build.rs`, `benches/` and `examples/` are not scanned, and the core's compile-time `env!`, `option_env!`, `include_str!` and `include_bytes!` are not refused. Only `crates/orq-cli/build.rs` exists today (in the `entry` layer, so the core scan would not cover it anyway); no crate has `benches/` or `examples/`, and `crates/orq-core/src` uses none of those macros.
 
 ## Frozen interface
 

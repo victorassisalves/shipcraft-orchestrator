@@ -1,10 +1,10 @@
 //! The `orq run` use case (item 095, ADR-012): it wires the adapters to the core's ports,
 //! holds the run's state (item 079's `RunState`, folded from each typed event before the
-//! entry point's sink sees it) and picks the interrupt refusal from it through the
-//! [`RunHandle`] the entry point's signal watcher calls. Two steps, because the signal
-//! handlers go in between: [`check_and_prepare`] applies the run's safety rules and builds
-//! what the run holds (item 100), the entry installs its handlers with
-//! [`PreparedRun::handle`], then [`PreparedRun::run`] runs.
+//! entry point's sink sees it) and picks the interrupt refusal from it. Two steps, because
+//! the signal handlers go in between: [`check_and_prepare`] applies the run's safety rules
+//! and builds what the run holds (item 100), the entry installs its handlers, then
+//! [`PreparedRun::run_until_cancelled`] runs the run on a thread of its own and returns its
+//! result or, once the cancel is set, the interrupted outcome (item 081).
 use crate::rules::{Environment, RunRequest, clean, run_checks};
 use orq_adapter_agent::{AgentCli, DraftCli, SESSION_MARKER};
 use orq_adapter_git::GitCli;
@@ -20,8 +20,9 @@ use orq_core::{
     WallClock, WorktreePorts, interrupted_fix_refusal, interrupted_pr_refusal, interrupted_refusal,
     interrupted_repair_refusal,
 };
+use orq_platform::{Cancel, Outcome, until_cancelled};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -41,7 +42,8 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-/// Item 055: after the signal, the run's thread parks for good; the watcher ends the process.
+/// Item 055: after the signal, the run's thread parks for good; the process then ends (item
+/// 096 makes the run return).
 fn park_forever() -> ! {
     loop {
         std::thread::park();
@@ -110,7 +112,8 @@ struct QueueRun {
     slots: SlotFiles,
 }
 
-/// What a write run holds between [`check_and_prepare`] and [`PreparedRun::run`].
+/// What a write run holds between [`check_and_prepare`] and
+/// [`PreparedRun::run_until_cancelled`].
 pub struct PreparedRun {
     project: String,
     item: String,
@@ -127,11 +130,13 @@ pub struct PreparedRun {
     state: Arc<Mutex<RunState>>,
     worktree_run: Option<(String, String)>,
     /// The item lock of a `--queue` run (items 027 and 100): dropping a prepared run that
-    /// never ran releases it; `run` forgets it first, so it then holds until the process exits.
+    /// never ran releases it; `run_until_cancelled` forgets it first, so it then holds until
+    /// the process exits.
     item_lock: Option<ItemLockGuard>,
 }
 
-/// The handle the signal watcher calls (item 079 choice 7).
+/// The handle the cancel branch of [`PreparedRun::run_until_cancelled`] uses (item 079 choice
+/// 7, item 081).
 #[derive(Clone)]
 pub struct RunHandle {
     agents: Arc<AgentCli>,
@@ -143,7 +148,8 @@ pub struct RunHandle {
 }
 
 impl PreparedRun {
-    /// The handle the signal watcher calls (item 079 choice 7).
+    /// The handle the cancel branch of [`PreparedRun::run_until_cancelled`] uses (item 079
+    /// choice 7, item 081).
     pub fn handle(&self) -> RunHandle {
         RunHandle {
             agents: Arc::clone(&self.agents),
@@ -155,20 +161,46 @@ impl PreparedRun {
         }
     }
 
-    /// Runs the item: `run_with_fixes_events`, or `run_in_worktree_events` with `--worktree`.
-    /// Each event is folded into the run state, then given to `progress`. Every git, gh and
-    /// shipcraft adapter is wired `with_stop(stop)`; `notice` is the slot decorators' sink.
-    pub fn run(
+    /// Item 081: runs the item on a thread of its own and returns its result; once `cancel` is
+    /// set (within 10 ms), stops the draft session, the agent session and the notify program,
+    /// ends the journal's open attempt within 1 s and returns `RunEnd::Interrupted`. A cancel
+    /// already set starts nothing. A thread that cannot start is `Finished(Err(refusal))`.
+    pub fn run_until_cancelled(
         mut self,
-        stop: &'static AtomicBool,
+        cancel: &Cancel,
         notice: Arc<dyn Fn(&str) + Send + Sync>,
-        mut progress: Box<dyn FnMut(&RunEvent) + Send>,
-    ) -> Result<ItemRun, Refusal> {
+        progress: Box<dyn FnMut(&RunEvent) + Send>,
+    ) -> RunEnd {
         // Item 027: from here on, the item lock's open file keeps the lock until the process
-        // exits, however it exits, and its text stays.
+        // exits, however it exits, and its text stays (before the cancel check, item 100).
         if let Some(guard) = self.item_lock.take() {
             std::mem::forget(guard);
         }
+        let handle = self.handle();
+        let token = cancel.clone();
+        // A resumed panic of the run is not caught here: it ends the process (L4).
+        match until_cancelled(cancel, move || self.run(token, notice, progress)) {
+            // Choice 6: a cancel set as the run returned wins over its result.
+            Ok(Outcome::Finished(result)) if !cancel.is_cancelled() => RunEnd::Finished(result),
+            Ok(_) => RunEnd::Interrupted(handle.interrupted()),
+            Err(error) => RunEnd::Finished(Err(Refusal::new(
+                "orq",
+                "orq run cannot start its run thread",
+                &error.to_string(),
+                "run orq run again; if it fails again, report the detail",
+            ))),
+        }
+    }
+
+    /// Runs the item: `run_with_fixes_events`, or `run_in_worktree_events` with `--worktree`.
+    /// Each event is folded into the run state, then given to `progress`. Every git, gh and
+    /// shipcraft adapter is wired `with_cancel(cancel)`; `notice` is the slot decorators' sink.
+    fn run(
+        self,
+        cancel: Cancel,
+        notice: Arc<dyn Fn(&str) + Send + Sync>,
+        mut progress: Box<dyn FnMut(&RunEvent) + Send>,
+    ) -> Result<ItemRun, Refusal> {
         let settings = Settings {
             pack: self.pack,
             caps: self.caps,
@@ -177,7 +209,7 @@ impl PreparedRun {
             queue: self.queue.as_ref(),
             session: &self.session,
             draft: self.draft.as_deref(),
-            stop,
+            cancel: &cancel,
             notice: &*notice,
         };
         let state = Arc::clone(&self.state);
@@ -190,7 +222,7 @@ impl PreparedRun {
         if self.worktree_run.is_some() {
             let path = Path::new(project);
             let items = ItemFiles::new(path);
-            let git = GitCli::new(path).with_stop(stop);
+            let git = GitCli::new(path).with_cancel(cancel.clone());
             let lock = JournalFiles::new();
             let checkout = Checkout {
                 agents: &self.agents,
@@ -214,19 +246,28 @@ impl PreparedRun {
 }
 
 impl RunHandle {
-    /// Stops the draft session, then the agent session, then the notify program, ends the
-    /// journal's open attempt within 1 s, and returns the interrupted refusal for `signal`.
-    pub fn interrupt(&self, signal: &str) -> Refusal {
-        if let Some(draft) = &self.draft {
-            DraftRunner::stop(draft.as_ref());
+    /// Item 081, the cancel branch: stops the draft session, then the agent session (keeping
+    /// what it ran), then the notify program, ends the journal's open attempt within 1 s and
+    /// takes the run state, all inside one `catch_unwind`: when a stop panics, the outcome
+    /// holds no session and state, and `Interrupted::refusal` gives `None`.
+    fn interrupted(self) -> Interrupted {
+        let picked = catch_unwind(AssertUnwindSafe(|| {
+            if let Some(draft) = &self.draft {
+                DraftRunner::stop(draft.as_ref());
+            }
+            let session = self.agents.stop_session();
+            if let Some(notifier) = &self.notifier {
+                notifier.stop();
+            }
+            end_open_attempt_bounded(Arc::clone(&self.journal));
+            let state = lock(&self.state).clone();
+            (session, state)
+        }))
+        .ok();
+        Interrupted {
+            handle: self,
+            picked,
         }
-        let session = self.agents.stop_session();
-        if let Some(notifier) = &self.notifier {
-            notifier.stop();
-        }
-        end_open_attempt_bounded(Arc::clone(&self.journal));
-        let state = lock(&self.state).clone();
-        interrupt_refusal(signal, session, &state)
     }
 
     /// With `--worktree`, while the worktree is kept: the line written before the refusal.
@@ -300,8 +341,8 @@ fn end_open_attempt_bounded(journal: Arc<JournalFiles>) {
     }
 }
 
-/// What `orq run`'s flags give `run_with_fixes` (items 018 and 020), with the stop flag and
-/// the slot notices' sink the entry point passes (item 095).
+/// What `orq run`'s flags give `run_with_fixes` (items 018 and 020), with the run's cancel
+/// (item 081) and the slot notices' sink the entry point passes (item 095).
 struct Settings<'a> {
     pack: bool,
     caps: Caps,
@@ -313,8 +354,8 @@ struct Settings<'a> {
     session: &'a str,
     /// Item 049: with `--draft`, the draft session's runner.
     draft: Option<&'a DraftCli>,
-    /// Item 055: once set, no git, gh or shipcraft starts.
-    stop: &'static AtomicBool,
+    /// Item 055: once set, no git, gh or shipcraft starts (item 081: the run's cancel).
+    cancel: &'a Cancel,
     /// Item 026: the slot decorators' notice sink.
     notice: &'a (dyn Fn(&str) + Send + Sync),
 }
@@ -334,14 +375,14 @@ fn run_item(
     progress: &mut dyn FnMut(&RunEvent),
 ) -> Result<ItemRun, Refusal> {
     let path = Path::new(dir);
-    let stop = settings.stop;
+    let cancel = settings.cancel;
     // Item 055: after the signal, no git, gh or shipcraft starts; the call parks.
     let shipcraft = ShipcraftCli::new(path)
         .with_session_marker(SESSION_MARKER, settings.session)
-        .with_stop(stop);
+        .with_cancel(cancel.clone());
     let items = ItemFiles::new(path);
-    let git = GitCli::new(path).with_stop(stop);
-    let gh = GhCli::new(path).with_stop(stop);
+    let git = GitCli::new(path).with_cancel(cancel.clone());
+    let gh = GhCli::new(path).with_cancel(cancel.clone());
     let notice: &dyn Fn(&str) = settings.notice;
     let slot_ports = settings.queue.map(|queue| {
         SlotPorts::new(
@@ -411,7 +452,7 @@ fn run_item(
 }
 
 /// The `ItemCheckout` port of `orq run --worktree`: `run_with_fixes` in the checkout the core
-/// picked. After a signal, the watcher writes and exits: nothing after the inner run may
+/// picked. After the cancel, `main` writes and returns: nothing after the inner run may
 /// remove the worktree or write a line (item 017).
 struct Checkout<'a> {
     agents: &'a AgentCli,
@@ -436,9 +477,39 @@ impl ItemCheckout for Checkout<'_> {
             self.settings,
             progress,
         );
-        if self.settings.stop.load(Ordering::SeqCst) {
+        if self.settings.cancel.is_cancelled() {
             park_forever();
         }
         result
+    }
+}
+
+/// Item 081: how `run_until_cancelled` ended.
+pub enum RunEnd {
+    /// The run returned and no cancel was set: its result.
+    Finished(Result<ItemRun, Refusal>),
+    /// The cancel was set: the sessions are stopped and the open attempt ended.
+    Interrupted(Interrupted),
+}
+
+/// Item 081: what the cancel left to build the interrupted refusal and the worktree-kept line.
+pub struct Interrupted {
+    handle: RunHandle,
+    /// The stopped session and the run state; `None` when a stop panicked.
+    picked: Option<(Option<(Phase, &'static str)>, RunState)>,
+}
+
+impl Interrupted {
+    /// The interrupted refusal for `signal` (repair, else fix, else PR, else the plain one);
+    /// `None` when a stop panicked.
+    pub fn refusal(&self, signal: &str) -> Option<Refusal> {
+        self.picked
+            .as_ref()
+            .map(|(session, state)| interrupt_refusal(signal, *session, state))
+    }
+
+    /// With `--worktree`, while the worktree is kept: the line written before the refusal.
+    pub fn worktree_kept(&self) -> Option<String> {
+        self.handle.worktree_kept()
     }
 }

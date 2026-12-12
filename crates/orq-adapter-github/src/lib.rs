@@ -16,13 +16,14 @@
 )]
 
 use orq_core::{CommitStatus, Hosting, PrState, PullRequest, Sha, StatusState, ToolError};
+use orq_platform::Cancel;
 use orq_platform::runner::{self, Ended, Limits, SHORT_DEADLINE, deadline_detail};
 use serde_json::{Map, Value};
 use std::ffi::OsString;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 const VIEW: &str = "gh pr view";
@@ -36,8 +37,9 @@ pub struct GhCli {
     program: PathBuf,
     /// `None`: orq's own environment, read when a child starts.
     environment: Option<Vec<(OsString, OsString)>>,
-    /// Item 055: once set, no gh starts; the calling thread parks instead.
-    stop: Option<&'static AtomicBool>,
+    /// Item 055: once set, no gh starts; the calling thread parks instead (item 081: a
+    /// cancel, `with_stop`'s or `with_cancel`'s).
+    stop: Option<Cancel>,
     /// Item 078: the deadline of every gh call.
     deadline: Duration,
 }
@@ -51,9 +53,15 @@ impl GhCli {
 
     /// Item 055: once `stop` is set, every call that would start gh parks the calling thread
     /// for good instead, and no gh starts. The flag is read at each call. Only for a process
-    /// whose signal watcher exits it (orq run).
-    pub fn with_stop(mut self, stop: &'static AtomicBool) -> GhCli {
-        self.stop = Some(stop);
+    /// that ends after a cancel (orq run); a caller that lives on passes `with_cancel`, and the
+    /// cancelled call parks until item 096.
+    pub fn with_stop(self, stop: &'static AtomicBool) -> GhCli {
+        self.with_cancel(Cancel::watching(stop))
+    }
+
+    /// Item 081: `with_stop` over a cancel of the caller's.
+    pub fn with_cancel(mut self, cancel: Cancel) -> GhCli {
+        self.stop = Some(cancel);
         self
     }
 
@@ -104,8 +112,8 @@ impl GhCli {
             Some(vars) => vars.clone(),
             None => std::env::vars_os().collect(),
         };
-        // Item 055: after the signal no gh starts; the watcher ends the process.
-        if self.stop.is_some_and(|stop| stop.load(Ordering::SeqCst)) {
+        // Item 055: after the signal no gh starts; the process then ends.
+        if self.stop.as_ref().is_some_and(Cancel::is_cancelled) {
             loop {
                 std::thread::park();
             }
@@ -122,7 +130,7 @@ impl GhCli {
             .env("GH_PROMPT_DISABLED", "1");
         let limits = Limits {
             deadline: self.deadline,
-            cancel: self.stop,
+            cancel: self.stop.as_ref().map(Cancel::flag),
         };
         match runner::run(&mut command, None, limits) {
             Ok(Ended::Exited(output)) => Ok(output),

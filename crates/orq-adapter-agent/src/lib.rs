@@ -1359,7 +1359,8 @@ fn flag_rejected(agent: Agent, line: &str) -> ToolError {
 }
 
 /// Item 049: the draft session's runner, beside the RED. It runs its own `AgentCli` on a
-/// thread of its own, so `start` returns at once. `Send + Sync`: the signal watcher holds it.
+/// thread of its own, so `start` returns at once. `Send + Sync`: the run handle holds it, and
+/// the run use case's cancel branch stops it (item 081).
 pub struct DraftCli {
     agents: std::sync::Arc<AgentCli>,
     state: Mutex<DraftState>,

@@ -2,7 +2,7 @@
 
 Date: 2026-12-12. Status: approved by the owner on 2026-12-12 (the architecture plan, delegated to the orchestrating session).
 
-Implementation at main: not implemented; item 081 is planned.
+Implementation at main: implemented by item 081; item 096 makes a cancelled run return.
 
 ## Change to the Decision section
 

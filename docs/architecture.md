@@ -10,18 +10,10 @@ The blueprint is `architecture/blueprint.toml`. The tests in `crates/orq-arch` r
 | adapters | `orq-adapter-<port or tool>` | core, support | The implementation of one outside system's ports (ADR-004) |
 | app | `orq-app` | core, adapters, support | The JSON documents the entry points print and the composition they share (ADR-012, item 080), the safety rules (item 093), the read use cases and the `orq-report` document (item 094), the `orq run` use case and its run state (item 095), which applies the write run's safety checks and holds its item lock (item 100), and the `orq queue` use case and the re-exports of the core names the entry points use (item 097) |
 | entry | `orq-cli`; the board and the MCP server are not built | app, support | Translation from an outside request to a use case of `orq-app` |
-| support | `orq-platform` | nothing | Every OS-specific operation, behind `cfg` (ADR-011, items 077 and 091), and the portable command runner for git, gh and shipcraft (item 078) |
+| support | `orq-platform` | nothing | Every OS-specific operation, behind `cfg` (ADR-011, items 077 and 091), and the portable command runner for git, gh and shipcraft (item 078), and the run's cancel token (item 081) |
 | tooling | `orq-arch` | nothing | Build and test helpers |
 
 Dependencies point inward: entry knows the application layer, which knows the core and the adapters; adapters know the core; the core knows none of them.
-
-### Planned layers
-
-One layer is built in part. `orq-app` exists since item 080 (ADR-012 and its amendments).
-
-| Layer | Decided by | Planned in | What changes |
-|---|---|---|---|
-| app (`orq-app`) | ADR-012, with its amendment | item 081 | A cancellable run: `main` returns every exit code, and the run's stop becomes a cancel token (item 081). |
 
 ## Ports
 
@@ -34,6 +26,7 @@ The core reaches the outside world only through ports: version control and hosti
 - A crate uses a crate of its own layer only when its layer lists itself in `may_depend_on`. No layer does, so no adapter depends on another adapter (item 074, ADR-011, the ADR-004 amendment).
 - The core's sources use no `std::env`, `std::fs`, `std::io`, `std::net`, `std::os`, `std::process` or `std::thread`, no `std::time::Instant` or `std::time::SystemTime`, and no print macro or `dbg!`: the core reaches the outside only through ports (item 074, ADR-012, the ADR-004 amendment).
 - OS-specific code (`std::os`, `libc`, paths under `/bin` and `/tmp`) lives only in the support layer, behind `cfg(unix)` and `cfg(not(unix))`; `orq-cli`'s signal watch is the one `cfg(unix)` outside it until ADR-011's stage 2 (items 077 and 091, ADR-011).
+- No crate ends the process: `process::exit`, `process::abort`, `libc::exit` and `libc::_exit` appear in no crate outside the tooling layer, and `main` returns every exit code; `orq queue`'s second signal ends the process from the signal handler, set up by `main` (item 081, ADR-012).
 - Tests live in each crate's `tests/` folder, never in `src/`, where the Shipcraft lock would not see them (item 074, the ADR-004 amendment).
 - Product code does not unwrap, expect or panic: each crate root of the blueprint (the product crates and `orq-arch`) forbids clippy's `unwrap_used`, `expect_used`, `panic`, `unreachable`, `todo` and `unimplemented`, GitHub's lint job runs clippy, and `orq-arch` checks that every crate root holds the block (items 075 and 084, spec-06 point 1). Tests may panic.
 - The core joins path parts with `/` through `orq_core::paths::join`, never `Path::join`, `PathBuf::push` or `with_file_name`, so the path text it builds is the same on every OS; text it receives keeps its separators. No scan checks this rule: the Windows CI job runs the core's tests (item 083, ADR-011), so it catches only the paths a core test compares.

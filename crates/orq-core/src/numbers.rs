@@ -630,7 +630,8 @@ fn tool_refusal(error: ToolError, failed: impl FnOnce(String, String) -> Refusal
             &format!("{} is not installed or not on PATH", shown(&program)),
             "orq report finds the journal through git",
             "install git or put it on PATH, then run orq report again",
-        ),
+        )
+        .with_code(crate::refusal_code::GIT_MISSING),
         ToolError::Refused(refusal) => refusal,
     }
 }
@@ -650,6 +651,7 @@ pub fn journal_numbers(
                 &detail,
                 "give orq report the top folder of a git checkout, then run it again",
             )
+            .with_code(crate::refusal_code::GIT_FAILED)
         })
     })?;
     let read = reader
@@ -662,19 +664,22 @@ pub fn journal_numbers(
                     &detail,
                     "run the orq that wrote it, or fix what the Why line names, then run orq report again",
                 )
+                .with_code(crate::refusal_code::JOURNAL_UNREADABLE)
             })
         })?
         .ok_or_else(|| {
-            let path = common.join("orq").join("journal.jsonl");
+            let path = shown(&common.join("orq").join("journal.jsonl").display().to_string());
             Refusal::new(
                 "orq",
-                &format!("no attempt journal at {}", shown(&path.display().to_string())),
+                &format!("no attempt journal at {path}"),
                 "orq run writes the journal when it starts an item in this repository, and no orq run has started one here",
                 &format!(
                     "start an item with orq run, then run orq report {} again",
                     shown(project)
                 ),
             )
+            .with_code(crate::refusal_code::JOURNAL_MISSING)
+            .with_arg(crate::refusal_arg::JOURNAL, &path)
         })?;
     let numbers = Numbers::of(&read, item);
     if let Some(id) = item
@@ -698,7 +703,10 @@ pub fn journal_numbers(
             &format!("no attempt of item {} in {}", shown(id), shown(read.path())),
             &why,
             "give an item id as the journal writes it, or start that item with orq run",
-        ));
+        )
+        .with_code(crate::refusal_code::REPORT_ITEM_UNKNOWN)
+        .with_arg(crate::refusal_arg::ITEM, &shown(id))
+        .with_arg(crate::refusal_arg::JOURNAL, &shown(read.path())));
     }
     Ok(numbers)
 }

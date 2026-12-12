@@ -50,6 +50,8 @@ fn invalid(f: &str, why: &str) -> Refusal {
         why,
         "fix the queue file and run again",
     )
+    .with_code(orq_core::refusal_code::QUEUE_FILE_INVALID)
+    .with_arg(orq_core::refusal_arg::FILE, f)
 }
 fn unreadable(f: &str, why: &str) -> Refusal {
     Refusal::new(
@@ -58,6 +60,8 @@ fn unreadable(f: &str, why: &str) -> Refusal {
         why,
         "give orq the path of a queue file it can read",
     )
+    .with_code(orq_core::refusal_code::QUEUE_FILE_UNREADABLE)
+    .with_arg(orq_core::refusal_arg::FILE, f)
 }
 fn io_error(f: &str, error: &std::io::Error) -> Refusal {
     unreadable(f, &format!("cannot read {f}: {error}"))
@@ -69,6 +73,7 @@ fn read_bytes(file: &Path, f: &str) -> Result<(PathBuf, u64, Vec<u8>), Refusal> 
     let missing_or = |e: std::io::Error| {
         if e.kind() == ErrorKind::NotFound {
             unreadable(f, &format!("{f} does not exist"))
+                .with_code(orq_core::refusal_code::QUEUE_FILE_MISSING)
         } else {
             io_error(f, &e)
         }
@@ -163,7 +168,9 @@ fn check(
                         project.name
                     ),
                     "move the queue file outside every project folder and every project's .orq folder, then run again",
-                ));
+                )
+                .with_code(orq_core::refusal_code::QUEUE_FILE_INSIDE_PROJECT)
+                .with_arg(orq_core::refusal_arg::FILE, f));
             }
         }
     }

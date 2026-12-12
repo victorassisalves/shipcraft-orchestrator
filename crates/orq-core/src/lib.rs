@@ -319,26 +319,64 @@ pub struct Refusal {
     by: String,
     what: String,
     text: String,
+    /// Item 082: boxed, so a `Result` that carries a refusal stays small.
+    meta: Box<RefusalMeta>,
+}
+/// Item 082: a refusal's code and the values it cites.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct RefusalMeta {
+    code: &'static str,
+    args: Vec<(&'static str, String)>,
+}
+impl RefusalMeta {
+    fn new() -> Box<RefusalMeta> {
+        Box::new(RefusalMeta {
+            code: refusal_code::REFUSED,
+            args: Vec::new(),
+        })
+    }
 }
 impl Refusal {
-    // Item 082 RED: inert interface stubs; GREEN supplies the behavior.
-    pub fn with_code(self, _code: &'static str) -> Refusal {
+    /// Item 082: the refusal with `code` in place of its code; the text does not change.
+    pub fn with_code(mut self, code: &'static str) -> Refusal {
+        self.meta.code = code;
         self
     }
+    /// Item 082: the refusal's code, `refusal_code::REFUSED` unless a site gave one.
     pub fn code(&self) -> &str {
-        ""
+        self.meta.code
     }
-    pub fn with_arg(self, _key: &'static str, _value: &str) -> Refusal {
+    /// Item 082: the refusal with `key` cited as `value` folded to one line; a later call
+    /// with the same key replaces the value. The text does not change.
+    pub fn with_arg(mut self, key: &'static str, value: &str) -> Refusal {
+        let value = one_line(value);
+        match self.meta.args.iter_mut().find(|(k, _)| *k == key) {
+            Some((_, v)) => *v = value,
+            None => self.meta.args.push((key, value)),
+        }
         self
     }
+    /// Item 082: the values the refusal cites, in the order first added.
     pub fn args(&self) -> &[(&'static str, String)] {
-        &[]
+        &self.meta.args
     }
+    /// Item 082: the rest of the first line that starts with "Why: ".
     pub fn why(&self) -> &str {
-        ""
+        self.text
+            .lines()
+            .skip(1)
+            .find_map(|line| line.strip_prefix("Why: "))
+            .unwrap_or("")
     }
+    /// Item 082: the rest of the first line after the Why line that starts with "Next: ".
     pub fn next(&self) -> &str {
-        ""
+        let mut lines = self.text.lines().skip(1);
+        if !lines.by_ref().any(|line| line.starts_with("Why: ")) {
+            return "";
+        }
+        lines
+            .find_map(|line| line.strip_prefix("Next: "))
+            .unwrap_or("")
     }
     /// orq's own: "<by> refused: <what>\nWhy: <why>\nNext: <next>".
     /// Each line break inside `what`, `why` or `next` becomes a single space (each line
@@ -349,6 +387,7 @@ impl Refusal {
             by: by.into(),
             text: format!("{by} refused: {what}\nWhy: {why}\nNext: {next}"),
             what,
+            meta: RefusalMeta::new(),
         }
     }
     /// A tool's refusal kept as text. `None` unless the first line is "<by> refused: <what>",
@@ -367,6 +406,7 @@ impl Refusal {
             by: by.into(),
             what: what.into(),
             text: text.into(),
+            meta: RefusalMeta::new(),
         })
     }
     pub fn by(&self) -> &str {

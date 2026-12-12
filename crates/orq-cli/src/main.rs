@@ -1026,13 +1026,13 @@ fn run(args: &[String]) -> ExitCode {
 /// `shipcraft report --json` once (item 041); starts no session and installs no signal
 /// handler.
 fn report(args: &[String]) -> ExitCode {
-    let mut json = false;
+    let json = args.iter().any(|arg| arg == "--json");
     let mut positional = Vec::new();
     for arg in args {
         if arg == "--json" {
-            json = true;
+            continue;
         } else if arg.starts_with('-') {
-            return report_usage();
+            return report_usage(json);
         } else {
             positional.push(arg.as_str());
         }
@@ -1040,17 +1040,14 @@ fn report(args: &[String]) -> ExitCode {
     let (project, item) = match positional[..] {
         [project] => (project, None),
         [project, item] => (project, Some(item)),
-        _ => return report_usage(),
+        _ => return report_usage(json),
     };
     let git = GitCli::new(Path::new(project));
     let shipcraft = ShipcraftCli::new(Path::new(project));
     let numbers =
         match orq_core::report_numbers(project, item, &git, &JournalFiles::new(), &shipcraft) {
             Ok(numbers) => numbers,
-            Err(refusal) => {
-                say(refusal);
-                return ExitCode::from(1);
-            }
+            Err(refusal) => return refuse("report", json, &refusal),
         };
     {
         let mut stderr = std::io::stderr().lock();
@@ -1070,9 +1067,8 @@ fn report(args: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn report_usage() -> ExitCode {
-    say(REPORT_USAGE);
-    ExitCode::from(2)
+fn report_usage(json: bool) -> ExitCode {
+    usage_error("report", json, REPORT_USAGE)
 }
 
 fn sha_json(sha: Option<Sha>) -> Value {
@@ -1370,26 +1366,23 @@ fn main() -> ExitCode {
 /// `orq status <file> [--json]` (item 028): reads the queue file and each project's facts
 /// without writing, takes no lock a run waits for, never fetches and installs no signal handler.
 fn status(args: &[String]) -> ExitCode {
-    let mut json = false;
+    let json = args.iter().any(|arg| arg == "--json");
     let mut positional = Vec::new();
     for arg in args {
         if arg == "--json" {
-            json = true;
+            continue;
         } else if arg.starts_with('-') {
-            return status_usage();
+            return status_usage(json);
         } else {
             positional.push(arg.as_str());
         }
     }
     let [file] = positional[..] else {
-        return status_usage();
+        return status_usage(json);
     };
     let spec = match QueueFile::new().read(Path::new(file)) {
         Ok(spec) => spec,
-        Err(refused) => {
-            say(refused.refusal());
-            return ExitCode::from(1);
-        }
+        Err(refused) => return refuse("status", json, refused.refusal()),
     };
     let view = queue_view(&spec);
     let text = if json {
@@ -1404,9 +1397,8 @@ fn status(args: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn status_usage() -> ExitCode {
-    say(STATUS_USAGE);
-    ExitCode::from(2)
+fn status_usage(json: bool) -> ExitCode {
+    usage_error("status", json, STATUS_USAGE)
 }
 
 /// The view `orq status` and `orq pending` read: the queue file's projects gathered with the
@@ -1898,6 +1890,80 @@ fn status_json(spec: &QueueSpec, view: &StatusView) -> Value {
 fn say(text: impl std::fmt::Display) {
     use std::io::Write as _;
     let _ = writeln!(std::io::stderr(), "{text}");
+}
+
+/// Item 082: `refusal` of `command`, exit 1. Under `--json`, its `orq-error` document on
+/// stdout; else its lines on stderr, as before.
+pub(crate) fn refuse(command: &str, json: bool, refusal: &Refusal) -> ExitCode {
+    if json {
+        let args: Map<String, Value> = refusal
+            .args()
+            .iter()
+            .map(|(key, value)| ((*key).to_owned(), json!(value)))
+            .collect();
+        show_json(&error_json(
+            command,
+            refusal.code(),
+            refusal.by(),
+            refusal.what(),
+            (refusal.why(), refusal.next()),
+            refusal.text(),
+            args,
+        ));
+    } else {
+        say(refusal);
+    }
+    ExitCode::from(1)
+}
+
+/// Item 082: the usage `line` of `command`, exit 2. Under `--json`, the `orq-error`
+/// document with code `usage` on stdout; else the line on stderr, as before.
+pub(crate) fn usage_error(command: &str, json: bool, line: &str) -> ExitCode {
+    if json {
+        let what = line.strip_prefix("orq: usage: ").unwrap_or(line);
+        show_json(&error_json(
+            command,
+            orq_core::refusal_code::USAGE,
+            "orq",
+            what,
+            ("", ""),
+            line,
+            Map::new(),
+        ));
+    } else {
+        say(line);
+    }
+    ExitCode::from(2)
+}
+
+/// Item 082: the `orq-error` document, version 1.
+fn error_json(
+    command: &str,
+    code: &str,
+    by: &str,
+    what: &str,
+    (why, next): (&str, &str),
+    text: &str,
+    args: Map<String, Value>,
+) -> Value {
+    json!({
+        "schema": orq_core::ERROR_SCHEMA,
+        "version": orq_core::ERROR_VERSION,
+        "command": command,
+        "code": code,
+        "by": by,
+        "what": what,
+        "why": why,
+        "next": next,
+        "text": text,
+        "lines": text.split('\n').collect::<Vec<_>>(),
+        "args": args,
+    })
+}
+
+/// Item 082: `value` as pretty JSON on stdout, as `show` writes.
+fn show_json(value: &Value) {
+    show(serde_json::to_string_pretty(value).unwrap_or_default());
 }
 
 /// Writes `text` and a newline to stdout under its lock and flushes it. A failed write is

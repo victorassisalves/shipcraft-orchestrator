@@ -1,7 +1,8 @@
 //! `orq-app`: ADR-012's application layer, what every entry point shares. Today it builds
 //! the `orq-status`, `orq-pending`, `orq-error` and `orq-answer` documents and holds the
-//! pending evidence reader (item 080); items 093 to 095 add the use cases, the port wiring
-//! and the safety rules. It never reads argv, prints or exits.
+//! pending evidence reader (item 080), and checks the safety rules of `orq run`, `orq queue`
+//! and `orq answer` (`rules`, item 093); items 094 and 095 add the use cases and the port
+//! wiring. It never reads argv, prints or exits.
 #![forbid(
     clippy::print_stdout,
     clippy::print_stderr,
@@ -21,3 +22,5 @@
 mod evidence;
 pub mod json;
 pub use evidence::EvidenceFiles;
+
+pub mod rules;

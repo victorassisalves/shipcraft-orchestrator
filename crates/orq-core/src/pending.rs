@@ -873,7 +873,7 @@ pub fn pending_answer(
             ),
             &format!("run orq pending {file} and answer an id it lists"),
         )
-        .with_code(crate::refusal_code::ANSWER_ID_UNKNOWN)
+        .with_kind(crate::RefusalCode::AnswerIdUnknown)
         .with_arg(crate::refusal_arg::ID, id)
         .with_arg(crate::refusal_arg::FILE, &file));
     };
@@ -887,7 +887,7 @@ pub fn pending_answer(
             ),
             &format!("do what its next line in orq pending {file} says"),
         )
-        .with_code(crate::refusal_code::ANSWER_CHOICE_NOT_TAKEN)
+        .with_kind(crate::RefusalCode::AnswerChoiceNotTaken)
         .with_arg(crate::refusal_arg::ID, id)
         .with_arg(crate::refusal_arg::CHOICE, choice.name())
         .with_arg(crate::refusal_arg::ACTION, entry.action())
@@ -908,7 +908,7 @@ pub fn pending_answer_session_refusal(marker: &str) -> Refusal {
             "answer from your own shell, outside every agent session; if this shell is not one, run unset {marker}, then run orq answer again"
         ),
     )
-    .with_code(crate::refusal_code::ANSWER_IN_AGENT_SESSION)
+    .with_kind(crate::RefusalCode::AnswerInAgentSession)
 }
 
 /// Item 069: the answers file of the queue file `file` cannot be read or written.
@@ -922,7 +922,7 @@ pub fn pending_answer_store_refusal(file: &Path, error: &ToolError) -> Refusal {
             "fix what the Why line says (orq keeps the answers of {file} in {file}.orq/{PENDING_ANSWERS_FILE}), then run orq answer again"
         ),
     )
-    .with_code(crate::refusal_code::ANSWERS_UNUSABLE)
+    .with_kind(crate::RefusalCode::AnswersUnusable)
     .with_arg(crate::refusal_arg::FILE, &file)
 }
 

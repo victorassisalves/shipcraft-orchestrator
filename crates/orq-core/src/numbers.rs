@@ -634,7 +634,7 @@ fn tool_refusal(error: ToolError, failed: impl FnOnce(String, String) -> Refusal
             "orq report finds the journal through git",
             "install git or put it on PATH, then run orq report again",
         )
-        .with_code(crate::refusal_code::GIT_MISSING),
+        .with_kind(crate::RefusalCode::GitMissing),
         ToolError::Refused(refusal) => refusal,
     };
     // Item 078: `command_deadline` in place of `git_failed`.
@@ -656,7 +656,7 @@ pub fn journal_numbers(
                 &detail,
                 "give orq report the top folder of a git checkout, then run it again",
             )
-            .with_code(crate::refusal_code::GIT_FAILED)
+            .with_kind(crate::RefusalCode::GitFailed)
         })
     })?;
     let read = reader
@@ -669,7 +669,7 @@ pub fn journal_numbers(
                     &detail,
                     "run the orq that wrote it, or fix what the Why line names, then run orq report again",
                 )
-                .with_code(crate::refusal_code::JOURNAL_UNREADABLE)
+                .with_kind(crate::RefusalCode::JournalUnreadable)
             })
         })?
         .ok_or_else(|| {
@@ -683,7 +683,7 @@ pub fn journal_numbers(
                     shown(project)
                 ),
             )
-            .with_code(crate::refusal_code::JOURNAL_MISSING)
+            .with_kind(crate::RefusalCode::JournalMissing)
             .with_arg(crate::refusal_arg::JOURNAL, &path)
         })?;
     let numbers = Numbers::of(&read, item);
@@ -709,7 +709,7 @@ pub fn journal_numbers(
             &why,
             "give an item id as the journal writes it, or start that item with orq run",
         )
-        .with_code(crate::refusal_code::REPORT_ITEM_UNKNOWN)
+        .with_kind(crate::RefusalCode::ReportItemUnknown)
         .with_arg(crate::refusal_arg::ITEM, &shown(id))
         .with_arg(crate::refusal_arg::JOURNAL, &shown(read.path())));
     }

@@ -5,11 +5,10 @@
 //! It is not yet the thin adapter ADR-004 asks for. Besides reading argv and printing,
 //! it wires the adapters to the core's ports for each command, implements some ports
 //! itself (`Checkout`, `GitBaseFetch`, `GatheredFacts`, `SignalStop`), builds the
-//! `orq-report` document (`orq-app` builds the others, item 080), checks the
-//! `ORQ_SESSION`, `--notify` and `--queue` refusals, and watches SIGINT, SIGTERM and
-//! SIGHUP, keeping a run's state for the interrupt refusals by folding its typed events
-//! into `orq_core::RunState` (item 079). ADR-012 moves the wiring, the `orq-report`
-//! document and the rules to `orq-app` in items 093 to 095.
+//! `orq-report` document (`orq-app` builds the others, item 080, and checks the safety
+//! rules, item 093), and watches SIGINT, SIGTERM and SIGHUP, keeping a run's state for the
+//! interrupt refusals by folding its typed events into `orq_core::RunState` (item 079).
+//! ADR-012 moves the wiring and the `orq-report` document to `orq-app` in items 094 and 095.
 #![forbid(
     clippy::print_stdout,
     clippy::print_stderr,
@@ -43,18 +42,20 @@ use orq_adapter_journal::{
 };
 use orq_adapter_notify::CommandNotifier;
 use orq_adapter_shipcraft::ShipcraftCli;
+use orq_app::rules::{
+    Environment, RunRequest, SessionCommand, notify_program, run_checks, session_refusal,
+};
 use orq_core::{
-    AgentRunner, Areas, AttemptEnd, AttemptNumbers, AttemptResult, AttemptStart, Caps, CheckoutRun,
-    DraftRunner, FixPorts, GreenPorts, ItemCheckout, ItemLockGuard, ItemNumbers, ItemRun,
-    ItemSource, JournalPorts, NOT_MEASURED, Numbers, OUTSIDE_EFFORT, OutsideWaitStart,
-    OutsideWaits, PrPorts, QueueSource, QueueSpec, Refusal, ResumePorts, RunPorts, Sha,
-    ShipcraftPr, SlotPorts, SlottedAgents, SlottedDraft, SlottedPr, Sums, Tokens, WallClock,
-    WorktreePorts, interrupted_fix_refusal, interrupted_pr_refusal, interrupted_refusal,
-    interrupted_repair_refusal, outside_median, take_item_lock_now,
+    AgentRunner, AttemptEnd, AttemptNumbers, AttemptResult, AttemptStart, Caps, CheckoutRun,
+    DraftRunner, FixPorts, GreenPorts, ItemCheckout, ItemNumbers, ItemRun, ItemSource,
+    JournalPorts, NOT_MEASURED, Numbers, OUTSIDE_EFFORT, OutsideWaitStart, OutsideWaits, PrPorts,
+    QueueSource, QueueSpec, Refusal, ResumePorts, RunPorts, Sha, ShipcraftPr, SlotPorts,
+    SlottedAgents, SlottedDraft, SlottedPr, Sums, Tokens, WallClock, WorktreePorts,
+    interrupted_fix_refusal, interrupted_pr_refusal, interrupted_refusal,
+    interrupted_repair_refusal, outside_median,
 };
 use orq_core::{
     ItemLockList, QueueFacts, QueueFactsRead, QueuePorts, QueueStop, queue_facts_of, queue_loop,
-    queue_session_refusal, run_session_refusal,
 };
 use orq_core::{PendingAnswer, PendingAnswerStore, RunEvent, RunState};
 use orq_core::{
@@ -487,66 +488,6 @@ fn once<T>(slot: &mut Option<T>, value: Option<T>) -> Result<(), ()> {
     }
 }
 
-/// The `Next:` line of every `--notify` refusal (items 020 and 070).
-const NOTIFY_NEXT: &str = "give --notify the absolute path of an executable file outside the project and its .orq folder, or leave --notify out";
-
-/// `--notify`'s program as `CommandNotifier::new` judges it, or its refusal (items 020 and
-/// 070); `command` names the orq command in a `Missing` detail.
-fn notify_program(command: &str, path: &str) -> Result<CommandNotifier, Refusal> {
-    CommandNotifier::new(Path::new(path)).map_err(|error| {
-        let detail = match error {
-            orq_core::ToolError::Failed { detail, .. } => detail,
-            orq_core::ToolError::Missing { program } => {
-                format!("{command} starts {program} and could not find it")
-            }
-            orq_core::ToolError::Refused(refusal) => {
-                refusal.text().lines().next().unwrap_or_default().to_owned()
-            }
-            _ => format!("{path} cannot be run"),
-        };
-        Refusal::new(
-            "orq",
-            "--notify names no program orq can run",
-            &clean(&detail),
-            NOTIFY_NEXT,
-        )
-    })
-}
-
-/// `--notify`'s notifier, or its refusals (item 020).
-fn notify_refusal(project: &str, path: &str) -> Result<CommandNotifier, Refusal> {
-    let notifier = notify_program("orq run", path)?;
-    if let Ok(canonical) = std::fs::canonicalize(project) {
-        // `<project>.orq` as written and as resolved: a link there must not hide its target.
-        let mut folders = vec![canonical.clone()];
-        for base in [Path::new(project), canonical.as_path()] {
-            let mut orq = base.as_os_str().to_owned();
-            orq.push(".orq");
-            let orq = std::path::PathBuf::from(orq);
-            if let Ok(resolved) = std::fs::canonicalize(&orq) {
-                folders.push(resolved);
-            }
-            folders.push(orq);
-        }
-        let q = notifier.program();
-        for folder in folders {
-            if q.starts_with(&folder) {
-                let f = clean(&folder.display().to_string());
-                return Err(Refusal::new(
-                    "orq",
-                    &format!("--notify names a program inside {f}"),
-                    &format!(
-                        "{} is inside {f}, which the agent sessions of orq run can write; orq would run what a session wrote, with orq's rights",
-                        clean(&q.display().to_string())
-                    ),
-                    NOTIFY_NEXT,
-                ));
-            }
-        }
-    }
-    Ok(notifier)
-}
-
 /// An item id as item 024 reads it: 1 to 40 bytes of `a` to `z`, `0` to `9` and `_`, the
 /// first a letter or a digit.
 fn is_item_id(item: &str) -> bool {
@@ -556,158 +497,6 @@ fn is_item_id(item: &str) -> bool {
             .iter()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'_')
         && bytes[0] != b'_'
-}
-
-/// `--queue=<file>`'s checks before the run (item 026): the queue file, the project, its path
-/// and the slot folder. Returns the queue file's spec, the matched project's name (item 027)
-/// and the project's canonical path.
-fn queue_refusal(
-    project: &str,
-    file: &str,
-) -> Result<(QueueSpec, String, std::path::PathBuf), Refusal> {
-    let show = |path: &Path| path.display().to_string().escape_debug().to_string();
-    let spec = QueueFile::new()
-        .read(Path::new(file))
-        .map_err(|refused| refused.refusal().clone())?;
-    let f = show(spec.file());
-    let shown = project.escape_debug().to_string();
-    let canonical =
-        std::fs::canonicalize(project).unwrap_or_else(|_| std::path::PathBuf::from(project));
-    let c = show(&canonical);
-    let listed = spec
-        .projects()
-        .iter()
-        .find(|listed| listed.path() == Some(canonical.as_path()))
-        .map(|listed| listed.name().to_owned());
-    let Some(name) = listed else {
-        return Err(Refusal::new(
-            "orq",
-            &format!("project {shown} is not listed in queue file {f}"),
-            &format!(
-                "orq run --queue takes its slots for a project of the queue file, and no project in {f} has the path {c}"
-            ),
-            &format!("add the project to [projects] in {f}, or run orq run without --queue"),
-        ));
-    };
-    if canonical.to_string_lossy().chars().any(char::is_control) {
-        return Err(Refusal::new(
-            "orq",
-            &format!("project {shown} cannot take slots"),
-            &format!("its path {c} holds a control character, which a slot file cannot record"),
-            "move the project to a path without control characters, or run orq run without --queue",
-        ));
-    }
-    let folder = spec.folder();
-    let d = show(&folder);
-    let why = {
-        match orq_platform::create_private_dir(&folder) {
-            Err(error) if error.kind() != std::io::ErrorKind::AlreadyExists => {
-                Some(format!("cannot create {d}: {error}"))
-            }
-            _ => match std::fs::symlink_metadata(&folder) {
-                Ok(meta) if meta.file_type().is_symlink() => Some(format!("{d} is a symlink")),
-                Ok(meta) if meta.is_dir() => None,
-                Ok(_) => Some(format!("{d} is not a folder")),
-                Err(error) => Some(format!("cannot read {d}: {error}")),
-            },
-        }
-    };
-    if let Some(why) = why {
-        return Err(Refusal::new(
-            "orq",
-            &format!("queue folder {d} cannot be used"),
-            &why,
-            &format!("make {d} a folder orq can write, or run orq run without --queue"),
-        ));
-    }
-    Ok((spec, name, canonical))
-}
-
-/// Item 027: takes the item lock of a `--queue` run. The areas come from the item file the
-/// run's sessions will read: with `--worktree`, the item's worktree `<P>.orq/item-<item>` when
-/// that folder exists, else the project. An item file that cannot be loaded records `*`.
-fn item_lock(
-    spec: &QueueSpec,
-    name: &str,
-    canonical: &Path,
-    project: &str,
-    item: &str,
-    worktree: bool,
-) -> Result<ItemLockGuard, Refusal> {
-    let mut folder = canonical.as_os_str().to_owned();
-    folder.push(".orq");
-    let kept = std::path::PathBuf::from(folder).join(format!("item-{item}"));
-    let load = |dir: &Path| {
-        ItemFiles::new(dir)
-            .load(item)
-            .map(|spec| spec.areas().clone())
-            .unwrap_or_else(|_| Areas::whole())
-    };
-    let areas = if !worktree {
-        load(Path::new(project))
-    } else if kept.is_dir() {
-        load(&kept)
-    } else {
-        // Item 035: a fresh worktree starts from the item's branch when it exists, else
-        // from `BASE` (item 017): its sessions read that commit's item file.
-        let files = ItemFiles::new(Path::new(project));
-        let git = GitCli::new(Path::new(project));
-        orq_core::start_areas(&files, &git, &git, &files, item, BASE)
-    };
-    take_item_lock_now(
-        &ItemLockFiles::new(&spec.folder()),
-        &SystemClock,
-        &SystemClock,
-        name,
-        item,
-        &areas,
-    )
-}
-
-/// Item 052: `orq run --queue`'s discovery card gate. `None` when the project in the queue
-/// file is not gated, the start is not fresh, or the card is complete.
-fn card_gate_refusal(
-    spec: &QueueSpec,
-    name: &str,
-    project: &str,
-    item: &str,
-    worktree: bool,
-) -> Option<Refusal> {
-    let gated = spec
-        .projects()
-        .iter()
-        .any(|listed| listed.name() == name && listed.card_gate());
-    if !gated {
-        return None;
-    }
-    let files = ItemFiles::new(Path::new(project));
-    let git = GitCli::new(Path::new(project));
-    let base = worktree.then_some(BASE);
-    let start = orq_core::start_spec(&files, &git, &git, &files, item, base)?;
-    orq_core::card_refusal(&start, name, spec.file())
-}
-
-/// Item 049: `--draft`'s refusal before the run, on a project whose `.shipcraft.toml` does
-/// not set `[roles] green_start = "beside-red"` (item 050: `--queue` runs it too).
-fn draft_refusal(draft: bool, project: &str, shipcraft: &ShipcraftCli) -> Option<Refusal> {
-    if !draft {
-        return None;
-    }
-    let p: String = project.chars().filter(|c| !c.is_control()).collect();
-    let why = match shipcraft.draft_allowed() {
-        Ok(true) => return None,
-        Ok(false) => format!(
-            "{p}/.shipcraft.toml does not set [roles] green_start = \"beside-red\", so the AGENTS.md block does not let a GREEN start beside the RED"
-        ),
-        Err(orq_core::ToolError::Failed { detail, .. }) => clean(&detail),
-        Err(other) => clean(&format!("{other:?}")),
-    };
-    Some(Refusal::new(
-        "orq",
-        &format!("--draft needs Shipcraft's [roles] green_start = \"beside-red\" in {p}"),
-        &why,
-        "set [roles] green_start = \"beside-red\" in .shipcraft.toml on the base branch, run shipcraft init (Shipcraft 2.98.0 or later) and commit what it rewrites, or run orq run again without --draft",
-    ))
 }
 
 fn run(args: &[String]) -> ExitCode {
@@ -762,55 +551,29 @@ fn run(args: &[String]) -> ExitCode {
     let shipcraft = ShipcraftCli::new(path);
     let items = ItemFiles::new(path);
     if !dry_run {
-        // Item 073: a write run is refused inside an agent session that orq started.
-        if std::env::var_os(SESSION_MARKER).is_some() {
-            say(run_session_refusal(SESSION_MARKER));
-            return ExitCode::from(1);
-        }
-        // Item 049: `--draft` is refused without the project's opt-in, before anything else of
-        // the run (item 050: with `--queue` too, before its checks).
-        if let Some(refusal) = draft_refusal(draft, project, &shipcraft) {
-            say(refusal);
-            return ExitCode::from(1);
-        }
-        // Item 026: the `--queue` checks come first, then item 020's notify program, before
-        // anything else of the run.
-        let checked = match queue.map(|file| queue_refusal(project, file)).transpose() {
+        // Items 073, 049, 050, 026, 020, 052 and 027: the safety checks of a write run, in
+        // their order, before anything else of the run (`orq_app::rules`, item 093).
+        let request = RunRequest {
+            project,
+            item,
+            worktree,
+            draft,
+            queue,
+            notify,
+        };
+        let checked = match run_checks(&request, &Environment::read()) {
             Ok(checked) => checked,
             Err(refusal) => {
                 say(refusal);
                 return ExitCode::from(1);
             }
         };
-        let notifier = match notify.map(|path| notify_refusal(project, path)).transpose() {
-            Ok(notifier) => notifier,
-            Err(refusal) => {
-                say(refusal);
-                return ExitCode::from(1);
-            }
-        };
-        // Item 052: a gated project's fresh item starts only with a complete discovery card,
-        // read from the file its sessions will read; checked before the item lock.
-        if let Some(refusal) = checked
-            .as_ref()
-            .and_then(|(spec, name, _)| card_gate_refusal(spec, name, project, item, worktree))
-        {
-            say(refusal);
-            return ExitCode::from(1);
+        // Item 027: the item lock's guard is never dropped: its open file keeps the lock until
+        // the process exits, however it exits, and the text stays.
+        if let Some(guard) = checked.item_lock {
+            std::mem::forget(guard);
         }
-        // Item 027: right after those checks, a `--queue` run takes its item lock. The guard
-        // is never dropped: its open file keeps the lock until the process exits, however it
-        // exits, and the text stays.
-        if let Some((spec, name, canonical)) = &checked {
-            match item_lock(spec, name, canonical, project, item, worktree) {
-                Ok(guard) => std::mem::forget(guard),
-                Err(refusal) => {
-                    say(refusal);
-                    return ExitCode::from(1);
-                }
-            }
-        }
-        let spec = checked.map(|(spec, _, _)| spec);
+        let (spec, notifier) = (checked.queue, checked.notifier);
         // Item 029: every session gets `ORQ_SESSION=<item id>`.
         let session_item = items
             .load(item)
@@ -1491,8 +1254,8 @@ fn queue(args: &[String]) -> ExitCode {
     let [file] = positional[..] else {
         return queue_usage();
     };
-    if std::env::var_os(SESSION_MARKER).is_some() {
-        say(queue_session_refusal(SESSION_MARKER));
+    if let Some(refusal) = session_refusal(SessionCommand::Queue, &Environment::read()) {
+        say(refusal);
         return ExitCode::from(1);
     }
     let source = QueueFile::new();

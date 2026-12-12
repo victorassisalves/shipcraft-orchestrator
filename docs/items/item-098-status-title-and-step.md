@@ -215,6 +215,11 @@ step: string | null
   killed), when the run has not reached its first step, when the run has no --queue,
   or when its record cannot be read. A non-null step comes only with item_lock.held
   true; item_lock and the entry's state stay the facts of liveness.
+  So the entries[] entry of the same (project, id), when the queue file names it, is
+  "running" whenever step is not null, "pr" and "merge_wait" included: a held item
+  lock makes the plan's entry running before any other state (queue.rs decide, step 2;
+  status.rs keeps it running for an unread project). An item lock with no queue entry
+  has a step and no entry.
   A reader treats a value it does not know as null. Later versions of v1 may add
   values; none is renamed or removed, and a value keeps its meaning.
 ```

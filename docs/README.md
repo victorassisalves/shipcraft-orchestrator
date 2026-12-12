@@ -38,6 +38,7 @@ This folder was first taken from the planning tool on 2026-12-05 and is updated 
 | `adr/adr-011.md` | Platform support: macOS and Linux, Windows through WSL, native Windows in stages |
 | `adr/adr-012.md` | An application layer crate, `orq-app`, between the entry points and the core |
 | `adr/adr-012-amendment-json-errors.md` | Amendment: the `orq-error` and `orq-answer` documents land before `orq-app` (item 082) |
+| `adr/adr-012-amendment-json-snapshots.md` | Amendment: the snapshot test of the five JSON documents lands before `orq-app`, and item 080 keeps it passing (item 085) |
 
 Each ADR's Status line also says how much of it main implements.
 

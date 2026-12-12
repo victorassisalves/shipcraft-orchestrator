@@ -8,12 +8,12 @@ The blueprint is `architecture/blueprint.toml`. The tests in `crates/orq-arch` r
 |---|---|---|---|
 | core | `orq-core` | nothing | Item state machine, scheduler, ports (traits) and the command interface |
 | adapters | `orq-adapter-<port or tool>` | core, support | The implementation of one outside system's ports (ADR-004) |
-| app | `orq-app` | core, adapters, support | The JSON documents the entry points print and the composition they share (ADR-012, item 080), the safety rules (item 093), the read use cases and the `orq-report` document (item 094), and the `orq run` use case and its run state (item 095); the `queue` use case and its wiring follow in item 097 |
-| entry | `orq-cli`; the board and the MCP server are not built | app, core, adapters, support (only app and support from item 097) | Translation from an outside request to a core command |
+| app | `orq-app` | core, adapters, support | The JSON documents the entry points print and the composition they share (ADR-012, item 080), the safety rules (item 093), the read use cases and the `orq-report` document (item 094), the `orq run` use case and its run state (item 095), and the `orq queue` use case and the re-exports of the core names the entry points use (item 097) |
+| entry | `orq-cli`; the board and the MCP server are not built | app, support | Translation from an outside request to a use case of `orq-app` |
 | support | `orq-platform` | nothing | Every OS-specific operation, behind `cfg` (ADR-011, items 077 and 091), and the portable command runner for git, gh and shipcraft (item 078) |
 | tooling | `orq-arch` | nothing | Build and test helpers |
 
-Dependencies point inward: entry and adapters know the core; the core knows neither.
+Dependencies point inward: entry knows the application layer, which knows the core and the adapters; adapters know the core; the core knows none of them.
 
 ### Planned layers
 
@@ -21,9 +21,7 @@ One layer is built in part. `orq-app` exists since item 080 (ADR-012 and its ame
 
 | Layer | Decided by | Planned in | What changes |
 |---|---|---|---|
-| app (`orq-app`) | ADR-012, with its amendment | items 097 and 081 | The queue use case and its port wiring move out of `orq-cli` (item 094 moved status, pending, answer, report and the `orq-report` document; item 095 moved run). `entry` then may depend only on `app` and the support layer. |
-
-Until item 097, `entry` may depend on `app`, `core`, `adapters` and `support`, and `orq-cli` holds work ADR-012 moves: it builds the adapters for `orq queue` and implements some ports itself (for example `GatheredFacts`).
+| app (`orq-app`) | ADR-012, with its amendment | item 081 | A cancellable run: `main` returns every exit code, and the run's stop becomes a cancel token (item 081). |
 
 ## Ports
 
@@ -39,7 +37,7 @@ The core reaches the outside world only through ports: version control and hosti
 - Tests live in each crate's `tests/` folder, never in `src/`, where the Shipcraft lock would not see them (item 074, the ADR-004 amendment).
 - Product code does not unwrap, expect or panic: each crate root of the blueprint (the product crates and `orq-arch`) forbids clippy's `unwrap_used`, `expect_used`, `panic`, `unreachable`, `todo` and `unimplemented`, GitHub's lint job runs clippy, and `orq-arch` checks that every crate root holds the block (items 075 and 084, spec-06 point 1). Tests may panic.
 - The core joins path parts with `/` through `orq_core::paths::join`, never `Path::join`, `PathBuf::push` or `with_file_name`, so the path text it builds is the same on every OS; text it receives keeps its separators. No scan checks this rule: the Windows CI job runs the core's tests (item 083, ADR-011), so it catches only the paths a core test compares.
-- An entry point adds no behavior. If two entry points would need the same logic, it belongs in the core, or in `orq-app` once it exists (ADR-012). `orq-cli` does not meet this rule yet (see Planned layers).
+- An entry point adds no behavior. If two entry points would need the same logic, it belongs in the core, or in `orq-app` once it exists (ADR-012). An entry point depends on `orq-app` and the support layer only, and its tests reach the core and the adapters as dev-dependencies (item 097); `orq-arch` checks it.
 - Sessions the pipeline starts never receive the control interface (command line with write commands, MCP server); enforced for the agent sessions by the agent adapter's argv since item 044.
 - State changes only on a durable fact. An agent's message is not a fact.
 

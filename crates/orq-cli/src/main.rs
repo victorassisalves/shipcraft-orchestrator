@@ -2,13 +2,11 @@
 //! `--version`, `run`, `report`, `status`, `queue`, `pending` (in `pending.rs`) and
 //! `answer` (in `answer.rs`); anything else prints the usage line and exits 2.
 //!
-//! It is not yet the thin adapter ADR-004 asks for. Besides reading argv and printing, it
-//! wires the adapters to the core's ports for `queue`, implements some ports itself
-//! (`GatheredFacts`, `SignalStop`), and watches SIGINT, SIGTERM and SIGHUP, asking
-//! `orq-app`'s run handle, which keeps the run's state, for the interrupt refusal (item
-//! 095). `orq-app` builds the documents (items 080 and 094), checks the safety rules (item
-//! 093), holds the read use cases (item 094) and the `run` use case (item 095). ADR-012
-//! moves the `queue` use case and its wiring to `orq-app` in item 097.
+//! It reads argv, calls `orq-app`'s use cases, prints their results and picks the exit code
+//! (ADR-012; items 080 and 093 to 097); of this workspace's crates it depends only on
+//! `orq-app` and `orq-platform`, and watches SIGINT, SIGTERM and SIGHUP, asks `orq-app`'s
+//! run handle for the interrupt refusal (item 095), stops the queue's notify program through
+//! its handle and implements `SignalStop` (item 097).
 #![forbid(
     clippy::print_stdout,
     clippy::print_stderr,
@@ -33,18 +31,10 @@
     )
 )]
 
-use orq_adapter_agent::ChildProcesses;
-use orq_adapter_item_files::QueueFile;
-use orq_adapter_journal::{ItemLockFiles, QueueLockFile, SystemClock};
-use orq_adapter_notify::CommandNotifier;
-use orq_app::rules::{
-    Environment, RunRequest, SessionCommand, notify_program, run_checks, session_refusal,
-};
+use orq_app::queue::QueueHandle;
+use orq_app::rules::{Environment, RunRequest, run_checks};
 use orq_app::run::{RunHandle, RunOrder};
-use orq_core::RunEvent;
-use orq_core::{QueueFacts, QueueFactsRead, QueuePorts, QueueStop, queue_facts_of, queue_loop};
-use orq_core::{QueueSource, QueueSpec, Refusal};
-use orq_core::{pending_waits, status_view};
+use orq_app::{QueueStop, Refusal, RunEvent};
 use serde_json::Value;
 #[cfg(unix)]
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
@@ -283,7 +273,7 @@ fn run(args: &[String]) -> ExitCode {
         } else if let Some(value) = arg.strip_prefix("--review-cap=") {
             once(&mut review_cap, cap_value(value))
         } else if let Some(value) = arg.strip_prefix("--merge-wait=") {
-            once(&mut merge_wait, orq_core::merge_wait_minutes(value))
+            once(&mut merge_wait, orq_app::merge_wait_minutes(value))
         } else if let Some(value) = arg.strip_prefix("--notify=") {
             let path = Some(value).filter(|path| path.starts_with('/'));
             once(&mut notify, path)
@@ -341,7 +331,7 @@ fn run(args: &[String]) -> ExitCode {
             notifier: checked.notifier,
         });
         if let Err(error) = watch_signals(prepared.handle()) {
-            say(orq_core::Refusal::new(
+            say(Refusal::new(
                 "orq",
                 "signal handlers cannot be installed",
                 &error.to_string(),
@@ -468,28 +458,6 @@ fn status_usage(json: bool) -> ExitCode {
     usage_error("status", json, STATUS_USAGE)
 }
 
-/// The queue's facts: item 028's gathering, without slot probes, through `queue_facts_of`
-/// (item 030). Item 070: with `pending`, also the waits `orq pending` lists, read from the
-/// same views with no file.
-struct GatheredFacts {
-    pending: bool,
-}
-impl QueueFacts for GatheredFacts {
-    fn gather(&self, spec: &QueueSpec, extra: &[(String, String)]) -> QueueFactsRead {
-        let extra: Vec<(&str, &str)> = extra
-            .iter()
-            .map(|(project, item)| (project.as_str(), item.as_str()))
-            .collect();
-        let views = orq_app::read::gather_projects(spec, &extra);
-        let read = queue_facts_of(&views);
-        if self.pending {
-            read.with_pending(pending_waits(spec, &status_view(spec, &views, &[], &[])))
-        } else {
-            read
-        }
-    }
-}
-
 /// `orq queue`'s first stop signal (item 032): set by the handler, 0 before one.
 static QUEUE_FIRST: AtomicUsize = AtomicUsize::new(0);
 /// Armed by the first stop signal: a second one exits at once with 128 + its number.
@@ -515,20 +483,21 @@ fn hangup_ignored() -> bool {
 
 /// Item 032: the flags over `WATCHED` (SIGHUP left out when it was ignored). The first
 /// signal stores its number and arms; a second exits at once with 128 + its number.
-/// Item 070: with a notifier, a watcher thread, set up before the flags, stops it at the
-/// first signal, so a running notify program's group is killed and no later one starts.
+/// Item 070: with a notify handle, a watcher thread, set up before the flags, stops the
+/// notify program at the first signal, so a running one's group is killed and no later one
+/// starts.
 #[cfg(unix)]
-fn watch_queue_signals(notifier: Option<CommandNotifier>) -> std::io::Result<()> {
+fn watch_queue_signals(notify: Option<QueueHandle>) -> std::io::Result<()> {
     let ignored = hangup_ignored();
     let watched: Vec<i32> = WATCHED
         .into_iter()
         .filter(|signal| !(*signal == SIGHUP && ignored))
         .collect();
-    if let Some(notifier) = notifier {
+    if let Some(notify) = notify {
         let mut signals = Signals::new(&watched)?;
         std::thread::spawn(move || {
             if signals.forever().next().is_some() {
-                notifier.stop();
+                notify.stop();
             }
         });
     }
@@ -564,28 +533,8 @@ fn queue(args: &[String]) -> ExitCode {
     let [file] = positional[..] else {
         return queue_usage();
     };
-    if let Some(refusal) = session_refusal(SessionCommand::Queue, &Environment::read()) {
-        say(refusal);
-        return ExitCode::from(1);
-    }
-    let source = QueueFile::new();
-    let spec = match source.read(Path::new(file)) {
-        Ok(spec) => spec,
-        Err(refused) => {
-            say(refused.refusal());
-            return ExitCode::from(1);
-        }
-    };
-    // Item 070: the queue's own notifier, from the file's one `--notify`, before the lock.
-    let notify = spec
-        .flags()
-        .iter()
-        .find_map(|flag| flag.strip_prefix("--notify="));
-    let notifier = match notify
-        .map(|path| notify_program("orq queue", path))
-        .transpose()
-    {
-        Ok(notifier) => notifier,
+    let prepared = match orq_app::queue::prepare(Path::new(file), &Environment::read()) {
+        Ok(prepared) => prepared,
         Err(refusal) => {
             say(refusal);
             return ExitCode::from(1);
@@ -603,29 +552,7 @@ fn queue(args: &[String]) -> ExitCode {
             return ExitCode::from(1);
         }
     };
-    let folder = spec.folder();
-    let held = ItemLockFiles::new(&folder);
-    let lock = QueueLockFile::new(&folder);
-    let children = ChildProcesses::new(&program);
-    let facts = GatheredFacts {
-        pending: notifier.is_some(),
-    };
-    let mut ports = QueuePorts::new(
-        &source,
-        &facts,
-        &held,
-        &lock,
-        &children,
-        &SystemClock,
-        &SystemClock,
-    )
-    .with_base_fetch(&orq_app::read::GitBaseFetch)
-    .with_stop(&SignalStop)
-    .with_wait_lines();
-    if let Some(notifier) = &notifier {
-        ports = ports.with_notifier(notifier);
-    }
-    if let Err(e) = watch_queue_signals(notifier.clone()) {
+    if let Err(e) = watch_queue_signals(prepared.handle()) {
         say(Refusal::new(
             "orq",
             "orq queue cannot install its signal handlers",
@@ -640,7 +567,7 @@ fn queue(args: &[String]) -> ExitCode {
         let _ = writeln!(stdout, "{line}");
         let _ = stdout.flush();
     };
-    match queue_loop(&spec, once, &ports, &mut out) {
+    match prepared.run(&program, once, &SignalStop, &mut out) {
         Ok(end) => ExitCode::from(end.exit_code()),
         Err(refusal) => {
             say(refusal);
@@ -707,6 +634,6 @@ fn watch_signals(_handle: RunHandle) -> std::io::Result<()> {
 /// Not Unix: the signal watch of `orq queue` refuses until ADR-011 stage 2 (item 091), so
 /// `orq queue` refuses before it starts anything.
 #[cfg(not(unix))]
-fn watch_queue_signals(_notifier: Option<CommandNotifier>) -> std::io::Result<()> {
+fn watch_queue_signals(_notify: Option<QueueHandle>) -> std::io::Result<()> {
     Err(orq_platform::unsupported())
 }

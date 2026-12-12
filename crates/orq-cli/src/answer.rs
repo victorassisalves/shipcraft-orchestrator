@@ -2,7 +2,7 @@
 //! `orq pending <file>` lists. The answer is one line appended to `<file>.orq/answers.jsonl`
 //! under an exclusive lock; an agent session never answers.
 
-use orq_core::PendingChoice;
+use orq_app::PendingChoice;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 

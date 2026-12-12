@@ -146,8 +146,7 @@ fn gather_queue(
 }
 
 /// The queue's fetch of one project's base: `GitCli::fetch_base` in its checkout (item 031).
-/// Public until `orq queue`'s use case moves to `orq-app`.
-pub struct GitBaseFetch;
+pub(crate) struct GitBaseFetch;
 impl orq_core::BaseFetch for GitBaseFetch {
     fn fetch(
         &self,
@@ -169,9 +168,8 @@ impl orq_core::BaseFetch for GitBaseFetch {
 
 /// `gather_queue`'s project part: every project of the queue file, read without writing and
 /// with no slot probe (items 028 and 030), then each project of `extra` the file does not
-/// name, as a project that cannot be read (items 030 and 064). Public until `orq queue`'s
-/// use case moves to `orq-app`.
-pub fn gather_projects(spec: &QueueSpec, extra: &[(&str, &str)]) -> Vec<ProjectView> {
+/// name, as a project that cannot be read (items 030 and 064).
+pub(crate) fn gather_projects(spec: &QueueSpec, extra: &[(&str, &str)]) -> Vec<ProjectView> {
     let folder = spec.folder();
     let item_locks = ItemLockFiles::new(&folder);
     let journal = JournalFiles::new();

@@ -24,6 +24,14 @@
     clippy::unimplemented,
     reason = "product code returns an error and never panics; tests may (item 075)"
 )]
+#![cfg_attr(
+    not(unix),
+    allow(
+        dead_code,
+        unused_imports,
+        reason = "the signal watch is Unix-only until ADR-011 stage 2 (item 091)"
+    )
+)]
 
 use orq_adapter_agent::{AgentCli, ChildProcesses, DraftCli, SESSION_MARKER};
 use orq_adapter_git::GitCli;
@@ -52,7 +60,9 @@ use orq_core::{
 };
 use orq_core::{PendingAnswer, PendingAnswerStore, PendingChoice};
 use serde_json::{Map, Value, json};
+#[cfg(unix)]
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
+#[cfg(unix)]
 use signal_hook::iterator::Signals;
 use std::io::Write;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -101,6 +111,7 @@ impl WallClock for SystemClock {
 }
 
 /// The signals that interrupt `orq run` (item 008 choice 1).
+#[cfg(unix)]
 const WATCHED: [i32; 3] = [SIGINT, SIGTERM, SIGHUP];
 /// Set by the signal handler itself, at once: the main thread writes no result once it is set.
 static INTERRUPTED: AtomicBool = AtomicBool::new(false);
@@ -192,6 +203,7 @@ fn write_stdout_bounded(text: String) {
     }
 }
 
+#[cfg(unix)]
 fn signal_name(signal: i32) -> &'static str {
     match signal {
         SIGINT => "SIGINT",
@@ -211,6 +223,7 @@ fn signal_name(signal: i32) -> &'static str {
 /// before this returns: the flag is set before the main thread can reach [`finish`].
 /// With `--notify`, the watcher also stops a running notify program (item 020).
 /// With `--draft`, the watcher stops the draft session first (item 049).
+#[cfg(unix)]
 fn watch_signals(
     agents: Arc<AgentCli>,
     draft: Option<Arc<DraftCli>>,
@@ -749,8 +762,7 @@ fn queue_refusal(
     let folder = spec.folder();
     let d = show(&folder);
     let why = {
-        use std::os::unix::fs::DirBuilderExt;
-        match std::fs::DirBuilder::new().mode(0o700).create(&folder) {
+        match orq_platform::create_private_dir(&folder) {
             Err(error) if error.kind() != std::io::ErrorKind::AlreadyExists => {
                 Some(format!("cannot create {d}: {error}"))
             }
@@ -1580,21 +1592,17 @@ impl QueueStop for SignalStop {
 }
 
 /// True when SIGHUP was inherited as ignored, as under `nohup` (item 032 choice 8): a shell
-/// that sends itself SIGHUP then lives and exits 0.
+/// that sends itself SIGHUP then lives and exits 0 (through the support layer, item 091).
+#[cfg(unix)]
 fn hangup_ignored() -> bool {
-    std::process::Command::new("/bin/sh")
-        .args(["-c", "kill -HUP $$"])
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success())
+    orq_platform::hangup_ignored()
 }
 
 /// Item 032: the flags over `WATCHED` (SIGHUP left out when it was ignored). The first
 /// signal stores its number and arms; a second exits at once with 128 + its number.
 /// Item 070: with a notifier, a watcher thread, set up before the flags, stops it at the
 /// first signal, so a running notify program's group is killed and no later one starts.
+#[cfg(unix)]
 fn watch_queue_signals(notifier: Option<CommandNotifier>) -> std::io::Result<()> {
     let ignored = hangup_ignored();
     let watched: Vec<i32> = WATCHED
@@ -1990,4 +1998,23 @@ fn show(text: impl std::fmt::Display) {
     let mut out = std::io::stdout().lock();
     let _ = writeln!(out, "{text}");
     let _ = out.flush();
+}
+
+/// Not Unix: the signal watch of `orq run` refuses until ADR-011 stage 2 (item 091), so
+/// `orq run` refuses before it starts anything.
+#[cfg(not(unix))]
+fn watch_signals(
+    _agents: Arc<AgentCli>,
+    _draft: Option<Arc<DraftCli>>,
+    _journal: Arc<JournalFiles>,
+    _notifier: Option<CommandNotifier>,
+) -> std::io::Result<()> {
+    Err(orq_platform::unsupported())
+}
+
+/// Not Unix: the signal watch of `orq queue` refuses until ADR-011 stage 2 (item 091), so
+/// `orq queue` refuses before it starts anything.
+#[cfg(not(unix))]
+fn watch_queue_signals(_notifier: Option<CommandNotifier>) -> std::io::Result<()> {
+    Err(orq_platform::unsupported())
 }

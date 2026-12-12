@@ -2,7 +2,7 @@
 
 Date: 2026-12-12. Status: approved by the owner on 2026-12-12 (the architecture plan, delegated to the orchestrating session).
 
-Implementation at main: partly implemented: item 077 added the crate `orq-platform` in the layer `support` and its one `links` module; item 091, which moves the rest of the OS-specific code into it and checks the workspace on Windows, is planned.
+Implementation at main: implemented by items 077 and 091.
 
 ## Change to the Decision section
 

@@ -3,7 +3,6 @@
 
 use orq_core::{Refusal, refusal_arg, refusal_code};
 use std::ffi::OsString;
-use std::os::unix::ffi::OsStrExt;
 use std::process::ExitCode;
 
 const WHY: &str = "orq reads paths and item ids as UTF-8 text, and its journal, queue and slot files hold them as UTF-8";
@@ -22,13 +21,15 @@ pub(crate) fn decode(args: impl IntoIterator<Item = OsString>) -> Result<Vec<Str
     };
     let command = if bad == 0 { None } else { args[0].to_str() };
     let arg = &args[bad];
-    let flag = arg.as_bytes().first() == Some(&b'-');
+    let flag = arg.as_encoded_bytes().first() == Some(&b'-');
     // Item 082: under `--json` of the four commands that take it, usage and the refusal
     // are the `orq-error` document.
     let json = matches!(command, Some("report" | "status" | "pending" | "answer"))
-        && args[1..].iter().any(|arg| arg.as_bytes() == b"--json");
+        && args[1..]
+            .iter()
+            .any(|arg| arg.as_encoded_bytes() == b"--json");
     Err(match command {
-        Some("run") if flag && !run_path_flag(arg.as_bytes()) => crate::usage(),
+        Some("run") if flag && !run_path_flag(arg.as_encoded_bytes()) => crate::usage(),
         Some("report") if flag => crate::report_usage(json),
         Some("status") if flag => crate::status_usage(json),
         Some("queue") if flag => crate::queue_usage(),

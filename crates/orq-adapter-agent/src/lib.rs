@@ -12,12 +12,11 @@ use orq_core::{
     AgentRunner, LiveSession, Phase, Refusal, SessionEnd, SessionProbe, SessionRequest, Tokens,
     ToolError,
 };
-use orq_platform::{OpenFlags, links};
+use orq_platform::{GroupSignal, OpenFlags, links};
 use serde_json::Value;
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
-use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -92,7 +91,7 @@ impl AgentCli {
             state.stopped = true;
             state.running.clone()?
         };
-        signal_group("TERM", running.pgid);
+        signal_group(GroupSignal::Term, running.pgid);
         let until = Instant::now() + STOP_GRACE;
         loop {
             if group_is_empty(running.pgid) {
@@ -271,7 +270,6 @@ enum Unresolved {
 /// child's PATH), skipping empty and relative entries: the first executable regular file, else
 /// the first entry where the name exists, else `Missing`. Uses nothing of `AgentCli`.
 fn resolve_program(program: &Path, path: Option<&OsStr>) -> Result<Resolved, Unresolved> {
-    use std::os::unix::fs::PermissionsExt;
     let text = program.as_os_str().as_encoded_bytes();
     if text.contains(&b'/') {
         return std::path::absolute(program)
@@ -293,7 +291,7 @@ fn resolve_program(program: &Path, path: Option<&OsStr>) -> Result<Resolved, Unr
         let Ok(metadata) = fs::metadata(&candidate) else {
             continue;
         };
-        if metadata.is_file() && metadata.permissions().mode() & 0o111 != 0 {
+        if metadata.is_file() && orq_platform::is_executable(&metadata) {
             return Ok(Resolved {
                 path: candidate,
                 bare: true,
@@ -442,9 +440,11 @@ impl AgentCli {
         };
 
         let mut command = Command::new(&resolved.path);
-        if resolved.bare {
-            command.arg0(program);
-        }
+        let arg0 = if resolved.bare {
+            orq_platform::set_arg0(&mut command, program.as_os_str())
+        } else {
+            Ok(())
+        };
         command
             .args(&args)
             .current_dir(&dir)
@@ -452,8 +452,9 @@ impl AgentCli {
             .envs(self.child_environment(agent, session_tmp.as_deref()))
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .process_group(0);
+            .stderr(Stdio::piped());
+        // An error here takes the spawn's error path, as a failed spawn does.
+        let prepared = arg0.and_then(|()| orq_platform::own_group(&mut command));
         // The check and the spawn share one locked step, so a session never starts unseen.
         let mut state = self.lock();
         if state.stopped {
@@ -463,7 +464,7 @@ impl AgentCli {
             wait_forever();
         }
         let started = Instant::now();
-        let spawned = command.spawn();
+        let spawned = prepared.and_then(|()| command.spawn());
         let mut child = match spawned {
             Ok(child) => child,
             Err(error) => {
@@ -676,7 +677,7 @@ impl SessionProbe for AgentCli {
                 "cannot read {shown}: not a session line orq wrote; empty it once no orq session runs"
             ))
         })?;
-        match group_kill("0", pgid) {
+        match group_kill(GroupSignal::Probe, pgid) {
             Ok(status) if status.success() => Ok(Some(LiveSession::new(pgid, &shown))),
             Ok(_) => Ok(None),
             Err(error) => Err(failed(format!("cannot run /bin/kill: {error}"))),
@@ -844,9 +845,8 @@ struct ClaudeTmp {
 }
 impl ClaudeTmp {
     fn create() -> std::io::Result<ClaudeTmp> {
-        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
         static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let base = fs::canonicalize("/tmp")?;
+        let base = orq_platform::short_temp_dir()?;
         let mut collision = None;
         for _ in 0..100 {
             let path = base.join(format!(
@@ -854,11 +854,11 @@ impl ClaudeTmp {
                 std::process::id(),
                 NEXT.fetch_add(1, Ordering::Relaxed)
             ));
-            match fs::DirBuilder::new().mode(0o700).create(&path) {
+            match orq_platform::create_private_dir(&path) {
                 Ok(()) => {
                     let tmp = ClaudeTmp { path };
                     // A failure here drops `tmp`, which removes the folder.
-                    fs::set_permissions(&tmp.path, fs::Permissions::from_mode(0o700))?;
+                    orq_platform::make_private_dir(&tmp.path)?;
                     sweep_stale(&base, &tmp.path);
                     return Ok(tmp);
                 }
@@ -879,8 +879,7 @@ impl Drop for ClaudeTmp {
 /// owned by `own`'s owner, whose pid names no process: the folders an orq killed with SIGKILL
 /// leaves (item 047). A folder with anything in it, a link, and every failure are left alone.
 fn sweep_stale(base: &Path, own: &Path) {
-    use std::os::unix::fs::MetadataExt;
-    let Ok(uid) = fs::symlink_metadata(own).map(|meta| meta.uid()) else {
+    let Ok(uid) = fs::symlink_metadata(own).and_then(|meta| orq_platform::owner(&meta)) else {
         return;
     };
     let Ok(entries) = fs::read_dir(base) else {
@@ -894,13 +893,14 @@ fn sweep_stale(base: &Path, own: &Path) {
             continue;
         }
         let path = entry.path();
-        let owned_dir = fs::symlink_metadata(&path)
-            .is_ok_and(|meta| meta.file_type().is_dir() && meta.uid() == uid);
+        let owned_dir = fs::symlink_metadata(&path).is_ok_and(|meta| {
+            meta.file_type().is_dir() && orq_platform::owner(&meta).is_ok_and(|owner| owner == uid)
+        });
         if !owned_dir {
             continue;
         }
         let empty = fs::read_dir(&path).is_ok_and(|mut entries| entries.next().is_none());
-        if empty && no_such_process(pid) {
+        if empty && orq_platform::no_such_process(pid) {
             let _ = fs::remove_dir(&path);
         }
     }
@@ -919,22 +919,6 @@ fn stale_pid(name: &str) -> Option<u32> {
     let (pid, n) = name.strip_prefix("orq-c")?.split_once('-')?;
     exact::<u64>(n)?;
     exact::<u32>(pid)
-}
-
-/// True only when `/bin/kill -s 0 <pid>` ran and said "No such process"; any other result,
-/// EPERM among them, counts as alive.
-fn no_such_process(pid: u32) -> bool {
-    Command::new("/bin/kill")
-        .args(["-s", "0", &pid.to_string()])
-        .env("LC_ALL", "C")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .output()
-        .is_ok_and(|out| {
-            !out.status.success()
-                && String::from_utf8_lossy(&out.stderr).contains("No such process")
-        })
 }
 
 /// What a session printed and how it ended.
@@ -994,28 +978,24 @@ const SIGKILL: i32 = 9;
 
 /// Kills the whole process group with SIGKILL, once, ignoring any failure.
 fn kill_group(pgid: u32) {
-    signal_group("KILL", pgid);
+    signal_group(GroupSignal::Kill, pgid);
 }
 
-/// `/bin/kill -s <signal> -- -<pgid>` with no standard streams; its result.
-fn group_kill(signal: &str, pgid: u32) -> std::io::Result<ExitStatus> {
-    Command::new("/bin/kill")
-        .args(["-s", signal, "--", &format!("-{pgid}")])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
+/// `/bin/kill -s <signal> -- -<pgid>` with no standard streams, through the support layer;
+/// its result.
+fn group_kill(signal: GroupSignal, pgid: u32) -> std::io::Result<ExitStatus> {
+    orq_platform::signal_group(signal, pgid)
 }
 
 /// Sends `signal` to the whole process group, once, ignoring any failure.
-fn signal_group(signal: &str, pgid: u32) {
+fn signal_group(signal: GroupSignal, pgid: u32) {
     let _ = group_kill(signal, pgid);
 }
 
 /// The group is empty (or holds only an unreaped leader on macOS) when the probe ran and
 /// failed; a probe that cannot be started counts as "not empty".
 fn group_is_empty(pgid: u32) -> bool {
-    group_kill("0", pgid).is_ok_and(|status| !status.success())
+    group_kill(GroupSignal::Probe, pgid).is_ok_and(|status| !status.success())
 }
 
 /// After a SIGKILL to the group: probes it every 10 ms and calls `kill` while it is not empty,
@@ -1072,7 +1052,8 @@ impl AgentCli {
                 let status = child.wait().ok();
                 // The session may have exited by itself between `try_wait` and the kill's
                 // delivery: only an end by SIGKILL is the timeout's doing.
-                timed_out = status.is_some_and(|status| status.signal() == Some(SIGKILL));
+                timed_out = status
+                    .is_some_and(|status| orq_platform::exit_signal(&status) == Some(SIGKILL));
                 break status;
             }
             std::thread::sleep(POLL);

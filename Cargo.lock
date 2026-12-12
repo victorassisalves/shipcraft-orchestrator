@@ -46,7 +46,6 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 name = "orq-adapter-agent"
 version = "0.0.0"
 dependencies = [
- "libc",
  "orq-core",
  "orq-platform",
  "serde_json",
@@ -72,6 +71,7 @@ name = "orq-adapter-item-files"
 version = "0.0.0"
 dependencies = [
  "orq-core",
+ "orq-platform",
  "serde_json",
  "toml",
 ]
@@ -80,7 +80,6 @@ dependencies = [
 name = "orq-adapter-journal"
 version = "0.0.0"
 dependencies = [
- "libc",
  "orq-core",
  "orq-platform",
  "serde_json",
@@ -91,6 +90,7 @@ name = "orq-adapter-notify"
 version = "0.0.0"
 dependencies = [
  "orq-core",
+ "orq-platform",
 ]
 
 [[package]]
@@ -122,6 +122,7 @@ dependencies = [
  "orq-adapter-notify",
  "orq-adapter-shipcraft",
  "orq-core",
+ "orq-platform",
  "serde_json",
  "signal-hook",
 ]

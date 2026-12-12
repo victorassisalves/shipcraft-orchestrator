@@ -6,9 +6,8 @@ use orq_core::{
     Areas, ItemHolder, ItemLockGuard, ItemLockState, ItemLockTake, ItemLocks, Timestamp, ToolError,
 };
 use serde_json::{Map, Value, json};
-use std::fs::{self, DirBuilder, File, OpenOptions, TryLockError};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{ErrorKind, Read};
-use std::os::unix::fs::{DirBuilderExt, FileExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 /// The holder line's schema version.
@@ -169,7 +168,7 @@ impl ItemLocks for ItemLockFiles {
         }
         let items = self.items();
         orq_platform::links::real_root(&self.folder).map_err(failed)?;
-        match DirBuilder::new().mode(0o700).create(&items) {
+        match orq_platform::create_private_dir(&items) {
             Ok(()) => {}
             Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
             Err(e) => {
@@ -186,20 +185,22 @@ impl ItemLocks for ItemLockFiles {
             Err(e) if e.kind() == ErrorKind::NotFound => {}
             Err(e) => return Err(cannot_take(e)),
         }
-        let file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .custom_flags(libc::O_NOFOLLOW)
-            .open(&path)
-            .map_err(|e| {
-                if orq_platform::links::is_loop(&e) {
-                    not_regular()
-                } else {
-                    cannot_take(e)
-                }
-            })?;
+        let file = orq_platform::open(
+            OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create(true)
+                .truncate(false),
+            &path,
+            crate::NO_FOLLOW,
+        )
+        .map_err(|e| {
+            if orq_platform::links::is_loop(&e) {
+                not_regular()
+            } else {
+                cannot_take(e)
+            }
+        })?;
         match file.metadata() {
             Ok(meta) if !meta.file_type().is_file() => return Err(not_regular()),
             Ok(_) => {}
@@ -235,7 +236,7 @@ impl ItemLocks for ItemLockFiles {
         );
         let written = file
             .set_len(0)
-            .and_then(|()| file.write_all_at(line.as_bytes(), 0));
+            .and_then(|()| orq_platform::write_all_at(&file, line.as_bytes(), 0));
         if let Err(e) = written {
             let _ = file.set_len(0);
             let _ = file.unlock();

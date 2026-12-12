@@ -25,6 +25,7 @@ orq-adapter-github = { path = "../orq-adapter-github" }
 orq-adapter-journal = { path = "../orq-adapter-journal" }
 # Item 020: `orq run --notify`.
 orq-adapter-notify = { path = "../orq-adapter-notify" }
+orq-platform = { path = "../orq-platform" }
 
 # Item 019: `orq report --json`.
 serde_json = "1"

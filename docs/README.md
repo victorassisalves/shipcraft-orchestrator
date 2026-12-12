@@ -25,7 +25,7 @@ This folder was first taken from the planning tool on 2026-12-05 and is updated 
 | `adr/adr-002.md` | A thin layer over the agent CLIs: headless sessions, a fresh one per phase |
 | `adr/adr-002-amendment-agent-profiles.md` | Amendment: an agent is a family in code plus a profile as data that can only add safety cuts |
 | `adr/adr-003.md` | Shipcraft is the only gate and the single source of roles |
-| `adr/adr-003-amendment-delivered-scope.md` | Amendment: the Shipcraft files orq reads for fix rounds (item 015), awaiting approval |
+| `adr/adr-003-amendment-delivered-scope.md` | Amendment: the Shipcraft files orq reads for fix rounds (item 015), approved |
 | `adr/adr-004.md` | Ports and adapters, with one command interface, and a blueprint enforced by tests |
 | `adr/adr-004-amendment-arch-guardrails.md` | Amendment: what `orq-arch` checks: no dependency inside a layer, no I/O in the core, tests in `tests/` (item 074) |
 | `adr/adr-005.md` | Rust as the implementation language |

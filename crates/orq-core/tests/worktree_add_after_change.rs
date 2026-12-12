@@ -253,3 +253,18 @@ fn add_with_git_missing_or_refused_reads_nothing() {
         f.check(expected, prefix(false));
     }
 }
+
+#[test]
+fn a_timed_out_worktree_add_that_made_the_worktree_names_both() {
+    for path in [W, "/private/work/project.orq/item-002"] {
+        let mut f = Fake::new(false, Ok(vec![main_tree(), entry(path, B, C)]));
+        f.adds = q(vec![Err(ToolError::TimedOut {
+            what: "git worktree add".into(),
+            detail: "timed out after 3600 s".into(),
+        })]);
+        f.check(
+            refusal("timed out after 3600 s", &made_worktree(false)).with_code("command_deadline"),
+            read_after(false, false),
+        );
+    }
+}

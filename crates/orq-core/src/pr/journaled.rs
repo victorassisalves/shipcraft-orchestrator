@@ -487,7 +487,7 @@ impl<'j> JournalRows<'j> {
         };
         if let Err(error) = self.append(JournalRow::End(row)) {
             let detail = match error {
-                ToolError::Failed { detail, .. } => detail,
+                ToolError::Failed { detail, .. } | ToolError::TimedOut { detail, .. } => detail,
                 ToolError::Refused(refusal) => {
                     refusal.text().lines().next().unwrap_or_default().to_owned()
                 }

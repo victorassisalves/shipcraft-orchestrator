@@ -426,7 +426,9 @@ fn merge_check_failed(branch: &str, why: &str, progress: &mut dyn FnMut(&str)) {
 /// A failed read's `<why>` (item 034 Behavior step 4).
 fn tool_why(error: &ToolError) -> String {
     match error {
-        ToolError::Failed { what, detail } => format!("{what} failed: {}", first_line(detail)),
+        ToolError::Failed { what, detail } | ToolError::TimedOut { what, detail } => {
+            format!("{what} failed: {}", first_line(detail))
+        }
         ToolError::Missing { program } => format!("{program} is not installed or not on PATH"),
         ToolError::Refused(refusal) => first_line(refusal.text()).to_owned(),
     }

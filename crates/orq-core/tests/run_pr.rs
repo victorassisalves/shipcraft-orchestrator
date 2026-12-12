@@ -902,3 +902,22 @@ fn sha_as_str_is_lowercase_full_length_and_round_trips() {
         assert_eq!(Sha::parse(s.as_str()), Some(s), "{input}");
     }
 }
+
+#[test]
+fn a_timed_out_merge_read_is_counted_as_a_failed_read() {
+    let mut f = Fake::new();
+    f.views = queue(vec![
+        Err(ToolError::TimedOut {
+            what: "gh pr view".into(),
+            detail: "timed out after 300 s".into(),
+        }),
+        Ok(pr(PrState::Merged, H, Some(M))),
+    ]);
+    let (r, p) = f.pr_run();
+    assert!(r.is_ok(), "{r:?}");
+    assert!(
+        p.contains(&"orq: gh pr view failed: timed out after 300 s; reading again in 30 s".into())
+    );
+    assert!(p.ends_with(&[format!("orq: merged {M}"), "orq: done: item 002".into()]));
+    assert_eq!(f.count("sleep"), 1);
+}

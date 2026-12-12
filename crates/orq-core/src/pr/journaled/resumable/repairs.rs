@@ -129,8 +129,9 @@ fn stash_message(id: &str, attempt: u32) -> String {
 
 /// W0: a port error of the repair. A refusal's lines are quoted first.
 fn port_stop(error: ToolError, next: &str, progress: &mut dyn FnMut(&str)) -> Refusal {
-    match error {
-        ToolError::Failed { what, detail } => Refusal::new(
+    let timed_out = error.timed_out();
+    let refusal = match error {
+        ToolError::Failed { what, detail } | ToolError::TimedOut { what, detail } => Refusal::new(
             "orq",
             &format!("{what} failed during the wrong-test repair"),
             &safe(&detail),
@@ -154,7 +155,8 @@ fn port_stop(error: ToolError, next: &str, progress: &mut dyn FnMut(&str)) -> Re
                 next,
             )
         }
-    }
+    };
+    crate::deadline_coded(timed_out, refusal)
 }
 
 /// A stop of the repair: its recovery, the commits it made, and whose final message precedes
@@ -714,11 +716,14 @@ impl JournalRows<'_> {
             }
             if let Err(e) = repairs.stash.stash_restore(&stash) {
                 let next = stop.recovery.restore_next(&safe(&repaired), true);
-                return Err(stop.refuse(
-                    &format!("orq could not restore stash {}", stash.as_str()),
-                    &restore_why(&e),
-                    &next,
-                    progress,
+                return Err(crate::deadline_coded(
+                    e.timed_out(),
+                    stop.refuse(
+                        &format!("orq could not restore stash {}", stash.as_str()),
+                        &restore_why(&e),
+                        &next,
+                        progress,
+                    ),
                 ));
             }
             progress(&format!("orq: restored: stash {}", stash.as_str()));
@@ -743,7 +748,9 @@ fn set_aside_line(saved: Option<Sha>, report: &str, progress: &mut dyn FnMut(&st
 /// W11's Why: `<what>: <detail>`.
 fn restore_why(error: &ToolError) -> String {
     match error {
-        ToolError::Failed { what, detail } => format!("{what}: {}", safe(detail)),
+        ToolError::Failed { what, detail } | ToolError::TimedOut { what, detail } => {
+            format!("{what}: {}", safe(detail))
+        }
         other => error_detail(other),
     }
 }
@@ -1001,11 +1008,14 @@ pub(super) fn restore_on_resume(
         return Ok(());
     }
     if let Err(e) = repairs.stash.stash_restore(&stash) {
-        return Err(Refusal::new(
-            "orq",
-            &format!("orq could not restore stash {s}"),
-            &restore_why(&e),
-            &recovery.restore_next(&head, recorded),
+        return Err(crate::deadline_coded(
+            e.timed_out(),
+            Refusal::new(
+                "orq",
+                &format!("orq could not restore stash {s}"),
+                &restore_why(&e),
+                &recovery.restore_next(&head, recorded),
+            ),
         ));
     }
     progress(&format!("orq: restored: stash {s}"));

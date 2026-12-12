@@ -9,7 +9,7 @@ The blueprint is `architecture/blueprint.toml`. The tests in `crates/orq-arch` r
 | core | `orq-core` | nothing | Item state machine, scheduler, ports (traits) and the command interface |
 | adapters | `orq-adapter-<port or tool>` | core, support | The implementation of one outside system's ports (ADR-004) |
 | entry | `orq-cli`; the board and the MCP server are not built | core, adapters, support | Translation from an outside request to a core command |
-| support | `orq-platform` | nothing | Every OS-specific operation, behind `cfg` (ADR-011, items 077 and 091) |
+| support | `orq-platform` | nothing | Every OS-specific operation, behind `cfg` (ADR-011, items 077 and 091), and the portable command runner for git, gh and shipcraft (item 078) |
 | tooling | `orq-arch` | nothing | Build and test helpers |
 
 Dependencies point inward: entry and adapters know the core; the core knows neither.

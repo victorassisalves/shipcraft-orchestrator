@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 orq-core = { path = "../orq-core" }
+orq-platform = { path = "../orq-platform" }
 toml = "0.8"
 serde_json = "1"
 

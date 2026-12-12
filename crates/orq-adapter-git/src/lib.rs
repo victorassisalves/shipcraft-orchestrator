@@ -14,11 +14,13 @@
 )]
 
 use orq_core::{Refusal, Sha, ToolError, VcsHistory, VcsRead, VcsWrite};
+use orq_platform::runner::{self, Ended, LONG_DEADLINE, Limits, SHORT_DEADLINE, deadline_detail};
 use std::ffi::OsString;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Output};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 /// Runs `git` in the project, with every `GIT_*` variable removed from its environment
 /// and `GIT_CEILING_DIRECTORIES` set to the canonical parent of the project.
@@ -29,8 +31,20 @@ pub struct GitCli {
     environment: Option<Vec<(OsString, OsString)>>,
     /// Item 055: once set, no git starts; the calling thread parks instead.
     stop: Option<&'static AtomicBool>,
+    /// Item 078: the deadline of every git but the long class.
+    short: Duration,
+    /// Item 078: the deadline of `git commit`, `git switch` and `git worktree add`.
+    long: Duration,
 }
 impl GitCli {
+    /// Item 078: `git commit`, `git switch` and `git worktree add` get `long` and no cancel;
+    /// every other git `short` and the stop flag as its cancel (choice 7).
+    pub fn with_deadlines(mut self, short: Duration, long: Duration) -> GitCli {
+        self.short = short;
+        self.long = long;
+        self
+    }
+
     /// Item 055: once `stop` is set, every call that would start git parks the calling thread
     /// for good instead, and no git starts; orq's signal watcher then ends the process. The
     /// flag is read at each call. Values this one makes for another folder keep the flag.
@@ -61,6 +75,8 @@ impl GitCli {
             program: program.to_owned(),
             environment: None,
             stop: None,
+            short: SHORT_DEADLINE,
+            long: LONG_DEADLINE,
         }
     }
     /// The children's base environment is exactly these variables, minus every `GIT_*` one,
@@ -121,17 +137,7 @@ impl GitCli {
         };
         self.gate();
         let mut command = Command::new(&self.program);
-        command
-            .args(args)
-            .current_dir(&project)
-            .stdin(if input.is_some() {
-                Stdio::piped()
-            } else {
-                Stdio::null()
-            })
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .env_clear();
+        command.args(args).current_dir(&project).env_clear();
         for (name, value) in base {
             if !name.as_encoded_bytes().starts_with(b"GIT_") {
                 command.env(name, value);
@@ -141,34 +147,35 @@ impl GitCli {
         for (name, value) in extra {
             command.env(name, value);
         }
-        let mut child = command.spawn().map_err(|e| {
-            if e.kind() == ErrorKind::NotFound {
-                ToolError::Missing {
-                    program: self.program.to_string_lossy().into_owned(),
-                }
-            } else {
-                failed(format!("cannot run {}: {e}", self.program.display()))
+        // Item 078: a command that may run hooks gets the long deadline and no cancel.
+        let limits = if matches!(what, "git commit" | "git switch" | "git worktree add") {
+            Limits {
+                deadline: self.long,
+                cancel: None,
             }
-        })?;
-        let writer = match (input, child.stdin.take()) {
-            (Some(input), Some(mut stdin)) => {
-                let input = input.to_vec();
-                Some(std::thread::spawn(move || {
-                    use std::io::Write;
-                    // A child that exits before reading all of it closes the pipe; its exit
-                    // code tells what happened.
-                    let _ = stdin.write_all(&input);
-                }))
+        } else {
+            Limits {
+                deadline: self.short,
+                cancel: self.stop,
             }
-            _ => None,
         };
-        let output = child
-            .wait_with_output()
-            .map_err(|e| failed(format!("cannot wait for {}: {e}", self.program.display())));
-        if let Some(writer) = writer {
-            let _ = writer.join();
+        match runner::run(&mut command, input, limits) {
+            Ok(Ended::Exited(output)) => Ok(output),
+            Ok(Ended::DeadlinePassed { stdout, stderr }) => Err(ToolError::TimedOut {
+                what: what.into(),
+                detail: deadline_detail(limits.deadline, &stdout, &stderr),
+            }),
+            Ok(Ended::Cancelled) => loop {
+                std::thread::park();
+            },
+            Err(e) if e.kind() == ErrorKind::NotFound => Err(ToolError::Missing {
+                program: self.program.to_string_lossy().into_owned(),
+            }),
+            Err(e) => Err(failed(format!(
+                "cannot run {}: {e}",
+                self.program.display()
+            ))),
         }
-        output
     }
 
     /// The same git, run in `path`.
@@ -178,6 +185,8 @@ impl GitCli {
             program: self.program.clone(),
             environment: self.environment.clone(),
             stop: self.stop,
+            short: self.short,
+            long: self.long,
         }
     }
 
@@ -726,6 +735,8 @@ impl orq_core::Worktrees for GitCli {
             program: self.program.clone(),
             environment: self.environment.clone(),
             stop: self.stop,
+            short: self.short,
+            long: self.long,
         };
         worktree.rev_parse_dir("--git-dir")
     }
@@ -1327,6 +1338,8 @@ impl orq_core::DraftTree for GitCli {
         }
         match conflicts {
             Ok(conflicts) if !conflicts.is_empty() => Ok(conflicts),
+            // A deadline on the conflict listing is that listing's own timeout.
+            Err(timed_out @ ToolError::TimedOut { .. }) => Err(timed_out),
             _ => {
                 let stderr = String::from_utf8_lossy(&output.stderr);
                 let stderr = stderr.trim();

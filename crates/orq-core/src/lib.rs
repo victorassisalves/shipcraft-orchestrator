@@ -315,6 +315,7 @@ pub mod refusal_code {
     pub const ANSWERS_UNUSABLE: &str = "answers_unusable";
     pub const ANSWER_ID_UNKNOWN: &str = "answer_id_unknown";
     pub const ANSWER_CHOICE_NOT_TAKEN: &str = "answer_choice_not_taken";
+    pub const COMMAND_DEADLINE: &str = "command_deadline";
     /// The usage document's code (choice 7); no `Refusal` carries it.
     pub const USAGE: &str = "usage";
 }
@@ -455,9 +456,19 @@ impl fmt::Display for Refusal {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ToolError {
-    Missing { program: String },
+    Missing {
+        program: String,
+    },
     Refused(Refusal),
-    Failed { what: String, detail: String },
+    Failed {
+        what: String,
+        detail: String,
+    },
+    /// Item 078: the command ran past its deadline and orq stopped it.
+    TimedOut {
+        what: String,
+        detail: String,
+    },
 }
 
 /// Item 048: what `shipcraft check` printed about the open lock.
@@ -630,7 +641,8 @@ impl fmt::Display for Plan {
 }
 
 fn tool_refusal(error: ToolError) -> Refusal {
-    match error {
+    let timed_out = error.timed_out();
+    let refusal = match error {
         ToolError::Refused(refusal) => refusal,
         ToolError::Missing { program } => Refusal::new(
             "orq",
@@ -638,12 +650,30 @@ fn tool_refusal(error: ToolError) -> Refusal {
             "orq reads the project's state through Shipcraft and could not start it",
             "install Shipcraft or put it on PATH, then run again",
         ),
-        ToolError::Failed { what, detail } => Refusal::new(
+        ToolError::Failed { what, detail } | ToolError::TimedOut { what, detail } => Refusal::new(
             "orq",
             &format!("{what} failed"),
             &detail,
             &format!("fix {what} and run again"),
         ),
+    };
+    deadline_coded(timed_out, refusal)
+}
+
+impl ToolError {
+    /// Item 078: whether the command ran past its deadline.
+    pub(crate) fn timed_out(&self) -> bool {
+        matches!(self, ToolError::TimedOut { .. })
+    }
+}
+
+/// Item 078: a refusal built from a `TimedOut` is the one built from the `Failed` with the
+/// same fields, coded `command_deadline` in place of any other code.
+pub(crate) fn deadline_coded(timed_out: bool, refusal: Refusal) -> Refusal {
+    if timed_out {
+        refusal.with_code(refusal_code::COMMAND_DEADLINE)
+    } else {
+        refusal
     }
 }
 
@@ -1192,26 +1222,29 @@ impl Stage<'_> {
     }
     /// A port error of `orq run` (git, the agent runner, `shipcraft red`), as choice 17 says.
     fn tool(&self, error: ToolError) -> Refusal {
-        match error {
+        let timed_out = error.timed_out();
+        let refusal = match error {
             ToolError::Refused(refusal) => refusal,
             ToolError::Missing { program } => self.refuse(
                 &format!("{program} is not installed or not on PATH"),
                 &format!("orq run starts {program} and could not find it"),
                 &format!("install {program} or put it on PATH, then run again"),
             ),
-            ToolError::Failed { what, detail } => self.refuse(
-                &format!("{what} failed"),
-                &detail,
-                &format!("fix what {what} reported, then run again"),
-            ),
-        }
+            ToolError::Failed { what, detail } | ToolError::TimedOut { what, detail } => self
+                .refuse(
+                    &format!("{what} failed"),
+                    &detail,
+                    &format!("fix what {what} reported, then run again"),
+                ),
+        };
+        deadline_coded(timed_out, refusal)
     }
 }
 
-/// A failed `create_branch` (item 059): a `Failed` switch that left `branch` checked out is
+/// A failed `create_branch` (item 059): a `Failed` (or, item 078, `TimedOut`) switch that left `branch` checked out is
 /// refused after the branch; anything else, or a read that fails, before it.
 fn switch_refusal(error: ToolError, vcs: &dyn VcsRead, base: &str, branch: &str) -> Refusal {
-    let made = matches!(error, ToolError::Failed { .. })
+    let made = matches!(error, ToolError::Failed { .. } | ToolError::TimedOut { .. })
         && vcs.current_branch().is_ok_and(|current| current == branch);
     if made {
         Stage::AfterBranch { base, branch }.tool(error)
@@ -1342,7 +1375,7 @@ pub(crate) fn final_message(label: &str, end: &SessionEnd, progress: &mut dyn Fn
 /// Item 037: a port error's detail on one line, control characters dropped.
 pub(crate) fn error_detail(error: &ToolError) -> String {
     let detail = match error {
-        ToolError::Failed { detail, .. } => detail.clone(),
+        ToolError::Failed { detail, .. } | ToolError::TimedOut { detail, .. } => detail.clone(),
         ToolError::Missing { program } => format!("{program} is not installed or not on PATH"),
         ToolError::Refused(refusal) => refusal.text().lines().next().unwrap_or("").to_owned(),
     };
@@ -2518,6 +2551,7 @@ impl GreenFacts<'_> {
             let Some(port) = port else {
                 return Err(after.refuse(&what, why, ""));
             };
+            let mut timed_out = false;
             let detail = match port.check() {
                 Ok(LockCheck::Closes { lock: closes }) if closes == lock => {
                     self.close_lock(progress)?;
@@ -2530,15 +2564,21 @@ impl GreenFacts<'_> {
                     format!("locked cases still fail; lock {lock} stays open")
                 }
                 Ok(LockCheck::NoOpenLock) => "no open lock; commit allowed".to_owned(),
-                Err(e) => error_detail(&e),
+                Err(e) => {
+                    timed_out = e.timed_out();
+                    error_detail(&e)
+                }
             };
-            return Err(after.refuse(
-                &what,
-                &format!(
-                    "{why}; shipcraft check outside the session: {}",
-                    resume::clean(&detail)
+            return Err(deadline_coded(
+                timed_out,
+                after.refuse(
+                    &what,
+                    &format!(
+                        "{why}; shipcraft check outside the session: {}",
+                        resume::clean(&detail)
+                    ),
+                    "",
                 ),
-                "",
             ));
         }
         if !open.is_empty() {

@@ -11,10 +11,12 @@
 )]
 
 use orq_core::{ProjectStatus, Refusal, Role, Roles, ShipcraftRead, ToolError};
+use orq_platform::runner::{self, Ended, LONG_DEADLINE, Limits, SHORT_DEADLINE, deadline_detail};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 const CONFIG: &str = ".shipcraft.toml";
 const STATUS: &str = "shipcraft status";
@@ -26,8 +28,56 @@ pub struct ShipcraftCli {
     marker: Option<(String, String)>,
     /// Item 055: once set, no shipcraft starts; the calling thread parks instead.
     stop: Option<&'static AtomicBool>,
+    /// Item 078: the deadline of `status` and `report --json`.
+    short: Duration,
+    /// Item 078: the deadline of `red` (with `--fix` or `--redo`), `check` and `pr`.
+    long: Duration,
 }
 impl ShipcraftCli {
+    /// Item 078: `red` (with `--fix` or `--redo`), `check` and `pr` get `long` and no cancel;
+    /// `status` and `report --json` `short` and the stop flag as their cancel (choice 7).
+    pub fn with_deadlines(self, short: Duration, long: Duration) -> ShipcraftCli {
+        Self {
+            short,
+            long,
+            ..self
+        }
+    }
+
+    /// Item 078: runs `command` through the runner, stdin `/dev/null`: a `long` call gets the
+    /// long deadline and no cancel, any other the short one and the stop flag. A deadline is
+    /// `TimedOut`; a stop during a short call parks the thread, as `gate` does.
+    fn output(&self, command: &mut Command, what: &str, long: bool) -> Result<Output, ToolError> {
+        let limits = if long {
+            Limits {
+                deadline: self.long,
+                cancel: None,
+            }
+        } else {
+            Limits {
+                deadline: self.short,
+                cancel: self.stop,
+            }
+        };
+        match runner::run(command, None, limits) {
+            Ok(Ended::Exited(output)) => Ok(output),
+            Ok(Ended::DeadlinePassed { stdout, stderr }) => Err(ToolError::TimedOut {
+                what: what.into(),
+                detail: deadline_detail(limits.deadline, &stdout, &stderr),
+            }),
+            Ok(Ended::Cancelled) => loop {
+                std::thread::park();
+            },
+            Err(e) if e.kind() == ErrorKind::NotFound => Err(ToolError::Missing {
+                program: self.program.to_string_lossy().into_owned(),
+            }),
+            Err(e) => Err(failed(
+                what,
+                format!("cannot run {}: {e}", self.program.display()),
+            )),
+        }
+    }
+
     /// Item 055: once `stop` is set, every call that would start shipcraft parks the calling
     /// thread for good instead, and no shipcraft starts; a stopped `pr` writes no body. The
     /// flag is read at each call. Only for a process whose signal watcher exits it (orq run).
@@ -70,6 +120,8 @@ impl ShipcraftCli {
             temp_dir: None,
             marker: None,
             stop: None,
+            short: SHORT_DEADLINE,
+            long: LONG_DEADLINE,
         }
     }
     /// The body's folder goes under `dir` instead of `std::env::temp_dir()`.
@@ -199,24 +251,13 @@ impl ShipcraftRead for ShipcraftCli {
             )));
         }
         self.gate();
-        let output = match Command::new(&self.program)
-            .arg("status")
-            .current_dir(&self.project)
-            .output()
-        {
-            Ok(output) => output,
-            Err(e) if e.kind() == ErrorKind::NotFound => {
-                return Err(ToolError::Missing {
-                    program: self.program.to_string_lossy().into_owned(),
-                });
-            }
-            Err(e) => {
-                return Err(status_failed(format!(
-                    "cannot run {}: {e}",
-                    self.program.display()
-                )));
-            }
-        };
+        let output = self.output(
+            Command::new(&self.program)
+                .arg("status")
+                .current_dir(&self.project),
+            STATUS,
+            false,
+        )?;
         let stdout = String::from_utf8_lossy(&output.stdout);
         let stderr = String::from_utf8_lossy(&output.stderr);
         match output.status.code() {
@@ -282,26 +323,14 @@ impl ShipcraftCli {
             ));
         }
         self.gate();
-        let output = match Command::new(&self.program)
-            .arg("red")
-            .args(args)
-            .current_dir(&self.project)
-            .stdin(std::process::Stdio::null())
-            .output()
-        {
-            Ok(output) => output,
-            Err(e) if e.kind() == ErrorKind::NotFound => {
-                return Err(ToolError::Missing {
-                    program: self.program.to_string_lossy().into_owned(),
-                });
-            }
-            Err(e) => {
-                return Err(failed(
-                    what,
-                    format!("cannot run {}: {e}", self.program.display()),
-                ));
-            }
-        };
+        let output = self.output(
+            Command::new(&self.program)
+                .arg("red")
+                .args(args)
+                .current_dir(&self.project),
+            what,
+            true,
+        )?;
         let stdout = String::from_utf8_lossy(&output.stdout);
         let stderr = String::from_utf8_lossy(&output.stderr);
         match output.status.code() {
@@ -432,25 +461,11 @@ impl ShipcraftCli {
             .arg(title)
             .arg("--body")
             .arg(body)
-            .current_dir(&self.project)
-            .stdin(std::process::Stdio::null());
+            .current_dir(&self.project);
         if let Some((name, value)) = &self.marker {
             command.env(name, value);
         }
-        let output = match command.output() {
-            Ok(output) => output,
-            Err(e) if e.kind() == ErrorKind::NotFound => {
-                return Err(ToolError::Missing {
-                    program: self.program.to_string_lossy().into_owned(),
-                });
-            }
-            Err(e) => {
-                return Err(pr_failed(format!(
-                    "cannot run {}: {e}",
-                    self.program.display()
-                )));
-            }
-        };
+        let output = self.output(&mut command, PR, true)?;
         if output.status.success() {
             return Ok(());
         }
@@ -703,25 +718,13 @@ impl orq_core::ShipcraftRedo for ShipcraftCli {
             )));
         }
         self.gate();
-        let output = match Command::new(&self.program)
-            .args(["red", "--redo"])
-            .current_dir(&self.project)
-            .stdin(std::process::Stdio::null())
-            .output()
-        {
-            Ok(output) => output,
-            Err(e) if e.kind() == ErrorKind::NotFound => {
-                return Err(ToolError::Missing {
-                    program: self.program.to_string_lossy().into_owned(),
-                });
-            }
-            Err(e) => {
-                return Err(redo_failed(format!(
-                    "cannot run {}: {e}",
-                    self.program.display()
-                )));
-            }
-        };
+        let output = self.output(
+            Command::new(&self.program)
+                .args(["red", "--redo"])
+                .current_dir(&self.project),
+            REDO,
+            true,
+        )?;
         let stdout = String::from_utf8_lossy(&output.stdout);
         let stderr = String::from_utf8_lossy(&output.stderr);
         match output.status.code() {
@@ -966,25 +969,13 @@ impl orq_core::ShipcraftReport for ShipcraftCli {
             }
         }
         self.gate();
-        let output = match Command::new(&self.program)
-            .args(["report", "--json"])
-            .current_dir(&self.project)
-            .stdin(std::process::Stdio::null())
-            .output()
-        {
-            Ok(output) => output,
-            Err(e) if e.kind() == ErrorKind::NotFound => {
-                return Err(ToolError::Missing {
-                    program: self.program.to_string_lossy().into_owned(),
-                });
-            }
-            Err(e) => {
-                return Err(report_failed(format!(
-                    "cannot run {}: {e}",
-                    self.program.display()
-                )));
-            }
-        };
+        let output = self.output(
+            Command::new(&self.program)
+                .args(["report", "--json"])
+                .current_dir(&self.project),
+            REPORT,
+            false,
+        )?;
         let stdout = String::from_utf8_lossy(&output.stdout);
         let stderr = String::from_utf8_lossy(&output.stderr);
         match output.status.code() {
@@ -1047,25 +1038,13 @@ impl orq_core::ShipcraftCheck for ShipcraftCli {
             )));
         }
         self.gate();
-        let output = match Command::new(&self.program)
-            .arg("check")
-            .current_dir(&self.project)
-            .stdin(std::process::Stdio::null())
-            .output()
-        {
-            Ok(output) => output,
-            Err(e) if e.kind() == ErrorKind::NotFound => {
-                return Err(ToolError::Missing {
-                    program: self.program.to_string_lossy().into_owned(),
-                });
-            }
-            Err(e) => {
-                return Err(check_failed(format!(
-                    "cannot run {}: {e}",
-                    self.program.display()
-                )));
-            }
-        };
+        let output = self.output(
+            Command::new(&self.program)
+                .arg("check")
+                .current_dir(&self.project),
+            CHECK,
+            true,
+        )?;
         let stdout = String::from_utf8_lossy(&output.stdout);
         let stderr = String::from_utf8_lossy(&output.stderr);
         match output.status.code() {

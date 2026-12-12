@@ -8,7 +8,7 @@ The blueprint is `architecture/blueprint.toml`. The tests in `crates/orq-arch` r
 |---|---|---|---|
 | core | `orq-core` | nothing | Item state machine, scheduler, ports (traits) and the command interface |
 | adapters | `orq-adapter-<port or tool>` | core, support | The implementation of one outside system's ports (ADR-004) |
-| app | `orq-app` | core, adapters, support | The JSON documents the entry points print and the composition they share (ADR-012, item 080), and the safety rules (item 093); the use cases and the wiring follow in items 094 and 095 |
+| app | `orq-app` | core, adapters, support | The JSON documents the entry points print and the composition they share (ADR-012, item 080), the safety rules (item 093), and the read use cases and the `orq-report` document (item 094); the other use cases and the wiring follow in item 095 |
 | entry | `orq-cli`; the board and the MCP server are not built | app, core, adapters, support (only app and support from item 095) | Translation from an outside request to a core command |
 | support | `orq-platform` | nothing | Every OS-specific operation, behind `cfg` (ADR-011, items 077 and 091), and the portable command runner for git, gh and shipcraft (item 078) |
 | tooling | `orq-arch` | nothing | Build and test helpers |
@@ -21,9 +21,9 @@ One layer is built in part. `orq-app` exists since item 080 (ADR-012 and its ame
 
 | Layer | Decided by | Planned in | What changes |
 |---|---|---|---|
-| app (`orq-app`) | ADR-012, with its amendment | items 094, 095 and 081 | The use cases (run, queue, status, pending, answer, report), the port wiring and the `orq-report` document move out of `orq-cli`. `entry` then may depend only on `app` and the support layer. |
+| app (`orq-app`) | ADR-012, with its amendment | items 095 and 081 | The use cases run and queue and their port wiring move out of `orq-cli` (item 094 moved status, pending, answer, report and the `orq-report` document). `entry` then may depend only on `app` and the support layer. |
 
-Until item 095, `entry` may depend on `app`, `core`, `adapters` and `support`, and `orq-cli` holds work ADR-012 moves: it builds the adapters for each command, implements some ports itself (for example `Checkout` and `GatheredFacts`), and builds the `orq-report` document.
+Until item 095, `entry` may depend on `app`, `core`, `adapters` and `support`, and `orq-cli` holds work ADR-012 moves: it builds the adapters for `orq run` and `orq queue` and implements some ports itself (for example `Checkout` and `GatheredFacts`).
 
 ## Ports
 

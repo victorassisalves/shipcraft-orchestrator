@@ -3,12 +3,12 @@
 //! `answer` (in `answer.rs`); anything else prints the usage line and exits 2.
 //!
 //! It is not yet the thin adapter ADR-004 asks for. Besides reading argv and printing,
-//! it wires the adapters to the core's ports for each command, implements some ports
-//! itself (`Checkout`, `GitBaseFetch`, `GatheredFacts`, `SignalStop`), builds the
-//! `orq-report` document (`orq-app` builds the others, item 080, and checks the safety
-//! rules, item 093), and watches SIGINT, SIGTERM and SIGHUP, keeping a run's state for the
-//! interrupt refusals by folding its typed events into `orq_core::RunState` (item 079).
-//! ADR-012 moves the wiring and the `orq-report` document to `orq-app` in items 094 and 095.
+//! it wires the adapters to the core's ports for `run` and `queue`, implements some ports
+//! itself (`Checkout`, `GatheredFacts`, `SignalStop`), and watches SIGINT, SIGTERM and
+//! SIGHUP, keeping a run's state for the interrupt refusals by folding its typed events
+//! into `orq_core::RunState` (item 079). `orq-app` builds the documents (items 080 and
+//! 094), checks the safety rules (item 093) and holds the read use cases (item 094).
+//! ADR-012 moves the `run` and `queue` use cases and their wiring to `orq-app` in item 095.
 #![forbid(
     clippy::print_stdout,
     clippy::print_stderr,
@@ -37,32 +37,23 @@ use orq_adapter_agent::{AgentCli, ChildProcesses, DraftCli, SESSION_MARKER};
 use orq_adapter_git::GitCli;
 use orq_adapter_github::GhCli;
 use orq_adapter_item_files::{ItemFiles, QueueFile};
-use orq_adapter_journal::{
-    AnswerFiles, ItemLockFiles, JournalFiles, QueueLockFile, SlotFiles, SystemClock,
-};
+use orq_adapter_journal::{ItemLockFiles, JournalFiles, QueueLockFile, SlotFiles, SystemClock};
 use orq_adapter_notify::CommandNotifier;
 use orq_adapter_shipcraft::ShipcraftCli;
 use orq_app::rules::{
     Environment, RunRequest, SessionCommand, notify_program, run_checks, session_refusal,
 };
 use orq_core::{
-    AgentRunner, AttemptEnd, AttemptNumbers, AttemptResult, AttemptStart, Caps, CheckoutRun,
-    DraftRunner, FixPorts, GreenPorts, ItemCheckout, ItemNumbers, ItemRun, ItemSource,
-    JournalPorts, NOT_MEASURED, Numbers, OUTSIDE_EFFORT, OutsideWaitStart, OutsideWaits, PrPorts,
-    QueueSource, QueueSpec, Refusal, ResumePorts, RunPorts, Sha, ShipcraftPr, SlotPorts,
-    SlottedAgents, SlottedDraft, SlottedPr, Sums, Tokens, WallClock, WorktreePorts,
+    AgentRunner, Caps, CheckoutRun, DraftRunner, FixPorts, GreenPorts, ItemCheckout, ItemRun,
+    ItemSource, JournalPorts, PrPorts, QueueSource, QueueSpec, Refusal, ResumePorts, RunPorts,
+    ShipcraftPr, SlotPorts, SlottedAgents, SlottedDraft, SlottedPr, WallClock, WorktreePorts,
     interrupted_fix_refusal, interrupted_pr_refusal, interrupted_refusal,
-    interrupted_repair_refusal, outside_median,
+    interrupted_repair_refusal,
 };
-use orq_core::{
-    ItemLockList, QueueFacts, QueueFactsRead, QueuePorts, QueueStop, queue_facts_of, queue_loop,
-};
-use orq_core::{PendingAnswer, PendingAnswerStore, RunEvent, RunState};
-use orq_core::{
-    ProjectView, QueueEntry, SlotKind, SlotProbe, SlotState, StatusPorts, StatusView,
-    gather_project, gather_unlisted, pending_waits, status_view, status_view_locks_unlisted,
-};
-use serde_json::{Map, Value, json};
+use orq_core::{QueueFacts, QueueFactsRead, QueuePorts, QueueStop, queue_facts_of, queue_loop};
+use orq_core::{RunEvent, RunState};
+use orq_core::{pending_waits, status_view};
+use serde_json::Value;
 #[cfg(unix)]
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 #[cfg(unix)]
@@ -675,13 +666,10 @@ fn report(args: &[String]) -> ExitCode {
         [project, item] => (project, Some(item)),
         _ => return report_usage(json),
     };
-    let git = GitCli::new(Path::new(project));
-    let shipcraft = ShipcraftCli::new(Path::new(project));
-    let numbers =
-        match orq_core::report_numbers(project, item, &git, &JournalFiles::new(), &shipcraft) {
-            Ok(numbers) => numbers,
-            Err(refusal) => return refuse("report", json, &refusal),
-        };
+    let numbers = match orq_app::read::report(project, item) {
+        Ok(numbers) => numbers,
+        Err(refusal) => return refuse("report", json, &refusal),
+    };
     {
         let mut stderr = std::io::stderr().lock();
         for notice in numbers.notices() {
@@ -689,7 +677,7 @@ fn report(args: &[String]) -> ExitCode {
         }
     }
     let text = if json {
-        serde_json::to_string_pretty(&report_json(&numbers)).unwrap_or_default()
+        serde_json::to_string_pretty(&orq_app::json::report_document(&numbers)).unwrap_or_default()
     } else {
         numbers.to_string()
     };
@@ -702,278 +690,6 @@ fn report(args: &[String]) -> ExitCode {
 
 fn report_usage(json: bool) -> ExitCode {
     usage_error("report", json, REPORT_USAGE)
-}
-
-fn sha_json(sha: Option<Sha>) -> Value {
-    sha.map_or(Value::Null, |sha| json!(sha.as_str()))
-}
-
-fn tokens_json(tokens: &Tokens) -> Map<String, Value> {
-    let mut object = Map::new();
-    object.insert("input".into(), json!(tokens.input()));
-    object.insert("cache_read".into(), json!(tokens.cache_read()));
-    object.insert("cache_write".into(), json!(tokens.cache_write()));
-    object.insert("output".into(), json!(tokens.output()));
-    object.insert("reasoning".into(), json!(tokens.reasoning()));
-    object
-}
-
-fn sums_json(sums: &Sums) -> Map<String, Value> {
-    let results: Map<String, Value> = [
-        AttemptResult::Ok,
-        AttemptResult::WrongTest,
-        AttemptResult::Refused,
-        AttemptResult::Failed,
-        AttemptResult::Interrupted,
-    ]
-    .into_iter()
-    .map(|r| (r.name().to_owned(), json!(sums.count(r))))
-    .collect();
-    let tokens: Vec<Value> = sums
-        .tokens()
-        .iter()
-        .map(|(agent, tokens)| {
-            let mut object = tokens_json(tokens);
-            object.insert("agent".into(), json!(agent));
-            Value::Object(object)
-        })
-        .collect();
-    let json = json!({
-        "attempts": sums.attempts(),
-        "open": sums.open(),
-        "closed": sums.closed(),
-        "results": results,
-        "timed": sums.timed(),
-        "wall_ms": sums.wall_ms(),
-        "cost_known": sums.cost_known(),
-        "cost_usd": sums.cost_usd(),
-        "tokens": tokens,
-    });
-    match json {
-        Value::Object(object) => object,
-        _ => Map::new(),
-    }
-}
-
-fn attempt_json(attempt: &AttemptNumbers) -> Value {
-    let key = attempt.key();
-    let start = attempt.start();
-    let end = attempt.end();
-    let role = start.map(AttemptStart::role);
-    let mut locks: Vec<&str> = vec![];
-    for lock in [
-        start.and_then(AttemptStart::lock),
-        end.and_then(AttemptEnd::lock),
-    ]
-    .into_iter()
-    .flatten()
-    {
-        if !locks.contains(&lock) {
-            locks.push(lock);
-        }
-    }
-    let guides = start.and_then(AttemptStart::guides).map(|guides| {
-        guides
-            .iter()
-            .map(|(path, version)| (path.clone(), json!(version)))
-            .collect::<Map<String, Value>>()
-    });
-    let fix = start.and_then(AttemptStart::fix);
-    json!({
-        "phase": key.phase().name(),
-        "attempt": key.attempt(),
-        "agent": role.map(|r| r.agent.as_str()),
-        "model": role.and_then(|r| r.model.as_deref()),
-        "effort": role.and_then(|r| r.effort.as_deref()),
-        "pack": start.map(AttemptStart::pack),
-        "guides": guides,
-        "reason": fix.map(|(reason, _)| reason.name()),
-        "head": sha_json(fix.map(|(_, head)| head)),
-        "locks": locks,
-        "started": start.map(|s| s.at().to_string()),
-        "ended": end.map(|e| e.at().to_string()),
-        "result": end.map(|e| e.result().name()),
-        "wall_ms": attempt.wall_ms(),
-        "tokens": attempt.tokens().map(|t| Value::Object(tokens_json(&t))),
-        "cost_usd": end.and_then(AttemptEnd::cost_usd),
-        "fix_commit": sha_json(end.and_then(AttemptEnd::fix_commit)),
-    })
-}
-
-fn item_json(item: &ItemNumbers) -> Value {
-    let phases: Vec<Value> = item
-        .phases()
-        .iter()
-        .map(|(phase, sums)| {
-            let mut object = sums_json(sums);
-            object.insert("phase".into(), json!(phase.name()));
-            Value::Object(object)
-        })
-        .collect();
-    let rounds: Vec<Value> = item
-        .rounds()
-        .iter()
-        .map(|round| {
-            json!({
-                "reason": round.reason().name(),
-                "head": round.head().as_str(),
-                "attempts": round.attempts(),
-                "last": round.last().map(AttemptResult::name),
-                "fix_commit": sha_json(round.fix_commit()),
-            })
-        })
-        .collect();
-    json!({
-        "item": item.item(),
-        "human_minutes": Value::Null,
-        "attempts": item.attempts().iter().map(attempt_json).collect::<Vec<_>>(),
-        "phases": phases,
-        "rounds": rounds,
-        "ci_fix_rounds": item.ci_fix_rounds(),
-        "review_fix_rounds": item.review_fix_rounds(),
-        "locks": item.locks(),
-        "total": Value::Object(sums_json(item.total())),
-    })
-}
-
-/// One lock of `"shipcraft"`'s items (item 041); every key from `"change_kind"` on is null
-/// without a row.
-fn lock_join_json(lock: &orq_core::LockJoin) -> Value {
-    let row = lock.row();
-    json!({
-        "lock": lock.lock(),
-        "recorded": lock.recorded(),
-        "not_measured": lock.not_measured(),
-        "change_kind": row.map(|r| r.change_kind()),
-        "fixes_release": row.and_then(|r| r.fixes_release()),
-        "state": row.map(|r| r.state()),
-        "redos": row.map(|r| r.redos()),
-        "reviews": row.map(|r| {
-            let (passed, refused, error) = r.reviews();
-            json!({"passed": passed, "refused": refused, "error": error})
-        }),
-        "first_review_approved": row.and_then(|r| r.first_review_approved()),
-        "red_to_merge": row.and_then(|r| r.red_to_merge()),
-        "unobserved": row.map(|r| r.unobserved()),
-    })
-}
-
-fn pr_delivery_json(pr: &orq_core::PrDelivery) -> Value {
-    json!({
-        "pr": pr.pr(),
-        "locks": pr.locks(),
-        "rounds": pr.rounds(),
-        "changes_requested": pr.changes_requested(),
-        "first_round_approved": pr.first_round_approved(),
-        "red_to_merge": pr.red_to_merge(),
-    })
-}
-
-/// The top-level `"shipcraft"` key (item 041).
-fn delivery_json(delivery: Option<&orq_core::DeliveryNumbers>) -> Value {
-    let Some(delivery) = delivery else {
-        return Value::Null;
-    };
-    json!({
-        "used": delivery.used(),
-        "measured": delivery.measured(),
-        "reason": delivery.reason(),
-        "skipped_lines": delivery.skipped(),
-        "items": delivery.items().iter().map(|item| json!({
-            "item": item.item(),
-            "not_measured": item.not_measured(),
-            "locks": item.locks().iter().map(lock_join_json).collect::<Vec<_>>(),
-            "prs": item.prs().iter().map(pr_delivery_json).collect::<Vec<_>>(),
-        })).collect::<Vec<_>>(),
-    })
-}
-
-/// `orq report --json`'s document, version 1 (item 019, "The JSON document"; item 041
-/// adds `"shipcraft"`).
-fn report_json(numbers: &Numbers) -> Value {
-    let mut doc = json!({
-        "schema": "orq-report",
-        "version": 1,
-        "journal": numbers.path(),
-        "skipped_lines": numbers.skipped(),
-        "items": numbers.items().iter().map(item_json).collect::<Vec<_>>(),
-        "not_measured": NOT_MEASURED,
-        "shipcraft": delivery_json(numbers.delivery()),
-    });
-    if let (Some(waits), Value::Object(map)) = (outside_waits_json(numbers), &mut doc) {
-        map.insert("outside_waits".into(), waits);
-    }
-    doc
-}
-
-/// Item 054: the `outside_waits` key, `None` when no item has an entry.
-fn outside_waits_json(numbers: &Numbers) -> Option<Value> {
-    let all = numbers.outside_waits();
-    let entries: Vec<&OutsideWaits> = all.iter().flatten().collect();
-    if entries.is_empty() {
-        return None;
-    }
-    let median = outside_median(&all);
-    let items: Vec<Value> = entries
-        .iter()
-        .map(|entry| {
-            let waits: Vec<Value> = entry
-                .waits()
-                .iter()
-                .map(|wait| {
-                    let (phase, attempt, result, lock) = match wait.start() {
-                        OutsideWaitStart::Stop {
-                            phase,
-                            attempt,
-                            result,
-                        } => (
-                            Some(phase.name()),
-                            Some(*attempt),
-                            Some(result.name()),
-                            None,
-                        ),
-                        OutsideWaitStart::Merge { lock } => (None, None, None, Some(lock.as_str())),
-                        _ => (None, None, None, None),
-                    };
-                    json!({
-                        "kind": wait.start().kind(),
-                        "phase": phase,
-                        "attempt": attempt,
-                        "result": result,
-                        "lock": lock,
-                        "from": wait.from().to_string(),
-                        "until": wait.until().map(|t| t.to_string()),
-                        "ended_by": wait.end().name(),
-                        "ms": wait.ms(),
-                    })
-                })
-                .collect();
-            json!({
-                "item": entry.item(),
-                "waits": waits,
-                "waited_ms": entry.waited_ms(),
-                "open": entry.open(),
-                "merge_waits_unknown": entry.merge_waits_unknown(),
-                "outside_actions": {
-                    "merges": entry.merges(),
-                    "reruns": entry.reruns(),
-                    "hand_repairs": entry.hand_repairs(),
-                },
-                "orq_actions": {
-                    "sessions": entry.sessions(),
-                    "repairs": entry.repairs(),
-                },
-            })
-        })
-        .collect();
-    Some(json!({
-        "median_ms": median.median_ms(),
-        "median_items": median.items(),
-        "left_out_open": median.open_items(),
-        "left_out_merge_wait_unknown": median.unknown_items(),
-        "effort_not_measured": OUTSIDE_EFFORT,
-        "items": items,
-    }))
 }
 
 fn main() -> ExitCode {
@@ -1013,11 +729,10 @@ fn status(args: &[String]) -> ExitCode {
     let [file] = positional[..] else {
         return status_usage(json);
     };
-    let spec = match QueueFile::new().read(Path::new(file)) {
-        Ok(spec) => spec,
-        Err(refused) => return refuse("status", json, refused.refusal()),
+    let orq_app::read::QueueRead { spec, view } = match orq_app::read::status(Path::new(file)) {
+        Ok(read) => read,
+        Err(refusal) => return refuse("status", json, &refusal),
     };
-    let view = queue_view(&spec);
     let text = if json {
         serde_json::to_string_pretty(&orq_app::json::status_document(&spec, &view))
             .unwrap_or_default()
@@ -1035,129 +750,6 @@ fn status_usage(json: bool) -> ExitCode {
     usage_error("status", json, STATUS_USAGE)
 }
 
-/// The view `orq status` and `orq pending` read: the queue file's projects gathered with the
-/// held item locks of its folder, as the loop gathers them (item 064). When the locks cannot
-/// be listed, the view fails closed, as the loop does.
-pub(crate) fn queue_view(spec: &QueueSpec) -> StatusView {
-    match ItemLockFiles::new(&spec.folder()).held_items() {
-        Ok(held) => {
-            let extra: Vec<(&str, &str)> = held
-                .iter()
-                .map(|(project, item)| (project.as_str(), item.as_str()))
-                .collect();
-            let (projects, sessions, runners) = gather_queue(spec, &extra);
-            status_view(spec, &projects, &sessions, &runners)
-        }
-        Err(e) => {
-            let (projects, sessions, runners) = gather_queue(spec, &[]);
-            status_view_locks_unlisted(spec, &projects, &sessions, &runners, &e)
-        }
-    }
-}
-
-/// Gathers every project of the queue file and probes its slots, all without writing
-/// (item 028). `extra` adds `(project, item)` ids to gather beyond the entries (item 030).
-fn gather_queue(
-    spec: &QueueSpec,
-    extra: &[(&str, &str)],
-) -> (Vec<ProjectView>, Vec<SlotState>, Vec<SlotState>) {
-    let projects = gather_projects(spec, extra);
-    let slots = SlotFiles::new(&spec.folder(), Arc::new(AgentCli::new()));
-    let limits = spec.limits();
-    let sessions = (1..=limits.sessions())
-        .map(|k| slots.probe_slot(SlotKind::Session, k))
-        .collect();
-    let runners = (1..=limits.runners())
-        .map(|k| slots.probe_slot(SlotKind::Runner, k))
-        .collect();
-    (projects, sessions, runners)
-}
-
-/// The queue's fetch of one project's base: `GitCli::fetch_base` in its checkout (item 031).
-struct GitBaseFetch;
-impl orq_core::BaseFetch for GitBaseFetch {
-    fn fetch(
-        &self,
-        project: &orq_core::QueueProject,
-        base: &str,
-    ) -> Result<orq_core::BaseState, orq_core::ToolError> {
-        match project.path() {
-            Some(path) => orq_core::RemoteBase::fetch_base(&GitCli::new(path), base),
-            None => Err(orq_core::ToolError::Failed {
-                what: "git fetch".into(),
-                detail: format!(
-                    "the queue file gives no path for project {}",
-                    project.name()
-                ),
-            }),
-        }
-    }
-}
-
-/// `gather_queue`'s project part: every project of the queue file, read without writing and
-/// with no slot probe (items 028 and 030), then each project of `extra` the file does not
-/// name, as a project that cannot be read (items 030 and 064).
-fn gather_projects(spec: &QueueSpec, extra: &[(&str, &str)]) -> Vec<ProjectView> {
-    let folder = spec.folder();
-    let item_locks = ItemLockFiles::new(&folder);
-    let journal = JournalFiles::new();
-    // Item 069: the queue file's answers; one that cannot be read gives no answer, and one
-    // dated after this clock (stepped back, or written by hand) is dropped.
-    let now = SystemClock.now();
-    let answers: Vec<PendingAnswer> = AnswerFiles::new(&folder)
-        .answers()
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|answer| answer.at() <= now)
-        .collect();
-    let mut views: Vec<ProjectView> = spec
-        .projects()
-        .iter()
-        .map(|project| {
-            let name = project.name();
-            let ids: Vec<&str> = spec
-                .entries()
-                .iter()
-                .filter(|entry| entry.project() == name)
-                .map(QueueEntry::item)
-                .chain(
-                    extra
-                        .iter()
-                        .filter(|(p, _)| *p == name)
-                        .map(|(_, item)| *item),
-                )
-                .collect();
-            let path = project.path().unwrap_or(Path::new(""));
-            let git = GitCli::new(path);
-            let items = ItemFiles::new(path);
-            gather_project(
-                project,
-                &ids,
-                &StatusPorts::new(&git, &journal, &journal, &item_locks, &items)
-                    .with_base_read(&git)
-                    .with_answers(&answers),
-            )
-        })
-        .collect();
-    // A held item lock of a project the file no longer names (for example removed while
-    // its run goes on) still counts toward overall work in progress, but its facts cannot
-    // be gathered: fail closed, as for a project that cannot be read.
-    let mut unlisted: Vec<(&str, Vec<&str>)> = Vec::new();
-    for (project, item) in extra {
-        if spec.projects().iter().any(|p| p.name() == *project) {
-            continue;
-        }
-        match unlisted.iter_mut().find(|(p, _)| p == project) {
-            Some((_, items)) => items.push(item),
-            None => unlisted.push((project, vec![item])),
-        }
-    }
-    for (project, items) in unlisted {
-        views.push(gather_unlisted(project, &items, &item_locks));
-    }
-    views
-}
-
 /// The queue's facts: item 028's gathering, without slot probes, through `queue_facts_of`
 /// (item 030). Item 070: with `pending`, also the waits `orq pending` lists, read from the
 /// same views with no file.
@@ -1170,7 +762,7 @@ impl QueueFacts for GatheredFacts {
             .iter()
             .map(|(project, item)| (project.as_str(), item.as_str()))
             .collect();
-        let views = gather_projects(spec, &extra);
+        let views = orq_app::read::gather_projects(spec, &extra);
         let read = queue_facts_of(&views);
         if self.pending {
             read.with_pending(pending_waits(spec, &status_view(spec, &views, &[], &[])))
@@ -1309,7 +901,7 @@ fn queue(args: &[String]) -> ExitCode {
         &SystemClock,
         &SystemClock,
     )
-    .with_base_fetch(&GitBaseFetch)
+    .with_base_fetch(&orq_app::read::GitBaseFetch)
     .with_stop(&SignalStop)
     .with_wait_lines();
     if let Some(notifier) = &notifier {

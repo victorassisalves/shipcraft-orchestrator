@@ -1,8 +1,10 @@
 //! The v1 documents shared by the entry points (item 080). Each function returns the
 //! document as a `serde_json::Value` and prints nothing.
 use orq_core::{
-    Areas, ItemHolder, ItemStatus, JournalRow, PendingAnswer, PendingChoice, PendingEntry,
-    PendingView, Phase, QueueSpec, Refusal, SlotKind, SlotState, StatusView,
+    Areas, AttemptEnd, AttemptNumbers, AttemptResult, AttemptStart, ItemHolder, ItemNumbers,
+    ItemStatus, JournalRow, NOT_MEASURED, Numbers, OUTSIDE_EFFORT, OutsideWaitStart, OutsideWaits,
+    PendingAnswer, PendingChoice, PendingEntry, PendingView, Phase, QueueSpec, Refusal, Sha,
+    SlotKind, SlotState, StatusView, Sums, Tokens, outside_median,
 };
 use serde_json::{Map, Value, json};
 use std::path::Path;
@@ -314,4 +316,276 @@ pub fn pending_document(view: &PendingView) -> Value {
         "held": view.entries().iter().filter(|entry| entry.held()).count(),
         "entries": view.entries().iter().map(entry_json).collect::<Vec<_>>(),
     })
+}
+
+fn sha_json(sha: Option<Sha>) -> Value {
+    sha.map_or(Value::Null, |sha| json!(sha.as_str()))
+}
+
+fn tokens_json(tokens: &Tokens) -> Map<String, Value> {
+    let mut object = Map::new();
+    object.insert("input".into(), json!(tokens.input()));
+    object.insert("cache_read".into(), json!(tokens.cache_read()));
+    object.insert("cache_write".into(), json!(tokens.cache_write()));
+    object.insert("output".into(), json!(tokens.output()));
+    object.insert("reasoning".into(), json!(tokens.reasoning()));
+    object
+}
+
+fn sums_json(sums: &Sums) -> Map<String, Value> {
+    let results: Map<String, Value> = [
+        AttemptResult::Ok,
+        AttemptResult::WrongTest,
+        AttemptResult::Refused,
+        AttemptResult::Failed,
+        AttemptResult::Interrupted,
+    ]
+    .into_iter()
+    .map(|r| (r.name().to_owned(), json!(sums.count(r))))
+    .collect();
+    let tokens: Vec<Value> = sums
+        .tokens()
+        .iter()
+        .map(|(agent, tokens)| {
+            let mut object = tokens_json(tokens);
+            object.insert("agent".into(), json!(agent));
+            Value::Object(object)
+        })
+        .collect();
+    let json = json!({
+        "attempts": sums.attempts(),
+        "open": sums.open(),
+        "closed": sums.closed(),
+        "results": results,
+        "timed": sums.timed(),
+        "wall_ms": sums.wall_ms(),
+        "cost_known": sums.cost_known(),
+        "cost_usd": sums.cost_usd(),
+        "tokens": tokens,
+    });
+    match json {
+        Value::Object(object) => object,
+        _ => Map::new(),
+    }
+}
+
+fn attempt_json(attempt: &AttemptNumbers) -> Value {
+    let key = attempt.key();
+    let start = attempt.start();
+    let end = attempt.end();
+    let role = start.map(AttemptStart::role);
+    let mut locks: Vec<&str> = vec![];
+    for lock in [
+        start.and_then(AttemptStart::lock),
+        end.and_then(AttemptEnd::lock),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if !locks.contains(&lock) {
+            locks.push(lock);
+        }
+    }
+    let guides = start.and_then(AttemptStart::guides).map(|guides| {
+        guides
+            .iter()
+            .map(|(path, version)| (path.clone(), json!(version)))
+            .collect::<Map<String, Value>>()
+    });
+    let fix = start.and_then(AttemptStart::fix);
+    json!({
+        "phase": key.phase().name(),
+        "attempt": key.attempt(),
+        "agent": role.map(|r| r.agent.as_str()),
+        "model": role.and_then(|r| r.model.as_deref()),
+        "effort": role.and_then(|r| r.effort.as_deref()),
+        "pack": start.map(AttemptStart::pack),
+        "guides": guides,
+        "reason": fix.map(|(reason, _)| reason.name()),
+        "head": sha_json(fix.map(|(_, head)| head)),
+        "locks": locks,
+        "started": start.map(|s| s.at().to_string()),
+        "ended": end.map(|e| e.at().to_string()),
+        "result": end.map(|e| e.result().name()),
+        "wall_ms": attempt.wall_ms(),
+        "tokens": attempt.tokens().map(|t| Value::Object(tokens_json(&t))),
+        "cost_usd": end.and_then(AttemptEnd::cost_usd),
+        "fix_commit": sha_json(end.and_then(AttemptEnd::fix_commit)),
+    })
+}
+
+fn item_json(item: &ItemNumbers) -> Value {
+    let phases: Vec<Value> = item
+        .phases()
+        .iter()
+        .map(|(phase, sums)| {
+            let mut object = sums_json(sums);
+            object.insert("phase".into(), json!(phase.name()));
+            Value::Object(object)
+        })
+        .collect();
+    let rounds: Vec<Value> = item
+        .rounds()
+        .iter()
+        .map(|round| {
+            json!({
+                "reason": round.reason().name(),
+                "head": round.head().as_str(),
+                "attempts": round.attempts(),
+                "last": round.last().map(AttemptResult::name),
+                "fix_commit": sha_json(round.fix_commit()),
+            })
+        })
+        .collect();
+    json!({
+        "item": item.item(),
+        "human_minutes": Value::Null,
+        "attempts": item.attempts().iter().map(attempt_json).collect::<Vec<_>>(),
+        "phases": phases,
+        "rounds": rounds,
+        "ci_fix_rounds": item.ci_fix_rounds(),
+        "review_fix_rounds": item.review_fix_rounds(),
+        "locks": item.locks(),
+        "total": Value::Object(sums_json(item.total())),
+    })
+}
+
+/// One lock of `"shipcraft"`'s items (item 041); every key from `"change_kind"` on is null
+/// without a row.
+fn lock_join_json(lock: &orq_core::LockJoin) -> Value {
+    let row = lock.row();
+    json!({
+        "lock": lock.lock(),
+        "recorded": lock.recorded(),
+        "not_measured": lock.not_measured(),
+        "change_kind": row.map(|r| r.change_kind()),
+        "fixes_release": row.and_then(|r| r.fixes_release()),
+        "state": row.map(|r| r.state()),
+        "redos": row.map(|r| r.redos()),
+        "reviews": row.map(|r| {
+            let (passed, refused, error) = r.reviews();
+            json!({"passed": passed, "refused": refused, "error": error})
+        }),
+        "first_review_approved": row.and_then(|r| r.first_review_approved()),
+        "red_to_merge": row.and_then(|r| r.red_to_merge()),
+        "unobserved": row.map(|r| r.unobserved()),
+    })
+}
+
+fn pr_delivery_json(pr: &orq_core::PrDelivery) -> Value {
+    json!({
+        "pr": pr.pr(),
+        "locks": pr.locks(),
+        "rounds": pr.rounds(),
+        "changes_requested": pr.changes_requested(),
+        "first_round_approved": pr.first_round_approved(),
+        "red_to_merge": pr.red_to_merge(),
+    })
+}
+
+/// The top-level `"shipcraft"` key (item 041).
+fn delivery_json(delivery: Option<&orq_core::DeliveryNumbers>) -> Value {
+    let Some(delivery) = delivery else {
+        return Value::Null;
+    };
+    json!({
+        "used": delivery.used(),
+        "measured": delivery.measured(),
+        "reason": delivery.reason(),
+        "skipped_lines": delivery.skipped(),
+        "items": delivery.items().iter().map(|item| json!({
+            "item": item.item(),
+            "not_measured": item.not_measured(),
+            "locks": item.locks().iter().map(lock_join_json).collect::<Vec<_>>(),
+            "prs": item.prs().iter().map(pr_delivery_json).collect::<Vec<_>>(),
+        })).collect::<Vec<_>>(),
+    })
+}
+
+/// The `orq-report` document (items 019, 041 and 054): `orq report --json`'s, version 1 (item 019, "The JSON document"; item 041
+/// adds `"shipcraft"`).
+pub fn report_document(numbers: &Numbers) -> Value {
+    let mut doc = json!({
+        "schema": "orq-report",
+        "version": 1,
+        "journal": numbers.path(),
+        "skipped_lines": numbers.skipped(),
+        "items": numbers.items().iter().map(item_json).collect::<Vec<_>>(),
+        "not_measured": NOT_MEASURED,
+        "shipcraft": delivery_json(numbers.delivery()),
+    });
+    if let (Some(waits), Value::Object(map)) = (outside_waits_json(numbers), &mut doc) {
+        map.insert("outside_waits".into(), waits);
+    }
+    doc
+}
+
+/// Item 054: the `outside_waits` key, `None` when no item has an entry.
+fn outside_waits_json(numbers: &Numbers) -> Option<Value> {
+    let all = numbers.outside_waits();
+    let entries: Vec<&OutsideWaits> = all.iter().flatten().collect();
+    if entries.is_empty() {
+        return None;
+    }
+    let median = outside_median(&all);
+    let items: Vec<Value> = entries
+        .iter()
+        .map(|entry| {
+            let waits: Vec<Value> = entry
+                .waits()
+                .iter()
+                .map(|wait| {
+                    let (phase, attempt, result, lock) = match wait.start() {
+                        OutsideWaitStart::Stop {
+                            phase,
+                            attempt,
+                            result,
+                        } => (
+                            Some(phase.name()),
+                            Some(*attempt),
+                            Some(result.name()),
+                            None,
+                        ),
+                        OutsideWaitStart::Merge { lock } => (None, None, None, Some(lock.as_str())),
+                        _ => (None, None, None, None),
+                    };
+                    json!({
+                        "kind": wait.start().kind(),
+                        "phase": phase,
+                        "attempt": attempt,
+                        "result": result,
+                        "lock": lock,
+                        "from": wait.from().to_string(),
+                        "until": wait.until().map(|t| t.to_string()),
+                        "ended_by": wait.end().name(),
+                        "ms": wait.ms(),
+                    })
+                })
+                .collect();
+            json!({
+                "item": entry.item(),
+                "waits": waits,
+                "waited_ms": entry.waited_ms(),
+                "open": entry.open(),
+                "merge_waits_unknown": entry.merge_waits_unknown(),
+                "outside_actions": {
+                    "merges": entry.merges(),
+                    "reruns": entry.reruns(),
+                    "hand_repairs": entry.hand_repairs(),
+                },
+                "orq_actions": {
+                    "sessions": entry.sessions(),
+                    "repairs": entry.repairs(),
+                },
+            })
+        })
+        .collect();
+    Some(json!({
+        "median_ms": median.median_ms(),
+        "median_items": median.items(),
+        "left_out_open": median.open_items(),
+        "left_out_merge_wait_unknown": median.unknown_items(),
+        "effort_not_measured": OUTSIDE_EFFORT,
+        "items": items,
+    }))
 }

@@ -2,6 +2,8 @@
 
 Date: 2026-12-11. Status: approved by the owner on 2026-12-11 (the architecture plan, delegated to the orchestrating session).
 
+Implementation at main: implemented by item 074.
+
 ## Change to the Decision section
 
 Add the items below. Every other item of the Decision stays as it is.

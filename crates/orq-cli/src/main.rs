@@ -1,5 +1,14 @@
-//! `orq`: the command line entry point. A thin adapter over the core's
-//! commands (ADR-004); it holds no behavior of its own.
+//! `orq`: the command line entry point (ADR-004). `main` decodes argv and dispatches
+//! `--version`, `run`, `report`, `status`, `queue`, `pending` (in `pending.rs`) and
+//! `answer` (in `answer.rs`); anything else prints the usage line and exits 2.
+//!
+//! It is not yet the thin adapter ADR-004 asks for. Besides reading argv and printing,
+//! it wires the adapters to the core's ports for each command, implements some ports
+//! itself (`SystemClock`, `Checkout`, `GitBaseFetch`, `GatheredFacts`, `SignalStop`),
+//! builds the `orq-status`, `orq-report` and `orq-error` documents, checks the
+//! `ORQ_SESSION`, `--notify` and `--queue` refusals, and watches SIGINT, SIGTERM and
+//! SIGHUP, keeping a run's state for the interrupt refusals by reading its progress
+//! lines. ADR-012 plans to move the wiring, the documents and the rules to `orq-app`.
 #![forbid(
     clippy::print_stdout,
     clippy::print_stderr,

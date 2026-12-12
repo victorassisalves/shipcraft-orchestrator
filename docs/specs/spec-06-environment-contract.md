@@ -18,7 +18,17 @@ On 2026-12-09 the owner accepted every recommended default of the contract draft
 | 062 (E8): the replay cap refusal counts the journal | pr27-f74be279a81f-F1 | 8 |
 | 063 (D10-poc057): a closed stderr or stdout keeps orq's exit code | D10-poc057 | 1 |
 
-Line numbers below are at `a39c229`.
+Line numbers below are at `a39c229`. Each point's first Today lines describe `a39c229`, before its enforcing item; every item in the table above has merged, and what one left open is named in its point's Enforced by line.
+
+## Platforms
+
+Rule (ADR-011): macOS and Linux are supported, and the contract's tests run on both. Windows is supported only through WSL, where orq is a Linux program; native Windows comes in stages.
+
+Today:
+- CI runs the full suite (`cargo nextest run --workspace`) on `ubuntu-latest` and on `macos-latest` (check `test-macos`) on every PR (item 076). Every hostile-environment case of this spec runs on both.
+- A `windows-latest` job (`windows-core`) runs `cargo check -p orq-core` only. The `orq-core` tests do not pass on Windows yet, because product code builds paths with `Path::join` where the tests expect `/`; a planned item fixes that and adds them to the job.
+- The rest of the workspace does not compile on Windows: the adapters and `orq-cli` use `std::os::unix`, `/bin/kill` and `/bin/sh` with no `cfg`. The support layer that fixes this is planned (item 077), and so is a deadline on git, gh and shipcraft (item 078).
+- On Windows, orq runs under WSL, with WSL paths.
 
 ## Behavior
 

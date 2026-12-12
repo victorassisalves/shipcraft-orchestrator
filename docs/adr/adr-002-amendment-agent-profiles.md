@@ -2,6 +2,8 @@
 
 Date: 2026-12-11. Status: approved by the owner on 2026-12-11.
 
+Implementation at main: not implemented; no item implements profiles yet (see Follow-up outside this page).
+
 ## Change to the Decision section
 
 Replace the item "An agent is data: command, arguments, account, models and permission mode. Adding an agent is configuration, not code." with the items below. Every other item of the Decision stays as it is.
@@ -76,6 +78,6 @@ The account stays with the family. Its login names pass orq's own values through
 
 ## Follow-up outside this page
 
-- No planned item implements profiles yet. An item is needed, after the items that split `lib.rs` (planned items from 083). It changes behavior and goes through RED and GREEN.
+- No planned item implements profiles yet. An item is needed, after the items that split `lib.rs` (planned items from 088). It changes behavior and goes through RED and GREEN.
 - Building an `AgentCli` from a profile is port wiring, so after item 080 it lives in orq-app (ADR-012), not in orq-cli.
 - docs/agents/README.md describes the flags of each family. It stays true; the item that adds profiles updates it.

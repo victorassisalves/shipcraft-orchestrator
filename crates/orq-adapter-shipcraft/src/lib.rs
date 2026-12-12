@@ -1142,3 +1142,10 @@ impl ShipcraftCli {
         }
     }
 }
+
+impl ShipcraftCli {
+    /// Item 081: a cancellation value for this adapter (RED stub).
+    pub fn with_cancel(self, _cancel: orq_platform::Cancel) -> ShipcraftCli {
+        self
+    }
+}

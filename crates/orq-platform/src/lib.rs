@@ -339,3 +339,7 @@ pub fn signal_process(signal: GroupSignal, pid: u32) -> io::Result<ExitStatus> {
         Err(unsupported())
     }
 }
+
+/// Item 081: a run's cancellation value.
+pub mod cancel;
+pub use cancel::{Cancel, Outcome, until_cancelled};

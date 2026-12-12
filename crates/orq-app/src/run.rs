@@ -442,3 +442,41 @@ impl ItemCheckout for Checkout<'_> {
         result
     }
 }
+
+/// Item 081: the outcome of a cancellable run.
+pub enum RunEnd {
+    Finished(Result<ItemRun, Refusal>),
+    Interrupted(Interrupted),
+}
+
+/// The state used to describe an interrupted run.
+pub struct Interrupted {
+    handle: RunHandle,
+    picked: Option<(Option<(Phase, &'static str)>, RunState)>,
+}
+impl Interrupted {
+    pub fn refusal(&self, signal: &str) -> Option<Refusal> {
+        self.picked
+            .as_ref()
+            .map(|(session, state)| interrupt_refusal(signal, *session, state))
+    }
+    pub fn worktree_kept(&self) -> Option<String> {
+        self.handle.worktree_kept()
+    }
+}
+impl PreparedRun {
+    /// Item 081: cancellable execution (RED stub).
+    pub fn run_until_cancelled(
+        self,
+        _cancel: &orq_platform::Cancel,
+        _notice: Arc<dyn Fn(&str) + Send + Sync>,
+        _progress: Box<dyn FnMut(&RunEvent) + Send>,
+    ) -> RunEnd {
+        RunEnd::Finished(Err(Refusal::new(
+            "orq",
+            "not built",
+            "not built",
+            "not built",
+        )))
+    }
+}

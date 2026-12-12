@@ -1370,3 +1370,10 @@ impl orq_core::DraftTree for GitCli {
         Ok(())
     }
 }
+
+impl GitCli {
+    /// Item 081: a cancellation value for this adapter (RED stub).
+    pub fn with_cancel(self, _cancel: orq_platform::Cancel) -> GitCli {
+        self
+    }
+}

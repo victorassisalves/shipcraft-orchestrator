@@ -408,3 +408,8 @@ pub fn os_specific_violations(sources: &[(&str, &str)]) -> Vec<String> {
     }
     found
 }
+
+/// Item 081: reports source files that end the process (RED stub).
+pub fn exit_violations(_sources: &[(&str, &str)]) -> Vec<String> {
+    Vec::new()
+}

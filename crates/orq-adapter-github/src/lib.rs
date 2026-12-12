@@ -364,3 +364,10 @@ impl orq_core::ReviewNotes for GhCli {
         Ok(found.map(comment_text))
     }
 }
+
+impl GhCli {
+    /// Item 081: a cancellation value for this adapter (RED stub).
+    pub fn with_cancel(self, _cancel: orq_platform::Cancel) -> GhCli {
+        self
+    }
+}

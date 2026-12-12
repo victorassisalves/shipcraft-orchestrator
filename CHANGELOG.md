@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.41.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.40.0...shipcraft-orchestrator-v0.41.0) (2026-12-12)
+
+
+### Features
+
+* item 077, the support layer crate `orq-platform` holds every OS-specific operation behind `cfg`, and the two `links.rs` copies become one (plan P3, part 1 of 2) ([#135](https://github.com/victorassisalves/shipcraft-orchestrator/issues/135)) ([6c4c775](https://github.com/victorassisalves/shipcraft-orchestrator/commit/6c4c77539f512b57cdfe320e658809b7b54d1ae7))
+* item 083, the core joins path parts with `/` on every OS, and the Windows job runs the `orq-core` tests (ADR-011 stage 1) ([#134](https://github.com/victorassisalves/shipcraft-orchestrator/issues/134)) ([151c2ab](https://github.com/victorassisalves/shipcraft-orchestrator/commit/151c2ab6a2c0934403515bb0dbaac95bad03363c))
+* item 084, orq-arch checks that every crate root of the blueprint holds item 075's panic block ([#130](https://github.com/victorassisalves/shipcraft-orchestrator/issues/130)) ([67b4c25](https://github.com/victorassisalves/shipcraft-orchestrator/commit/67b4c25534f4c738353153267dfb6c7745968f8b))
+* item 091, the adapters and `orq-cli` call `orq-platform` for every OS-specific operation, `orq-arch` refuses OS-specific code outside the support layer, and the Windows job checks the whole workspace (plan P3, part 2 of 2) ([#136](https://github.com/victorassisalves/shipcraft-orchestrator/issues/136)) ([ab38f60](https://github.com/victorassisalves/shipcraft-orchestrator/commit/ab38f6036abbd18a619cc1cf08e03ed8c6c83a80))
+
 ## [0.40.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.39.0...shipcraft-orchestrator-v0.40.0) (2026-12-12)
 
 

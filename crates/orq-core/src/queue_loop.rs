@@ -818,7 +818,7 @@ impl Run<'_, '_> {
                         stale.push(project);
                         added = true;
                     }
-                    Err(e) if matches!(&e, ToolError::Failed { what, .. } if what == "git fetch") =>
+                    Err(e) if matches!(&e, ToolError::Failed { what, .. } | ToolError::TimedOut { what, .. } if what == "git fetch") =>
                     {
                         let why = crate::status::tool(&e);
                         match base_of(&project) {

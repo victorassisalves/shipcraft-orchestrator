@@ -1,6 +1,7 @@
 //! The support layer of ADR-011: every OS-specific operation lives behind `cfg` in this
-//! crate only. On Unix each function does what the code it replaced did; elsewhere each
-//! refuses with [`UNSUPPORTED`] or answers the safe value its comment names.
+//! crate only, beside the portable command runner [`runner`], which has no `cfg`. On Unix
+//! each function does what the code it replaced did; elsewhere each refuses with
+//! [`UNSUPPORTED`] or answers the safe value its comment names.
 #![forbid(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -311,10 +312,30 @@ pub fn hangup_ignored() -> bool {
 
 pub mod links;
 
-/// The portable command runner.
+/// Item 078: the portable command runner for git, gh and shipcraft; it has no `cfg`.
 pub mod runner;
 
-/// Sends a signal to one process.
-pub fn signal_process(_signal: GroupSignal, _pid: u32) -> io::Result<ExitStatus> {
-    Err(unsupported())
+/// Item 078: `signal` to the one process `pid` (`Probe` sends nothing): on Unix
+/// `/bin/kill -s <0, TERM or KILL> <pid>` with the standard streams null; elsewhere
+/// `Err(unsupported())`.
+pub fn signal_process(signal: GroupSignal, pid: u32) -> io::Result<ExitStatus> {
+    #[cfg(unix)]
+    {
+        let name = match signal {
+            GroupSignal::Probe => "0",
+            GroupSignal::Term => "TERM",
+            GroupSignal::Kill => "KILL",
+        };
+        Command::new("/bin/kill")
+            .args(["-s", name, &pid.to_string()])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (signal, pid);
+        Err(unsupported())
+    }
 }

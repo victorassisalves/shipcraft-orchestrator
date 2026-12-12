@@ -405,17 +405,24 @@ impl Tree<'_, '_> {
                 &next,
             ));
         }
-        trees
-            .add(&self.at, &self.branch, from)
-            .map_err(|error| match error {
-                ToolError::Failed { what, detail } => Refusal::new(
-                    "orq",
-                    &format!("{} failed", clean(&what)),
-                    &clean(&detail),
-                    &self.made(&clean(&what), from.is_some()),
-                ),
+        trees.add(&self.at, &self.branch, from).map_err(|error| {
+            let timed_out = error.timed_out();
+            match error {
+                // Item 078: a deadline usually leaves the worktree made, as a failed hook.
+                ToolError::Failed { what, detail } | ToolError::TimedOut { what, detail } => {
+                    crate::deadline_coded(
+                        timed_out,
+                        Refusal::new(
+                            "orq",
+                            &format!("{} failed", clean(&what)),
+                            &clean(&detail),
+                            &self.made(&clean(&what), from.is_some()),
+                        ),
+                    )
+                }
                 other => before.tool(other),
-            })?;
+            }
+        })?;
         match from {
             Some(base) => progress(&format!(
                 "orq: worktree {w} created for {b} from {}",

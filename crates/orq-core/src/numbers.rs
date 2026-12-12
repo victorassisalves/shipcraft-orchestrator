@@ -623,7 +623,8 @@ impl fmt::Display for Numbers {
 
 /// A port failure every step of `journal_numbers` answers the same way.
 fn tool_refusal(error: ToolError, failed: impl FnOnce(String, String) -> Refusal) -> Refusal {
-    match error {
+    let timed_out = error.timed_out();
+    let refusal = match error {
         ToolError::Failed { what, detail } | ToolError::TimedOut { what, detail } => {
             failed(what, detail)
         }
@@ -635,7 +636,9 @@ fn tool_refusal(error: ToolError, failed: impl FnOnce(String, String) -> Refusal
         )
         .with_code(crate::refusal_code::GIT_MISSING),
         ToolError::Refused(refusal) => refusal,
-    }
+    };
+    // Item 078: `command_deadline` in place of `git_failed`.
+    crate::deadline_coded(timed_out, refusal)
 }
 
 /// `orq report`'s reads and refusals (Behavior).

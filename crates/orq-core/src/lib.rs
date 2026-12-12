@@ -464,7 +464,7 @@ pub enum ToolError {
         what: String,
         detail: String,
     },
-    /// The command ran past its deadline and orq stopped it.
+    /// Item 078: the command ran past its deadline and orq stopped it.
     TimedOut {
         what: String,
         detail: String,
@@ -641,7 +641,8 @@ impl fmt::Display for Plan {
 }
 
 fn tool_refusal(error: ToolError) -> Refusal {
-    match error {
+    let timed_out = error.timed_out();
+    let refusal = match error {
         ToolError::Refused(refusal) => refusal,
         ToolError::Missing { program } => Refusal::new(
             "orq",
@@ -655,6 +656,24 @@ fn tool_refusal(error: ToolError) -> Refusal {
             &detail,
             &format!("fix {what} and run again"),
         ),
+    };
+    deadline_coded(timed_out, refusal)
+}
+
+impl ToolError {
+    /// Item 078: whether the command ran past its deadline.
+    pub(crate) fn timed_out(&self) -> bool {
+        matches!(self, ToolError::TimedOut { .. })
+    }
+}
+
+/// Item 078: a refusal built from a `TimedOut` is the one built from the `Failed` with the
+/// same fields, coded `command_deadline` in place of any other code.
+pub(crate) fn deadline_coded(timed_out: bool, refusal: Refusal) -> Refusal {
+    if timed_out {
+        refusal.with_code(refusal_code::COMMAND_DEADLINE)
+    } else {
+        refusal
     }
 }
 
@@ -1203,7 +1222,8 @@ impl Stage<'_> {
     }
     /// A port error of `orq run` (git, the agent runner, `shipcraft red`), as choice 17 says.
     fn tool(&self, error: ToolError) -> Refusal {
-        match error {
+        let timed_out = error.timed_out();
+        let refusal = match error {
             ToolError::Refused(refusal) => refusal,
             ToolError::Missing { program } => self.refuse(
                 &format!("{program} is not installed or not on PATH"),
@@ -1216,14 +1236,15 @@ impl Stage<'_> {
                     &detail,
                     &format!("fix what {what} reported, then run again"),
                 ),
-        }
+        };
+        deadline_coded(timed_out, refusal)
     }
 }
 
-/// A failed `create_branch` (item 059): a `Failed` switch that left `branch` checked out is
+/// A failed `create_branch` (item 059): a `Failed` (or, item 078, `TimedOut`) switch that left `branch` checked out is
 /// refused after the branch; anything else, or a read that fails, before it.
 fn switch_refusal(error: ToolError, vcs: &dyn VcsRead, base: &str, branch: &str) -> Refusal {
-    let made = matches!(error, ToolError::Failed { .. })
+    let made = matches!(error, ToolError::Failed { .. } | ToolError::TimedOut { .. })
         && vcs.current_branch().is_ok_and(|current| current == branch);
     if made {
         Stage::AfterBranch { base, branch }.tool(error)
@@ -2530,6 +2551,7 @@ impl GreenFacts<'_> {
             let Some(port) = port else {
                 return Err(after.refuse(&what, why, ""));
             };
+            let mut timed_out = false;
             let detail = match port.check() {
                 Ok(LockCheck::Closes { lock: closes }) if closes == lock => {
                     self.close_lock(progress)?;
@@ -2542,15 +2564,21 @@ impl GreenFacts<'_> {
                     format!("locked cases still fail; lock {lock} stays open")
                 }
                 Ok(LockCheck::NoOpenLock) => "no open lock; commit allowed".to_owned(),
-                Err(e) => error_detail(&e),
+                Err(e) => {
+                    timed_out = e.timed_out();
+                    error_detail(&e)
+                }
             };
-            return Err(after.refuse(
-                &what,
-                &format!(
-                    "{why}; shipcraft check outside the session: {}",
-                    resume::clean(&detail)
+            return Err(deadline_coded(
+                timed_out,
+                after.refuse(
+                    &what,
+                    &format!(
+                        "{why}; shipcraft check outside the session: {}",
+                        resume::clean(&detail)
+                    ),
+                    "",
                 ),
-                "",
             ));
         }
         if !open.is_empty() {

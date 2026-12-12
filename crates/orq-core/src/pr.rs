@@ -209,7 +209,8 @@ fn pr_next(branch: &str) -> String {
 
 /// A port error orq writes itself: item 006 choice 17's what and Why lines, and `next`.
 fn port_refusal(error: ToolError, next: &str) -> Refusal {
-    match error {
+    let timed_out = error.timed_out();
+    let refusal = match error {
         ToolError::Refused(refusal) => refusal,
         ToolError::Missing { program } => Refusal::new(
             "orq",
@@ -220,7 +221,8 @@ fn port_refusal(error: ToolError, next: &str) -> Refusal {
         ToolError::Failed { what, detail } | ToolError::TimedOut { what, detail } => {
             Refusal::new("orq", &format!("{what} failed"), &safe(&detail), next)
         }
-    }
+    };
+    crate::deadline_coded(timed_out, refusal)
 }
 
 /// What a CI failure or a Blocking review opened (item 015), for the fix hook.
@@ -1088,7 +1090,9 @@ impl Wait<'_> {
             .map(|(minutes, wall)| (minutes, wall, wall.now()));
         let mut failed = 0;
         loop {
-            match self.hosting.pull_request_number(n) {
+            let read = self.hosting.pull_request_number(n);
+            let timed_out = read.as_ref().is_err_and(ToolError::timed_out);
+            match read {
                 Ok(now) => {
                     failed = 0;
                     let x = now.head();
@@ -1168,17 +1172,21 @@ impl Wait<'_> {
                         _ => {}
                     }
                 }
-                Err(ToolError::Failed { what, detail }) => {
+                // Item 078: a read past its deadline counts as a failed one.
+                Err(ToolError::Failed { what, detail } | ToolError::TimedOut { what, detail }) => {
                     failed += 1;
                     let (what, detail) = (safe(&what), safe(&detail));
                     if failed >= FAILED_READS {
-                        return Err(Refusal::new(
-                            "orq",
-                            &format!(
-                                "{what} failed {FAILED_READS} times in a row while orq waited"
+                        return Err(crate::deadline_coded(
+                            timed_out,
+                            Refusal::new(
+                                "orq",
+                                &format!(
+                                    "{what} failed {FAILED_READS} times in a row while orq waited"
+                                ),
+                                &detail,
+                                &next,
                             ),
-                            &detail,
-                            &next,
                         ));
                     }
                     progress(&format!(

@@ -16,12 +16,14 @@
 )]
 
 use orq_core::{CommitStatus, Hosting, PrState, PullRequest, Sha, StatusState, ToolError};
+use orq_platform::runner::{self, Ended, Limits, SHORT_DEADLINE, deadline_detail};
 use serde_json::{Map, Value};
 use std::ffi::OsString;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Output};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 const VIEW: &str = "gh pr view";
 const API: &str = "gh api";
@@ -36,9 +38,14 @@ pub struct GhCli {
     environment: Option<Vec<(OsString, OsString)>>,
     /// Item 055: once set, no gh starts; the calling thread parks instead.
     stop: Option<&'static AtomicBool>,
+    /// Item 078: the deadline of every gh call.
+    deadline: Duration,
 }
 impl GhCli {
-    pub fn with_deadline(self, _deadline: std::time::Duration) -> GhCli {
+    /// Item 078: every gh call gets `deadline` and the stop flag as its cancel (every gh is
+    /// short-class, choice 7).
+    pub fn with_deadline(mut self, deadline: Duration) -> GhCli {
+        self.deadline = deadline;
         self
     }
 
@@ -61,6 +68,7 @@ impl GhCli {
             program: program.to_owned(),
             environment: None,
             stop: None,
+            deadline: SHORT_DEADLINE,
         }
     }
     /// The children's base environment is exactly these variables, minus every `GIT_*` one,
@@ -103,11 +111,7 @@ impl GhCli {
             }
         }
         let mut command = Command::new(&self.program);
-        command
-            .args(args)
-            .current_dir(&project)
-            .stdin(Stdio::null())
-            .env_clear();
+        command.args(args).current_dir(&project).env_clear();
         for (name, value) in base {
             if !name.as_encoded_bytes().starts_with(b"GIT_") {
                 command.env(name, value);
@@ -116,15 +120,28 @@ impl GhCli {
         command
             .env("GIT_CEILING_DIRECTORIES", ceiling)
             .env("GH_PROMPT_DISABLED", "1");
-        command.output().map_err(|e| {
-            if e.kind() == ErrorKind::NotFound {
-                ToolError::Missing {
-                    program: self.program.to_string_lossy().into_owned(),
-                }
-            } else {
-                failed(what, format!("cannot run {}: {e}", self.program.display()))
-            }
-        })
+        let limits = Limits {
+            deadline: self.deadline,
+            cancel: self.stop,
+        };
+        match runner::run(&mut command, None, limits) {
+            Ok(Ended::Exited(output)) => Ok(output),
+            Ok(Ended::DeadlinePassed { stdout, stderr }) => Err(ToolError::TimedOut {
+                what: what.into(),
+                detail: deadline_detail(limits.deadline, &stdout, &stderr),
+            }),
+            // Item 078: a stop during the call stopped gh; park as the gate does.
+            Ok(Ended::Cancelled) => loop {
+                std::thread::park();
+            },
+            Err(e) if e.kind() == ErrorKind::NotFound => Err(ToolError::Missing {
+                program: self.program.to_string_lossy().into_owned(),
+            }),
+            Err(e) => Err(failed(
+                what,
+                format!("cannot run {}: {e}", self.program.display()),
+            )),
+        }
     }
 
     /// `gh pr view <target> --json …`: `Ok(None)` only for gh's "no pull requests found"

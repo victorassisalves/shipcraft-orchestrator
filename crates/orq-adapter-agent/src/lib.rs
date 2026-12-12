@@ -12,6 +12,7 @@ use orq_core::{
     AgentRunner, LiveSession, Phase, Refusal, SessionEnd, SessionProbe, SessionRequest, Tokens,
     ToolError,
 };
+use orq_platform::{OpenFlags, links};
 use serde_json::Value;
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File, OpenOptions};
@@ -572,6 +573,7 @@ impl SessionFile {
             OpenOptions::new().write(true).create(true).truncate(true),
             git_dir,
             "orq/session.json.tmp",
+            OpenFlags::default(),
         )
         .map_err(refused)?;
         Ok(SessionFile { path, tmp, file })
@@ -620,7 +622,12 @@ fn empty_session_file(path: &Path) {
     let Some(leaf) = leaf.to_str() else {
         return;
     };
-    if let Ok(file) = links::open(OpenOptions::new().write(true), root, leaf) {
+    if let Ok(file) = links::open(
+        OpenOptions::new().write(true),
+        root,
+        leaf,
+        OpenFlags::default(),
+    ) {
         let _ = file.set_len(0);
     }
 }
@@ -1230,7 +1237,6 @@ fn read_claude(session: &Session) -> SessionEnd {
 }
 
 mod children;
-mod links;
 pub use children::ChildProcesses;
 
 /// The names every session keeps, compared exactly (item 044 choice 7).

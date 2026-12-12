@@ -17,6 +17,7 @@ use orq_core::{
     ITEM_LOCK_TRIES, ItemRun, Journal, JournalRead, JournalRow, MergeRow, Phase, Role, RunHolder,
     RunLock, SessionEnd, Sha, Timestamp, Tokens, ToolError,
 };
+use orq_platform::{OpenFlags, links};
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
 use std::fs::{self, File, OpenOptions, TryLockError};
@@ -588,6 +589,7 @@ impl Journal for JournalFiles {
             OpenOptions::new().read(true).append(true).create(true),
             common_dir,
             "orq/journal.jsonl",
+            OpenFlags::default(),
         )
         .map_err(refused)?;
         let mut bytes = Vec::new();
@@ -692,6 +694,7 @@ impl RunLock for JournalFiles {
                 .truncate(false),
             git_dir,
             "orq/run.lock",
+            OpenFlags::default(),
         )
         .map_err(refused)?;
         // Item 035: a shared lock that can be taken means only readers hold the file (item
@@ -835,8 +838,6 @@ impl orq_core::JournalReader for JournalFiles {
     }
 }
 
-mod links;
-
 mod slots;
 pub use slots::SlotFiles;
 
@@ -942,6 +943,7 @@ impl orq_core::WrongTestStore for JournalFiles {
                 OpenOptions::new().read(true),
                 root,
                 orq_core::WRONG_TEST_FILE,
+                OpenFlags::default(),
             )?;
             // A part file left by an earlier signal is replaced, never followed.
             if fs::symlink_metadata(&part).is_ok() {

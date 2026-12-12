@@ -66,7 +66,7 @@ jobs:
   windows-core:
     # ADR-011 stage 1: the workspace does not compile on Windows yet (its
     # adapters use std::os::unix), so this job checks and tests orq-core only.
-    # Planned item 077 adds `cargo check --workspace` here.
+    # Item 091 adds `cargo check --workspace` here; item 077 checks orq-platform.
     name: windows-core
     runs-on: windows-latest
     timeout-minutes: 15
@@ -81,3 +81,5 @@ jobs:
         run: cargo check -p orq-core --locked
       - name: Test orq-core
         run: cargo test -p orq-core --locked
+      - name: Check orq-platform
+        run: cargo check -p orq-platform --locked

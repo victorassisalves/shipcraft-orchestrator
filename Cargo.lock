@@ -48,6 +48,7 @@ version = "0.0.0"
 dependencies = [
  "libc",
  "orq-core",
+ "orq-platform",
  "serde_json",
 ]
 
@@ -81,6 +82,7 @@ version = "0.0.0"
 dependencies = [
  "libc",
  "orq-core",
+ "orq-platform",
  "serde_json",
 ]
 

@@ -56,7 +56,7 @@ impl SlotFiles {
             .custom_flags(libc::O_NOFOLLOW)
             .open(path)
             .map_err(|e| {
-                if crate::links::is_loop(&e) {
+                if orq_platform::links::is_loop(&e) {
                     not_regular()
                 } else {
                     cannot_take(e)
@@ -248,7 +248,7 @@ impl Slots for SlotFiles {
                 return Err(failed(format!("cannot create {}: {e}", folder.display())));
             }
         }
-        crate::links::real_root(folder).map_err(failed)?;
+        orq_platform::links::real_root(folder).map_err(failed)?;
         let line = format!(
             "{}\n",
             json!({"v": VERSION, "pid": std::process::id(), "session_dir": dir})

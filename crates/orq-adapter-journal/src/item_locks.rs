@@ -168,7 +168,7 @@ impl ItemLocks for ItemLockFiles {
             )));
         }
         let items = self.items();
-        crate::links::real_root(&self.folder).map_err(failed)?;
+        orq_platform::links::real_root(&self.folder).map_err(failed)?;
         match DirBuilder::new().mode(0o700).create(&items) {
             Ok(()) => {}
             Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
@@ -176,7 +176,7 @@ impl ItemLocks for ItemLockFiles {
                 return Err(failed(format!("cannot create {}: {e}", items.display())));
             }
         }
-        crate::links::real_root(&items).map_err(failed)?;
+        orq_platform::links::real_root(&items).map_err(failed)?;
         let shown = path.display();
         let cannot_take = |e: std::io::Error| failed(format!("cannot take {shown}: {e}"));
         let not_regular = || failed(format!("cannot take {shown}: not a regular file"));
@@ -194,7 +194,7 @@ impl ItemLocks for ItemLockFiles {
             .custom_flags(libc::O_NOFOLLOW)
             .open(&path)
             .map_err(|e| {
-                if crate::links::is_loop(&e) {
+                if orq_platform::links::is_loop(&e) {
                     not_regular()
                 } else {
                     cannot_take(e)

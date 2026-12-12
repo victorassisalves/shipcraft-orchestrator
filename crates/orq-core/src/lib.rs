@@ -1311,7 +1311,7 @@ trait Rows {
         _spec: &ItemSpec,
         _path: &str,
         _red: Option<(&str, Option<Sha>)>,
-        _progress: &mut dyn FnMut(&str),
+        _progress: &mut dyn FnMut(&RunEvent),
     ) -> Result<Option<String>, Refusal> {
         Ok(None)
     }
@@ -1327,7 +1327,7 @@ trait Rows {
     }
     /// Item 050: the draft's end row, once per started row, after its readings are kept.
     /// Failures print a line; nothing without a draft start row.
-    fn draft_end(&mut self, _end: DraftEnd, _progress: &mut dyn FnMut(&str)) {}
+    fn draft_end(&mut self, _end: DraftEnd, _progress: &mut dyn FnMut(&RunEvent)) {}
 }
 
 /// Item 037: what the GREEN steps ask of the wrong-test repair.
@@ -1341,7 +1341,7 @@ pub(crate) trait Repairs {
         &mut self,
         report: &WrongTestReport,
         at: &ReportAt<'_>,
-        progress: &mut dyn FnMut(&str),
+        progress: &mut dyn FnMut(&RunEvent),
     ) -> Result<(), Refusal>;
 }
 
@@ -1363,11 +1363,11 @@ pub(crate) struct ReportAt<'r> {
 }
 
 /// Item 037: a session's final message as progress lines, after `orq: <label> final message:`.
-pub(crate) fn final_message(label: &str, end: &SessionEnd, progress: &mut dyn FnMut(&str)) {
+pub(crate) fn final_message(label: &str, end: &SessionEnd, progress: &mut dyn FnMut(&RunEvent)) {
     if let Some(message) = end.final_message() {
-        progress(&format!("orq: {label} final message:"));
+        progress(&RunEvent::Line(format!("orq: {label} final message:")));
         for line in message.lines() {
-            progress(&shown_line(line));
+            progress(&RunEvent::Line(shown_line(line)));
         }
     }
 }
@@ -1488,6 +1488,7 @@ pub fn run_red(
     ports: &RunPorts<'_>,
     progress: &mut dyn FnMut(&str),
 ) -> Result<RedRun, Refusal> {
+    let progress = &mut |event: &RunEvent| progress(&event.to_string());
     let plan = dry_run(project, item, ports.shipcraft, ports.items)?;
     let red = red_steps(
         Begin::fresh(plan),
@@ -1499,11 +1500,13 @@ pub fn run_red(
         progress,
     )?;
     let path = red.path();
-    progress("orq: stopped at green: orq run starts the GREEN session in a later version");
-    progress(&format!(
+    progress(&RunEvent::Line(
+        "orq: stopped at green: orq run starts the GREEN session in a later version".to_owned(),
+    ));
+    progress(&RunEvent::Line(format!(
         "orq: next: start the GREEN session by hand as AGENTS.md says, with the [roles] green agent ({}), .shipcraft/briefs/green.md, and the frozen interface of {path} in its prompt",
         red.plan.green()
-    ));
+    )));
     Ok(RedRun {
         item: red.plan.item().clone(),
         branch: red.branch,
@@ -1687,7 +1690,7 @@ fn red_steps(
     ports: &RunPorts<'_>,
     green: Option<&GreenPorts<'_>>,
     rows: &mut dyn Rows,
-    progress: &mut dyn FnMut(&str),
+    progress: &mut dyn FnMut(&RunEvent),
 ) -> Result<RedDone, Refusal> {
     let before = Stage::BeforeBranch;
 
@@ -1765,8 +1768,11 @@ fn red_steps(
                 .create_branch(&branch)
                 .map_err(|e| switch_refusal(e, ports.vcs, base, &branch))?;
             let mut tracked = Item::tracked(Lane::Behavior, rows.caps());
-            progress(&format!("orq: item {id}: {}", spec.title()));
-            progress(&format!("orq: branch {branch} created from {base}"));
+            progress(&RunEvent::Line(format!("orq: item {id}: {}", spec.title())));
+            progress(&RunEvent::BranchCreated {
+                branch: branch.to_string(),
+                base: base.to_string(),
+            });
             tracked.apply(Fact::Started);
             tracked.apply(Fact::SpecReady);
             tracked
@@ -1842,7 +1848,7 @@ fn red_session(
     timeout: Duration,
     ports: &RunPorts<'_>,
     rows: &mut dyn Rows,
-    progress: &mut dyn FnMut(&str),
+    progress: &mut dyn FnMut(&RunEvent),
 ) -> Result<RedDone, Refusal> {
     let RedAt {
         plan,
@@ -1863,7 +1869,7 @@ fn red_session(
     };
 
     // 12 and 13. The RED session.
-    progress(&format!("orq: red started: {red_role}"));
+    progress(&RunEvent::Line(format!("orq: red started: {red_role}")));
     let prompt = match rows.pack(PackKind::Red, spec, path, None, progress)? {
         Some(text) => text,
         None => PhasePrompt::new(Phase::Red, &brief, spec, path).to_string(),
@@ -1877,7 +1883,7 @@ fn red_session(
     let end = ports.agents.run(&request).map_err(|e| after.tool(e))?;
     rows.session(&end);
     let how = session_how(&end, request.timeout());
-    progress(&format!("orq: red ended: {how}"));
+    progress(&RunEvent::Line(format!("orq: red ended: {how}")));
     let agent = &red_role.agent;
     let red_report = end.final_message().map(str::to_owned);
 
@@ -1933,11 +1939,13 @@ fn red_session(
             match spec.shipped_fix() {
                 Some(fix) => {
                     let lock = ports.red.red_fix(fix).map_err(|e| after.tool(e))?;
-                    progress(&format!("orq: {fix}: locked {lock}"));
+                    progress(&RunEvent::Line(format!("orq: {fix}: locked {lock}")));
                 }
                 None => {
                     let lock = ports.red.red().map_err(|e| after.tool(e))?;
-                    progress(&format!("orq: shipcraft red: locked {lock}"));
+                    progress(&RunEvent::Line(format!(
+                        "orq: shipcraft red: locked {lock}"
+                    )));
                 }
             }
         }
@@ -1948,7 +1956,7 @@ fn red_session(
             .vcs_write
             .commit(&message)
             .map_err(|e| after.tool(e))?;
-        progress(&format!("orq: commit: {message}"));
+        progress(&RunEvent::Line(format!("orq: commit: {message}")));
     }
 
     // 18. The RED fact.
@@ -1996,7 +2004,7 @@ fn red_session(
 
     // 19. State green.
     tracked.apply(Fact::RedCommitted);
-    progress(&format!("orq: red committed: lock {lock}"));
+    progress(&RunEvent::Line(format!("orq: red committed: lock {lock}")));
     let lock = lock.to_owned();
     Ok(RedDone {
         plan,
@@ -2099,6 +2107,7 @@ pub fn run_green(
     ports: &GreenPorts<'_>,
     progress: &mut dyn FnMut(&str),
 ) -> Result<GreenRun, Refusal> {
+    let progress = &mut |event: &RunEvent| progress(&event.to_string());
     let plan = dry_run(project, item, ports.run.shipcraft, ports.run.items)?;
     let green = green_steps(
         Begin::fresh(plan),
@@ -2109,10 +2118,12 @@ pub fn run_green(
         progress,
     )?;
     let branch = green.branch;
-    progress("orq: stopped at pr: orq run opens the PR in a later version");
-    progress(&format!(
-        "orq: next: run shipcraft pr on {branch} to open the PR"
+    progress(&RunEvent::Line(
+        "orq: stopped at pr: orq run opens the PR in a later version".to_owned(),
     ));
+    progress(&RunEvent::Line(format!(
+        "orq: next: run shipcraft pr on {branch} to open the PR"
+    )));
     Ok(GreenRun {
         item: green.plan.item().clone(),
         branch,
@@ -2136,7 +2147,7 @@ fn green_steps(
     timeout: Duration,
     ports: &GreenPorts<'_>,
     rows: &mut dyn Rows,
-    progress: &mut dyn FnMut(&str),
+    progress: &mut dyn FnMut(&RunEvent),
 ) -> Result<GreenDone, Refusal> {
     // 1 to 3. The RED, with the GREEN brief read before the branch.
     let red = red_steps(begin, base, timeout, ports.run, Some(ports), rows, progress)?;
@@ -2152,7 +2163,7 @@ fn green_after_red(
     timeout: Duration,
     ports: &GreenPorts<'_>,
     rows: &mut dyn Rows,
-    progress: &mut dyn FnMut(&str),
+    progress: &mut dyn FnMut(&RunEvent),
 ) -> Result<GreenDone, Refusal> {
     let mut state = DraftState {
         pending: red.draft.clone(),
@@ -2188,7 +2199,7 @@ fn green_loop(
     timeout: Duration,
     ports: &GreenPorts<'_>,
     rows: &mut dyn Rows,
-    progress: &mut dyn FnMut(&str),
+    progress: &mut dyn FnMut(&RunEvent),
     state: &mut DraftState,
 ) -> Result<GreenDone, Refusal> {
     let run = ports.run;
@@ -2255,7 +2266,9 @@ fn green_loop(
 
         // 5 and 6. The GREEN session.
         let green_role = plan.green();
-        progress(&format!("orq: green started: {green_role}"));
+        progress(&RunEvent::GreenStarted {
+            role: green_role.to_string(),
+        });
         let red_start = Some((lock.as_str(), red_commit));
         let prompt = match rows.pack(PackKind::Green, spec, path, red_start, progress)? {
             Some(text) => text,
@@ -2288,7 +2301,7 @@ fn green_loop(
         let end = run.agents.run(&request).map_err(|e| after.tool(e))?;
         rows.session(&end);
         let how = session_how(&end, request.timeout());
-        progress(&format!("orq: green ended: {how}"));
+        progress(&RunEvent::Line(format!("orq: green ended: {how}")));
 
         // 7 to 11. The facts, never the session's words; its final message precedes a refusal.
         let facts = GreenFacts {
@@ -2337,7 +2350,9 @@ fn green_loop(
 
     // 12. State pr.
     tracked.apply(Fact::GreenCommitted);
-    progress(&format!("orq: green committed: lock {lock} closed"));
+    progress(&RunEvent::Line(format!(
+        "orq: green committed: lock {lock} closed"
+    )));
     rows.ok(None).map_err(|e| after.tool(e))?;
     Ok(GreenDone {
         plan,
@@ -2380,7 +2395,7 @@ impl GreenFacts<'_> {
         &self,
         repairs: Option<&dyn Repairs>,
         root: &Path,
-        progress: &mut dyn FnMut(&str),
+        progress: &mut dyn FnMut(&RunEvent),
     ) -> Result<Option<(WrongTestReport, bool, Vec<String>)>, Refusal> {
         let (vcs, history, after) = (self.ports.run.vcs, self.ports.history, self.after);
         let (branch, agent, how) = (self.branch, self.agent, self.how);
@@ -2471,7 +2486,7 @@ impl GreenFacts<'_> {
             let write = self.ports.run.vcs_write;
             write.stage_all().map_err(|e| after.tool(e))?;
             write.commit(&message).map_err(|e| after.tool(e))?;
-            progress(&format!("orq: commit: {message}"));
+            progress(&RunEvent::Line(format!("orq: commit: {message}")));
         }
 
         // 11. The lock-closed fact.
@@ -2506,7 +2521,7 @@ impl GreenFacts<'_> {
         &self,
         orq_committed: bool,
         check: bool,
-        progress: &mut dyn FnMut(&str),
+        progress: &mut dyn FnMut(&RunEvent),
     ) -> Result<(), Refusal> {
         let (vcs, after, branch, lock) = (self.ports.run.vcs, self.after, self.branch, self.lock);
         if orq_committed && !vcs.changed_paths().map_err(|e| after.tool(e))?.is_empty() {
@@ -2604,7 +2619,7 @@ impl GreenFacts<'_> {
     }
 
     /// Item 048: commits the closed lock `shipcraft check` staged, when git lists only it.
-    fn close_lock(&self, progress: &mut dyn FnMut(&str)) -> Result<(), Refusal> {
+    fn close_lock(&self, progress: &mut dyn FnMut(&RunEvent)) -> Result<(), Refusal> {
         let (vcs, after, branch, lock) = (self.ports.run.vcs, self.after, self.branch, self.lock);
         let changed = vcs.changed_paths().map_err(|e| after.tool(e))?;
         if changed.len() != 1 || changed[0] != lock {
@@ -2627,8 +2642,10 @@ impl GreenFacts<'_> {
             .vcs_write
             .commit(&message)
             .map_err(|e| after.tool(e))?;
-        progress(&format!("orq: shipcraft check: lock {lock} closes"));
-        progress(&format!("orq: commit: {message}"));
+        progress(&RunEvent::Line(format!(
+            "orq: shipcraft check: lock {lock} closes"
+        )));
+        progress(&RunEvent::Line(format!("orq: commit: {message}")));
         Ok(())
     }
 }
@@ -2820,3 +2837,6 @@ pub use outside_waits::*;
 
 mod draft;
 pub use draft::*;
+
+mod run_event;
+pub use run_event::*;

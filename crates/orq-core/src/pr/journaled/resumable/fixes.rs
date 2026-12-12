@@ -15,6 +15,21 @@ pub fn run_with_fixes(
     ports: &FixPorts<'_>,
     progress: &mut dyn FnMut(&str),
 ) -> Result<ItemRun, Refusal> {
+    run_with_fixes_events(project, item, base, timeout, poll, ports, &mut |event| {
+        progress(&event.to_string())
+    })
+}
+
+/// `run_with_fixes`, reporting typed events (item 079).
+pub fn run_with_fixes_events(
+    project: &str,
+    item: &str,
+    base: &str,
+    timeout: Duration,
+    poll: Duration,
+    ports: &FixPorts<'_>,
+    progress: &mut dyn FnMut(&RunEvent),
+) -> Result<ItemRun, Refusal> {
     let resume = ports.resume;
     let settings = Resumed {
         ports: resume.journal.pr,
@@ -150,7 +165,7 @@ impl Fixes for JournalRows<'_> {
         &mut self,
         round: &Round,
         at: &RoundAt<'_>,
-        progress: &mut dyn FnMut(&str),
+        progress: &mut dyn FnMut(&RunEvent),
     ) -> Result<Sha, Refusal> {
         let (branch, base, n, head) = (at.branch, at.base, round.number, round.head);
         let h = head.as_str();
@@ -282,10 +297,13 @@ impl Fixes for JournalRows<'_> {
         };
         let role = plan.green().clone();
         let next = fix_next(head, branch, n);
-        progress(&format!(
-            "orq: fix started: {role} ({} round {r} of {cap}) at {h}",
-            reason.name()
-        ));
+        progress(&RunEvent::FixStarted {
+            role: role.to_string(),
+            reason,
+            round: r,
+            cap,
+            head,
+        });
         // Item 018: with packs, the pack comes before the start row, which holds its version.
         let path = spec.path().unwrap_or_default();
         let packed = self.make_pack(
@@ -322,7 +340,7 @@ impl Fixes for JournalRows<'_> {
             .map_err(|e| port_refusal(e, &next))?;
         self.session(&end);
         let how = session_how(&end, request.timeout());
-        progress(&format!("orq: fix ended: {how}"));
+        progress(&RunEvent::Line(format!("orq: fix ended: {how}")));
 
         // 6. The facts, never the session's words; its final message precedes a refusal.
         let facts = FixFacts {
@@ -343,9 +361,9 @@ impl Fixes for JournalRows<'_> {
             Ok(new) => new,
             Err(refusal) => {
                 if let Some(message) = end.final_message() {
-                    progress("orq: fix final message:");
+                    progress(&RunEvent::Line("orq: fix final message:".to_owned()));
                     for line in message.lines() {
-                        progress(&shown_line(line));
+                        progress(&RunEvent::Line(shown_line(line)));
                     }
                 }
                 return Err(refusal);
@@ -353,7 +371,7 @@ impl Fixes for JournalRows<'_> {
         };
         self.finish(None, Some(new))
             .map_err(|e| port_refusal(e, &next))?;
-        progress(&format!("orq: fix committed at {}", new.as_str()));
+        progress(&RunEvent::FixCommitted { head: new });
         Ok(new)
     }
 }
@@ -384,7 +402,7 @@ impl FixFacts<'_> {
     }
 
     /// `Ok` is HEAD after the fix, once every fact holds.
-    fn check(&self, progress: &mut dyn FnMut(&str)) -> Result<Sha, Refusal> {
+    fn check(&self, progress: &mut dyn FnMut(&RunEvent)) -> Result<Sha, Refusal> {
         let (vcs, history) = (self.green.run.vcs, self.green.history);
         let (branch, agent, how) = (self.branch, self.agent, self.how);
         let h = self.head.as_str();
@@ -459,7 +477,7 @@ impl FixFacts<'_> {
                 let write = self.green.run.vcs_write;
                 write.stage_all().map_err(|e| self.tool(e))?;
                 write.commit(&message).map_err(|e| self.tool(e))?;
-                progress(&format!("orq: commit: {message}"));
+                progress(&RunEvent::Line(format!("orq: commit: {message}")));
                 new = self.read_head()?;
             }
             (true, true) => {}

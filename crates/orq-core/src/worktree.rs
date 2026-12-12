@@ -116,6 +116,14 @@ impl CheckoutRun {
 /// Port: runs the item in one checkout and returns what `run_with_fixes` returns there.
 pub trait ItemCheckout {
     fn run(&self, run: &CheckoutRun, progress: &mut dyn FnMut(&str)) -> Result<ItemRun, Refusal>;
+    /// Item 079: `run` with typed events; by default each line of `run` is a `RunEvent::Line`.
+    fn run_events(
+        &self,
+        run: &CheckoutRun,
+        progress: &mut dyn FnMut(&RunEvent),
+    ) -> Result<ItemRun, Refusal> {
+        self.run(run, &mut |line| progress(&RunEvent::Line(line.to_owned())))
+    }
 }
 /// The ports of `run_in_worktree`.
 pub struct WorktreePorts<'a> {
@@ -146,13 +154,27 @@ impl<'a> WorktreePorts<'a> {
     }
 }
 
-/// `orq run --worktree` without `--dry-run`, in the order under item 017's Behavior.
+/// `orq run --worktree` without `--dry-run`, each event printed as its line.
 pub fn run_in_worktree(
     project: &str,
     item: &str,
     base: &str,
     ports: &WorktreePorts<'_>,
     progress: &mut dyn FnMut(&str),
+) -> Result<ItemRun, Refusal> {
+    run_in_worktree_events(project, item, base, ports, &mut |event| {
+        progress(&event.to_string())
+    })
+}
+
+/// `orq run --worktree` without `--dry-run`, in the order under item 017's Behavior, reporting
+/// typed events (item 079).
+pub fn run_in_worktree_events(
+    project: &str,
+    item: &str,
+    base: &str,
+    ports: &WorktreePorts<'_>,
+    progress: &mut dyn FnMut(&RunEvent),
 ) -> Result<ItemRun, Refusal> {
     let before = Stage::BeforeBranch;
     // 1. The item, its file and its branch.
@@ -187,21 +209,20 @@ pub fn run_in_worktree(
     // 4. Choice 4's rows 2 to 9.
     let added = match tree.row(&records, &root)? {
         Row::Reuse => {
-            progress(&format!(
-                "orq: worktree {} reused for {}",
-                tree.w(),
-                tree.b()
-            ));
+            progress(&RunEvent::WorktreeReused {
+                worktree: tree.w(),
+                branch: tree.b(),
+            });
             None
         }
         Row::Project => {
-            progress(&format!(
+            progress(&RunEvent::Line(format!(
                 "orq: {} is checked out in {}; orq run goes on there, without a worktree",
                 tree.b(),
                 clean(&root.display().to_string())
-            ));
+            )));
             let run = CheckoutRun::new(project, item, base, false);
-            return ports.checkout.run(&run, progress);
+            return ports.checkout.run_events(&run, progress);
         }
         // 5. The add.
         Row::Add => Some(tree.add(path, &root, progress)?),
@@ -215,7 +236,7 @@ pub fn run_in_worktree(
         _ => spec.id(),
     };
     let run = CheckoutRun::new(&tree.at.to_string_lossy(), inner, base, true);
-    match ports.checkout.run(&run, progress) {
+    match ports.checkout.run_events(&run, progress) {
         Ok(run) => {
             // 7. The removal after the merge.
             progress(&tree.after_merge(run.head()));
@@ -365,7 +386,7 @@ impl Tree<'_, '_> {
         &self,
         path: &str,
         root: &Path,
-        progress: &mut dyn FnMut(&str),
+        progress: &mut dyn FnMut(&RunEvent),
     ) -> Result<Added, Refusal> {
         let before = Stage::BeforeBranch;
         let (vcs, trees) = (self.ports.vcs, self.ports.trees);
@@ -423,13 +444,11 @@ impl Tree<'_, '_> {
                 other => before.tool(other),
             }
         })?;
-        match from {
-            Some(base) => progress(&format!(
-                "orq: worktree {w} created for {b} from {}",
-                clean(base)
-            )),
-            None => progress(&format!("orq: worktree {w} created for {b}")),
-        }
+        progress(&RunEvent::WorktreeCreated {
+            worktree: w,
+            branch: b,
+            base: from.map(clean),
+        });
         let start = trees.list().ok().and_then(|records| {
             records
                 .iter()
@@ -479,35 +498,47 @@ impl Tree<'_, '_> {
     }
 
     /// Step 7: removes `W` after the merge when nothing would be lost; the line that says so.
-    fn after_merge(&self, head: Sha) -> String {
+    fn after_merge(&self, head: Sha) -> RunEvent {
         let (w, b) = (self.w(), self.b());
         match self.lock() {
-            Err(reason) => format!("orq: worktree {w} kept: {reason}"),
-            Ok(Some(holder)) => self.held(&holder),
+            Err(reason) => self.left(false, format!("orq: worktree {w} kept: {reason}")),
+            Ok(Some(holder)) => self.left(false, self.held(&holder)),
             Ok(None) => {
-                let line = match self.ports.trees.list() {
-                    Err(error) => format!("orq: worktree {w} kept: {}", reason(error)),
-                    Ok(records) if !self.at_head(&records, head) => format!(
-                        "orq: worktree {w} kept: it is not on {b} at the merged head {}",
-                        head.as_str()
+                let (removed, line) = match self.ports.trees.list() {
+                    Err(error) => (false, format!("orq: worktree {w} kept: {}", reason(error))),
+                    Ok(records) if !self.at_head(&records, head) => (
+                        false,
+                        format!(
+                            "orq: worktree {w} kept: it is not on {b} at the merged head {}",
+                            head.as_str()
+                        ),
                     ),
                     Ok(_) => match self.ports.trees.remove(&self.at) {
-                        Ok(()) => format!("orq: worktree {w} removed; {b} stays"),
-                        Err(error) => format!("orq: worktree {w} kept: {}", reason(error)),
+                        Ok(()) => (true, format!("orq: worktree {w} removed; {b} stays")),
+                        Err(error) => (false, format!("orq: worktree {w} kept: {}", reason(error))),
                     },
                 };
                 self.ports.lock.release();
-                line
+                self.left(removed, line)
             }
+        }
+    }
+
+    /// Item 079: the line after the run in `W`, and whether `W` was removed.
+    fn left(&self, removed: bool, line: String) -> RunEvent {
+        RunEvent::WorktreeLeft {
+            worktree: self.w(),
+            removed,
+            line,
         }
     }
 
     /// Step 8: removes `W` (and the branch, when this run made it) when this run made `W` and
     /// left no commit there; else the kept line `K`.
-    fn after_refusal(&self, added: Option<Added>) -> String {
+    fn after_refusal(&self, added: Option<Added>) -> RunEvent {
         match self.lock() {
-            Err(_) => self.kept(),
-            Ok(Some(holder)) => self.held(&holder),
+            Err(_) => self.left(false, self.kept()),
+            Ok(Some(holder)) => self.left(false, self.held(&holder)),
             Ok(None) => {
                 let removed = match added {
                     Some(Added {
@@ -526,12 +557,15 @@ impl Tree<'_, '_> {
                 };
                 self.ports.lock.release();
                 match removed {
-                    None => self.kept(),
-                    Some((true, start)) => self.delete_branch(start),
-                    Some((false, _)) => format!(
-                        "orq: worktree {} removed: the run left no commit there; {} stays",
-                        self.w(),
-                        self.b()
+                    None => self.left(false, self.kept()),
+                    Some((true, start)) => self.left(true, self.delete_branch(start)),
+                    Some((false, _)) => self.left(
+                        true,
+                        format!(
+                            "orq: worktree {} removed: the run left no commit there; {} stays",
+                            self.w(),
+                            self.b()
+                        ),
                     ),
                 }
             }

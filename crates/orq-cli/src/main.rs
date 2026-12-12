@@ -7,8 +7,8 @@
 //! itself (`SystemClock`, `Checkout`, `GitBaseFetch`, `GatheredFacts`, `SignalStop`),
 //! builds the `orq-status`, `orq-report` and `orq-error` documents, checks the
 //! `ORQ_SESSION`, `--notify` and `--queue` refusals, and watches SIGINT, SIGTERM and
-//! SIGHUP, keeping a run's state for the interrupt refusals by reading its progress
-//! lines. ADR-012 plans to move the wiring, the documents and the rules to `orq-app`.
+//! SIGHUP, keeping a run's state for the interrupt refusals by folding its typed events
+//! into `orq_core::RunState` (item 079). ADR-012 plans to move the wiring, the documents and the rules to `orq-app`.
 #![forbid(
     clippy::print_stdout,
     clippy::print_stderr,
@@ -58,7 +58,7 @@ use orq_core::{
     ItemLockList, QueueFacts, QueueFactsRead, QueuePorts, QueueStop, queue_facts_of, queue_loop,
     queue_session_refusal, run_session_refusal,
 };
-use orq_core::{PendingAnswer, PendingAnswerStore, PendingChoice};
+use orq_core::{PendingAnswer, PendingAnswerStore, PendingChoice, RunEvent, RunState};
 use serde_json::{Map, Value, json};
 #[cfg(unix)]
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
@@ -117,29 +117,6 @@ const WATCHED: [i32; 3] = [SIGINT, SIGTERM, SIGHUP];
 static INTERRUPTED: AtomicBool = AtomicBool::new(false);
 /// Whoever takes it first, the watcher or the main thread, writes and exits (choice 7).
 static EXIT: Mutex<()> = Mutex::new(());
-/// The item's branch, once the progress line says it was created or resumed.
-static BRANCH: Mutex<Option<String>> = Mutex::new(None);
-/// `None` before `shipcraft pr` started; then the PR's number and url, once read.
-static PR_STAGE: Mutex<Option<Option<(u64, String)>>> = Mutex::new(None);
-/// The head a fix round judged, from `orq: fix started:` to `orq: fix committed at` (item 015
-/// choice 16).
-static FIX_ROUND: Mutex<Option<Sha>> = Mutex::new(None);
-/// Item 038: a wrong-test repair under way, from the set-aside line until `orq: restored: stash `
-/// or `orq: green started: `: orq's stash (`None`: nothing recorded), the kept report, and the
-/// repair commit once `orq: red repaired` was printed.
-static REPAIR: Mutex<Option<Repair>> = Mutex::new(None);
-/// What the watcher keeps of a repair (item 038).
-#[derive(Clone)]
-struct Repair {
-    stash: Option<Sha>,
-    report: String,
-    repaired: Option<Sha>,
-}
-/// With `--worktree` only: the project and the item as given (item 017).
-static WORKTREE_RUN: Mutex<Option<(String, String)>> = Mutex::new(None);
-/// With `--worktree`: the worktree and its branch, from `orq: worktree <W> created for <B>` or
-/// `reused for <B>` until `orq: worktree <W> removed` (item 017).
-static WORKTREE: Mutex<Option<(String, String)>> = Mutex::new(None);
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
@@ -229,6 +206,8 @@ fn watch_signals(
     draft: Option<Arc<DraftCli>>,
     journal: Arc<JournalFiles>,
     notifier: Option<CommandNotifier>,
+    state: Arc<Mutex<RunState>>,
+    worktree_run: Option<(String, String)>,
 ) -> std::io::Result<()> {
     let mut signals = Signals::new(WATCHED)?;
     for signal in WATCHED {
@@ -254,11 +233,9 @@ fn watch_signals(
                 notifier.stop();
             }
             end_open_attempt_bounded(journal);
-            let branch = lock(&BRANCH).clone();
-            let repair = lock(&REPAIR).clone();
-            let stage = lock(&PR_STAGE).clone();
-            let fix = *lock(&FIX_ROUND);
-            if let (Some(repair), Some(branch)) = (repair, branch.as_deref()) {
+            let state = lock(&state).clone();
+            let branch = state.branch();
+            if let (Some(repair), Some(branch)) = (state.repair(), branch) {
                 return interrupted_repair_refusal(
                     signal_name(signal),
                     session,
@@ -269,25 +246,19 @@ fn watch_signals(
                 )
                 .to_string();
             }
-            match (stage, branch.as_deref(), fix) {
-                (Some(Some((n, url))), Some(branch), Some(head)) => interrupted_fix_refusal(
-                    signal_name(signal),
-                    branch,
-                    (n, url.as_str()),
-                    &head,
-                    session,
-                ),
-                (Some(pr), Some(branch), _) => interrupted_pr_refusal(
-                    signal_name(signal),
-                    branch,
-                    pr.as_ref().map(|(n, url)| (*n, url.as_str())),
-                ),
-                _ => interrupted_refusal(signal_name(signal), session, branch.as_deref(), BASE),
+            match (state.pr_stage(), branch, state.fix_round()) {
+                (Some(Some(pr)), Some(branch), Some(head)) => {
+                    interrupted_fix_refusal(signal_name(signal), branch, pr, &head, session)
+                }
+                (Some(pr), Some(branch), _) => {
+                    interrupted_pr_refusal(signal_name(signal), branch, pr)
+                }
+                _ => interrupted_refusal(signal_name(signal), session, branch, BASE),
             }
             .to_string()
         }));
         let _exit = lock(&EXIT);
-        if let Some(line) = worktree_kept() {
+        if let Some(line) = worktree_kept(&state, worktree_run.as_ref()) {
             write_stdout_bounded(line);
         }
         if let Ok(text) = text {
@@ -307,140 +278,17 @@ fn clean(text: &str) -> String {
 
 /// With `--worktree`, while the worktree is kept: the line the watcher writes before its
 /// refusal (item 017, "The command line").
-fn worktree_kept() -> Option<String> {
-    let (project, item) = lock(&WORKTREE_RUN).clone()?;
-    let (w, b) = lock(&WORKTREE).clone()?;
-    let (project, item) = (clean(&project), clean(&item));
+fn worktree_kept(
+    state: &Mutex<RunState>,
+    worktree_run: Option<&(String, String)>,
+) -> Option<String> {
+    let (project, item) = worktree_run?;
+    let state = lock(state).clone();
+    let (w, b) = state.worktree()?;
+    let (project, item) = (clean(project), clean(item));
     Some(format!(
         "orq: worktree {w} kept for {b}; run the Next line's commands in {w}, not in {project} (there, git stash and git reset act on your own work), then go on with orq run {project} {item} --worktree"
     ))
-}
-
-/// The worktree and branch named by `orq: worktree <W> created for <B>` (with or without
-/// ` from <base>`) or `orq: worktree <W> reused for <B>`.
-fn worktree_made(line: &str) -> Option<(&str, &str)> {
-    let rest = line.strip_prefix("orq: worktree ")?;
-    if let Some((w, b)) = rest.rsplit_once(" created for ") {
-        return Some((w, b.split_once(" from ").map_or(b, |(b, _)| b)));
-    }
-    rest.rsplit_once(" reused for ")
-}
-
-/// The branch named by the core's progress line `orq: branch <branch> created from <base>`.
-fn created_branch(line: &str) -> Option<&str> {
-    let rest = line.strip_prefix("orq: branch ")?;
-    let (branch, _) = rest.split_once(" created from ")?;
-    Some(branch)
-}
-
-/// The phase and the branch named by the core's progress line
-/// `orq: resuming item <id> at <phase> on <branch>` (item 013 choice 12).
-fn resumed_branch(line: &str) -> Option<(&str, &str)> {
-    let rest = line.strip_prefix("orq: resuming item ")?;
-    let (_, rest) = rest.split_once(" at ")?;
-    rest.split_once(" on ")
-}
-
-/// The PR's number and url from the core's progress line `orq: pr #<n> <url> at <sha>`.
-fn read_pr(line: &str) -> Option<(u64, String)> {
-    let rest = line.strip_prefix("orq: pr #")?;
-    let (number, rest) = rest.split_once(' ')?;
-    let (url, _) = rest.rsplit_once(" at ")?;
-    Some((number.parse().ok()?, url.to_owned()))
-}
-
-/// The judged head named by the core's progress line
-/// `orq: fix started: <role> (<reason> round <r> of <cap>) at <head>` (item 015).
-fn fix_head(line: &str) -> Option<Sha> {
-    let rest = line.strip_prefix("orq: fix started: ")?;
-    let (_, head) = rest.rsplit_once(" at ")?;
-    Sha::parse(head)
-}
-
-/// Item 038: the repair state from `orq: set aside: stash <S>; report kept at <P>` or
-/// `orq: set aside: nothing to stash; report kept at <P>`; `None` for any other line, and for
-/// a stash that is not a commit id.
-fn set_aside(line: &str) -> Option<Repair> {
-    let rest = line.strip_prefix("orq: set aside: ")?;
-    let (stash, report) = match rest.strip_prefix("nothing to stash; report kept at ") {
-        Some(report) => (None, report),
-        None => {
-            let rest = rest.strip_prefix("stash ")?;
-            let (stash, report) = rest.split_once("; report kept at ")?;
-            (Some(Sha::parse(stash)?), report)
-        }
-    };
-    Some(Repair {
-        stash,
-        report: report.to_owned(),
-        repaired: None,
-    })
-}
-
-/// Item 038: keeps or forgets the repair state; true when `line` was one of the repair's.
-fn follow_repair(line: &str) -> bool {
-    let mut repair = lock(&REPAIR);
-    if line.starts_with("orq: set aside: ") {
-        *repair = set_aside(line);
-        return true;
-    }
-    if line.starts_with("orq: restored: stash ") || line.starts_with("orq: green started: ") {
-        *repair = None;
-        return false;
-    }
-    if let Some(kept) = repair.as_mut()
-        && let Some(rest) = line.strip_prefix("orq: red repaired: lock ")
-    {
-        if let Some((_, head)) = rest.rsplit_once(" at ")
-            && let Some(head) = Sha::parse(head)
-        {
-            kept.repaired = Some(head);
-        }
-        return true;
-    }
-    false
-}
-
-/// Keeps what the watcher needs from a progress line: the repair, the branch, the PR stage,
-/// the PR, and a fix round's judged head.
-fn follow(line: &str) {
-    follow_worktree(line);
-    if follow_repair(line) {
-        return;
-    }
-    if let Some(branch) = created_branch(line) {
-        *lock(&BRANCH) = Some(branch.to_owned());
-    } else if let Some((phase, branch)) = resumed_branch(line) {
-        *lock(&BRANCH) = Some(branch.to_owned());
-        if phase == "pr" {
-            // The PR stage with no PR yet, as `orq: shipcraft pr started:` marks it.
-            *lock(&PR_STAGE) = Some(None);
-        }
-    } else if line.starts_with("orq: shipcraft pr started: ") {
-        // A PR the run already read stays known (item 015 choice 16).
-        let mut stage = lock(&PR_STAGE);
-        if !matches!(*stage, Some(Some(_))) {
-            *stage = Some(None);
-        }
-    } else if let Some(head) = fix_head(line) {
-        *lock(&FIX_ROUND) = Some(head);
-    } else if line.starts_with("orq: fix committed at ") {
-        *lock(&FIX_ROUND) = None;
-    } else if let Some(pr) = read_pr(line) {
-        *lock(&PR_STAGE) = Some(Some(pr));
-    }
-}
-
-/// Keeps or forgets the worktree and its branch (item 017).
-fn follow_worktree(line: &str) {
-    let mut worktree = lock(&WORKTREE);
-    if let Some((w, _)) = worktree.as_ref()
-        && line.starts_with(&format!("orq: worktree {w} removed"))
-    {
-        *worktree = None;
-    } else if let Some((w, b)) = worktree_made(line) {
-        *worktree = Some((w.to_owned(), b.to_owned()));
-    }
 }
 
 /// Writes `orq run`'s result and exits, unless a signal came first: then the watcher writes.
@@ -498,21 +346,22 @@ fn slot_notice(line: &str) {
 /// checkout and kept by the journal (item 018); the caps, the merge-wait limit and the
 /// notifier the flags gave (item 020). With `--queue`, each agent session and each
 /// `shipcraft pr` call takes its slots first (item 026).
-/// `orq run`'s progress line: written to stdout under its lock, then kept by `follow`.
+/// `orq run`'s progress event: its line written to stdout under its lock, then the event
+/// folded into the run state (item 079).
 /// Item 055: once the signal came, the line is not written; stdout's lock is released, the
-/// line still goes to `follow` (it reports a step already done), and the thread parks for
-/// good, so the watcher's lines are the last ones and it ends the process.
-fn progress_line(line: &str) {
+/// event is still folded (it reports a step already done), and the thread parks for good,
+/// so the watcher's lines are the last ones and it ends the process.
+fn progress_line(state: &Mutex<RunState>, event: &RunEvent) {
     let mut stdout = std::io::stdout().lock();
     if INTERRUPTED.load(Ordering::SeqCst) {
         drop(stdout);
-        follow(line);
+        lock(state).apply(event);
         wait_forever();
     }
-    let _ = writeln!(stdout, "{line}");
+    let _ = writeln!(stdout, "{event}");
     let _ = stdout.flush();
     drop(stdout);
-    follow(line);
+    lock(state).apply(event);
 }
 
 fn run_item(
@@ -522,7 +371,7 @@ fn run_item(
     agents: &AgentCli,
     journal: &JournalFiles,
     settings: &Settings<'_>,
-    progress: &mut dyn FnMut(&str),
+    progress: &mut dyn FnMut(&RunEvent),
 ) -> Result<ItemRun, Refusal> {
     let path = Path::new(dir);
     // Item 055: after the signal, no git, gh or shipcraft starts; the call parks.
@@ -596,7 +445,7 @@ fn run_item(
     if let Some(notifier) = settings.notifier {
         ports = ports.with_notifier(notifier);
     }
-    orq_core::run_with_fixes(dir, item, base, SESSION_TIMEOUT, POLL, &ports, progress)
+    orq_core::run_with_fixes_events(dir, item, base, SESSION_TIMEOUT, POLL, &ports, progress)
 }
 
 /// The `ItemCheckout` port of `orq run --worktree`: `run_with_fixes` in the checkout the core
@@ -609,6 +458,13 @@ struct Checkout<'a> {
 }
 impl ItemCheckout for Checkout<'_> {
     fn run(&self, run: &CheckoutRun, progress: &mut dyn FnMut(&str)) -> Result<ItemRun, Refusal> {
+        self.run_events(run, &mut |event| progress(&event.to_string()))
+    }
+    fn run_events(
+        &self,
+        run: &CheckoutRun,
+        progress: &mut dyn FnMut(&RunEvent),
+    ) -> Result<ItemRun, Refusal> {
         let result = run_item(
             run.dir(),
             run.item(),
@@ -998,11 +854,15 @@ fn run(args: &[String]) -> ExitCode {
             draft: draft_runner.as_deref(),
         };
         let journal = Arc::new(JournalFiles::new());
+        let state = Arc::new(Mutex::new(RunState::default()));
+        let worktree_run = worktree.then(|| (project.to_owned(), item.to_owned()));
         let watched = watch_signals(
             Arc::clone(&agents),
             draft_runner.clone(),
             Arc::clone(&journal),
             notifier.clone(),
+            Arc::clone(&state),
+            worktree_run,
         );
         if let Err(error) = watched {
             say(orq_core::Refusal::new(
@@ -1014,8 +874,7 @@ fn run(args: &[String]) -> ExitCode {
             return ExitCode::from(1);
         }
         let result = if worktree {
-            *lock(&WORKTREE_RUN) = Some((project.to_owned(), item.to_owned()));
-            let mut progress = |line: &str| progress_line(line);
+            let mut progress = |event: &RunEvent| progress_line(&state, event);
             let git = GitCli::new(path).with_stop(&INTERRUPTED);
             let lock = JournalFiles::new();
             let checkout = Checkout {
@@ -1024,9 +883,9 @@ fn run(args: &[String]) -> ExitCode {
                 settings: &settings,
             };
             let ports = WorktreePorts::new(&items, &git, &git, &lock, &SystemClock, &checkout);
-            orq_core::run_in_worktree(project, item, BASE, &ports, &mut progress)
+            orq_core::run_in_worktree_events(project, item, BASE, &ports, &mut progress)
         } else {
-            let mut progress = |line: &str| progress_line(line);
+            let mut progress = |event: &RunEvent| progress_line(&state, event);
             run_item(
                 project,
                 item,
@@ -2008,6 +1867,8 @@ fn watch_signals(
     _draft: Option<Arc<DraftCli>>,
     _journal: Arc<JournalFiles>,
     _notifier: Option<CommandNotifier>,
+    _state: Arc<Mutex<RunState>>,
+    _worktree_run: Option<(String, String)>,
 ) -> std::io::Result<()> {
     Err(orq_platform::unsupported())
 }

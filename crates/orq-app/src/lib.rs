@@ -3,7 +3,8 @@
 //! pending evidence reader (item 080), checks the safety rules of `orq run`, `orq queue`
 //! and `orq answer` (`rules`, item 093), and holds the read use cases `status`, `pending`,
 //! `answer` and `report` with their wiring (`read`) and the `orq-report` document (item
-//! 094); item 095 adds the `run` and `queue` use cases. It never reads argv, prints or exits.
+//! 094), and the `run` use case with its run state and run handle (`run`, item 095); item
+//! 097 adds the `queue` use case. It never reads argv, prints or exits.
 #![forbid(
     clippy::print_stdout,
     clippy::print_stderr,
@@ -25,5 +26,4 @@ pub mod json;
 pub mod read;
 
 pub mod rules;
-
 pub mod run;

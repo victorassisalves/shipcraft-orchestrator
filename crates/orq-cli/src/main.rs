@@ -2,13 +2,13 @@
 //! `--version`, `run`, `report`, `status`, `queue`, `pending` (in `pending.rs`) and
 //! `answer` (in `answer.rs`); anything else prints the usage line and exits 2.
 //!
-//! It is not yet the thin adapter ADR-004 asks for. Besides reading argv and printing,
-//! it wires the adapters to the core's ports for `run` and `queue`, implements some ports
-//! itself (`Checkout`, `GatheredFacts`, `SignalStop`), and watches SIGINT, SIGTERM and
-//! SIGHUP, keeping a run's state for the interrupt refusals by folding its typed events
-//! into `orq_core::RunState` (item 079). `orq-app` builds the documents (items 080 and
-//! 094), checks the safety rules (item 093) and holds the read use cases (item 094).
-//! ADR-012 moves the `run` and `queue` use cases and their wiring to `orq-app` in item 095.
+//! It is not yet the thin adapter ADR-004 asks for. Besides reading argv and printing, it
+//! wires the adapters to the core's ports for `queue`, implements some ports itself
+//! (`GatheredFacts`, `SignalStop`), and watches SIGINT, SIGTERM and SIGHUP, asking
+//! `orq-app`'s run handle, which keeps the run's state, for the interrupt refusal (item
+//! 095). `orq-app` builds the documents (items 080 and 094), checks the safety rules (item
+//! 093), holds the read use cases (item 094) and the `run` use case (item 095). ADR-012
+//! moves the `queue` use case and its wiring to `orq-app` in item 097.
 #![forbid(
     clippy::print_stdout,
     clippy::print_stderr,
@@ -33,25 +33,17 @@
     )
 )]
 
-use orq_adapter_agent::{AgentCli, ChildProcesses, DraftCli, SESSION_MARKER};
-use orq_adapter_git::GitCli;
-use orq_adapter_github::GhCli;
-use orq_adapter_item_files::{ItemFiles, QueueFile};
-use orq_adapter_journal::{ItemLockFiles, JournalFiles, QueueLockFile, SlotFiles, SystemClock};
+use orq_adapter_agent::ChildProcesses;
+use orq_adapter_item_files::QueueFile;
+use orq_adapter_journal::{ItemLockFiles, QueueLockFile, SystemClock};
 use orq_adapter_notify::CommandNotifier;
-use orq_adapter_shipcraft::ShipcraftCli;
 use orq_app::rules::{
     Environment, RunRequest, SessionCommand, notify_program, run_checks, session_refusal,
 };
-use orq_core::{
-    AgentRunner, Caps, CheckoutRun, DraftRunner, FixPorts, GreenPorts, ItemCheckout, ItemRun,
-    ItemSource, JournalPorts, PrPorts, QueueSource, QueueSpec, Refusal, ResumePorts, RunPorts,
-    ShipcraftPr, SlotPorts, SlottedAgents, SlottedDraft, SlottedPr, WallClock, WorktreePorts,
-    interrupted_fix_refusal, interrupted_pr_refusal, interrupted_refusal,
-    interrupted_repair_refusal,
-};
+use orq_app::run::{RunHandle, RunOrder};
+use orq_core::RunEvent;
 use orq_core::{QueueFacts, QueueFactsRead, QueuePorts, QueueStop, queue_facts_of, queue_loop};
-use orq_core::{RunEvent, RunState};
+use orq_core::{QueueSource, QueueSpec, Refusal};
 use orq_core::{pending_waits, status_view};
 use serde_json::Value;
 #[cfg(unix)]
@@ -77,12 +69,6 @@ const REPORT_USAGE: &str = "orq: usage: orq report <project> [<item>] [--json]";
 const STATUS_USAGE: &str = "orq: usage: orq status <file> [--json]";
 /// `orq queue`'s own usage line (item 030); `USAGE` stays as it is.
 const QUEUE_USAGE: &str = "orq: usage: orq queue <file> [--once]";
-/// The branch every item starts from in 0.1 (a later item adds `--base`).
-const BASE: &str = orq_core::BASE_BRANCH;
-/// How long each agent session (the RED, the GREEN, or a mechanical item's one session) may run in 0.1.
-const SESSION_TIMEOUT: Duration = Duration::from_secs(60 * 60);
-/// The sleep between two reads of the merge wait (item 009 choice 10).
-const POLL: Duration = Duration::from_secs(30);
 
 /// The signals that interrupt `orq run` (item 008 choice 1).
 #[cfg(unix)]
@@ -106,21 +92,6 @@ fn wait_forever() -> ! {
 
 /// How long the exit waits for its final stderr write (item 008 review round 1).
 const WRITE_BOUND: Duration = Duration::from_secs(1);
-
-/// Ends the journal's open attempt as interrupted from a thread of its own and waits at most
-/// [`WRITE_BOUND`] for it: a hung disk cannot hold the exit (item 012 choice 12).
-fn end_open_attempt_bounded(journal: Arc<JournalFiles>) {
-    let (done, finished) = std::sync::mpsc::channel();
-    let writer = std::thread::Builder::new()
-        .name("orq-journal".into())
-        .spawn(move || {
-            journal.end_open_attempt(SystemClock.now());
-            let _ = done.send(());
-        });
-    if writer.is_ok() {
-        let _ = finished.recv_timeout(WRITE_BOUND);
-    }
-}
 
 /// Writes `text` and a newline to stderr from a thread of its own and waits at most
 /// [`WRITE_BOUND`] for it: a stderr that never accepts the write cannot hold the exit.
@@ -175,14 +146,7 @@ fn signal_name(signal: i32) -> &'static str {
 /// With `--notify`, the watcher also stops a running notify program (item 020).
 /// With `--draft`, the watcher stops the draft session first (item 049).
 #[cfg(unix)]
-fn watch_signals(
-    agents: Arc<AgentCli>,
-    draft: Option<Arc<DraftCli>>,
-    journal: Arc<JournalFiles>,
-    notifier: Option<CommandNotifier>,
-    state: Arc<Mutex<RunState>>,
-    worktree_run: Option<(String, String)>,
-) -> std::io::Result<()> {
+fn watch_signals(handle: RunHandle) -> std::io::Result<()> {
     let mut signals = Signals::new(WATCHED)?;
     for signal in WATCHED {
         signal_hook::flag::register(signal, &INTERRUPTED)?;
@@ -198,41 +162,12 @@ fn watch_signals(
         };
         INTERRUPTED.store(true, Ordering::SeqCst);
         let code = 128 + signal;
+        // Item 095: the run handle stops the sessions and picks the refusal from the run state.
         let text = catch_unwind(AssertUnwindSafe(|| {
-            if let Some(draft) = &draft {
-                orq_core::DraftRunner::stop(draft.as_ref());
-            }
-            let session = agents.stop_session();
-            if let Some(notifier) = &notifier {
-                notifier.stop();
-            }
-            end_open_attempt_bounded(journal);
-            let state = lock(&state).clone();
-            let branch = state.branch();
-            if let (Some(repair), Some(branch)) = (state.repair(), branch) {
-                return interrupted_repair_refusal(
-                    signal_name(signal),
-                    session,
-                    branch,
-                    repair.stash,
-                    repair.repaired,
-                    &repair.report,
-                )
-                .to_string();
-            }
-            match (state.pr_stage(), branch, state.fix_round()) {
-                (Some(Some(pr)), Some(branch), Some(head)) => {
-                    interrupted_fix_refusal(signal_name(signal), branch, pr, &head, session)
-                }
-                (Some(pr), Some(branch), _) => {
-                    interrupted_pr_refusal(signal_name(signal), branch, pr)
-                }
-                _ => interrupted_refusal(signal_name(signal), session, branch, BASE),
-            }
-            .to_string()
+            handle.interrupt(signal_name(signal)).to_string()
         }));
         let _exit = lock(&EXIT);
-        if let Some(line) = worktree_kept(&state, worktree_run.as_ref()) {
+        if let Some(line) = handle.worktree_kept() {
             write_stdout_bounded(line);
         }
         if let Ok(text) = text {
@@ -241,28 +176,6 @@ fn watch_signals(
         std::process::exit(code);
     });
     Ok(())
-}
-
-/// The control characters (but tab) dropped, as the core's lines drop them.
-fn clean(text: &str) -> String {
-    text.chars()
-        .filter(|c| *c == '\t' || !c.is_control())
-        .collect()
-}
-
-/// With `--worktree`, while the worktree is kept: the line the watcher writes before its
-/// refusal (item 017, "The command line").
-fn worktree_kept(
-    state: &Mutex<RunState>,
-    worktree_run: Option<&(String, String)>,
-) -> Option<String> {
-    let (project, item) = worktree_run?;
-    let state = lock(state).clone();
-    let (w, b) = state.worktree()?;
-    let (project, item) = (clean(project), clean(item));
-    Some(format!(
-        "orq: worktree {w} kept for {b}; run the Next line's commands in {w}, not in {project} (there, git stash and git reset act on your own work), then go on with orq run {project} {item} --worktree"
-    ))
 }
 
 /// Writes `orq run`'s result and exits, unless a signal came first: then the watcher writes.
@@ -285,26 +198,6 @@ fn finish(result: Result<(), String>) -> ! {
     }
 }
 
-/// What `orq run`'s flags give `run_with_fixes` (items 018 and 020).
-struct Settings<'a> {
-    pack: bool,
-    caps: Caps,
-    merge_wait: Option<u32>,
-    notifier: Option<&'a CommandNotifier>,
-    /// With `--queue`: the slots and the queue file they belong to (item 026).
-    queue: Option<&'a QueueRun>,
-    /// Item 036: the `ORQ_SESSION` value `shipcraft pr` gets, the one `AgentCli` carries.
-    session: &'a str,
-    /// Item 049: with `--draft`, the draft session's runner.
-    draft: Option<&'a DraftCli>,
-}
-
-/// What `orq run --queue=<file>` read and built before the run (item 026).
-struct QueueRun {
-    spec: QueueSpec,
-    slots: SlotFiles,
-}
-
 /// The slot decorators' notice sink: a line on stdout under its lock, unless a signal came.
 fn slot_notice(line: &str) {
     let mut stdout = std::io::stdout().lock();
@@ -315,144 +208,18 @@ fn slot_notice(line: &str) {
     let _ = stdout.flush();
 }
 
-/// `run_with_fixes` in the checkout `dir`, with today's ports on that path and the shared
-/// agent runner and journal; with `pack`, every session gets a context pack read from that
-/// checkout and kept by the journal (item 018); the caps, the merge-wait limit and the
-/// notifier the flags gave (item 020). With `--queue`, each agent session and each
-/// `shipcraft pr` call takes its slots first (item 026).
-/// `orq run`'s progress event: its line written to stdout under its lock, then the event
-/// folded into the run state (item 079).
-/// Item 055: once the signal came, the line is not written; stdout's lock is released, the
-/// event is still folded (it reports a step already done), and the thread parks for good,
-/// so the watcher's lines are the last ones and it ends the process.
-fn progress_line(state: &Mutex<RunState>, event: &RunEvent) {
+/// `orq run`'s progress event: its line written to stdout under its lock; `orq-app` has
+/// already folded the event into the run state (item 095).
+/// Item 055: once the signal came, the line is not written; stdout's lock is released and the
+/// thread parks for good, so the watcher's lines are the last ones and it ends the process.
+fn progress_line(event: &RunEvent) {
     let mut stdout = std::io::stdout().lock();
     if INTERRUPTED.load(Ordering::SeqCst) {
         drop(stdout);
-        lock(state).apply(event);
         wait_forever();
     }
     let _ = writeln!(stdout, "{event}");
     let _ = stdout.flush();
-    drop(stdout);
-    lock(state).apply(event);
-}
-
-fn run_item(
-    dir: &str,
-    item: &str,
-    base: &str,
-    agents: &AgentCli,
-    journal: &JournalFiles,
-    settings: &Settings<'_>,
-    progress: &mut dyn FnMut(&RunEvent),
-) -> Result<ItemRun, Refusal> {
-    let path = Path::new(dir);
-    // Item 055: after the signal, no git, gh or shipcraft starts; the call parks.
-    let shipcraft = ShipcraftCli::new(path)
-        .with_session_marker(SESSION_MARKER, settings.session)
-        .with_stop(&INTERRUPTED);
-    let items = ItemFiles::new(path);
-    let git = GitCli::new(path).with_stop(&INTERRUPTED);
-    let gh = GhCli::new(path).with_stop(&INTERRUPTED);
-    let slot_ports = settings.queue.map(|queue| {
-        SlotPorts::new(
-            &queue.slots,
-            queue.spec.limits(),
-            queue.spec.file(),
-            &git,
-            &SystemClock,
-            &slot_notice,
-        )
-    });
-    let slotted_agents = slot_ports
-        .as_ref()
-        .map(|slot_ports| SlottedAgents::new(agents, slot_ports));
-    let slotted_pr = slot_ports
-        .as_ref()
-        .map(|slot_ports| SlottedPr::new(&shipcraft, slot_ports));
-    let session_runner: &dyn AgentRunner = match &slotted_agents {
-        Some(slotted) => slotted,
-        None => agents,
-    };
-    let pr_runner: &dyn ShipcraftPr = match &slotted_pr {
-        Some(slotted) => slotted,
-        None => &shipcraft,
-    };
-    let ports = RunPorts::new(
-        &shipcraft,
-        &shipcraft,
-        &shipcraft,
-        &items,
-        &git,
-        &git,
-        session_runner,
-    );
-    // Item 050: under `--queue`, the draft holds a session slot of its own.
-    let slotted_draft = match (settings.draft, &slot_ports) {
-        (Some(draft), Some(slot_ports)) => Some(SlottedDraft::new(draft, slot_ports)),
-        _ => None,
-    };
-    let draft_runner: Option<&dyn DraftRunner> = match (&slotted_draft, settings.draft) {
-        (Some(slotted), _) => Some(slotted),
-        (None, Some(draft)) => Some(draft),
-        (None, None) => None,
-    };
-    let mut green = GreenPorts::new(&ports, &git).with_check(&shipcraft);
-    if let Some(draft) = draft_runner {
-        green = green.with_draft(draft, &git, &shipcraft);
-    }
-    let pr = PrPorts::new(&green, pr_runner, &gh, &SystemClock);
-    let journaled = JournalPorts::new(&pr, &git, journal, journal, &SystemClock);
-    let resume = ResumePorts::new(&journaled, agents);
-    // Item 037: a GREEN may report a wrong test, and orq runs the repair.
-    let mut ports = FixPorts::new(&resume, &shipcraft, &gh, &git)
-        .with_caps(settings.caps)
-        .with_repairs(&items, journal, &git, &shipcraft)
-        .with_draft_rows(journal);
-    if settings.pack {
-        ports = ports.with_packs(&items, journal);
-    }
-    if let Some(minutes) = settings.merge_wait {
-        ports = ports.with_merge_wait(minutes);
-    }
-    if let Some(notifier) = settings.notifier {
-        ports = ports.with_notifier(notifier);
-    }
-    orq_core::run_with_fixes_events(dir, item, base, SESSION_TIMEOUT, POLL, &ports, progress)
-}
-
-/// The `ItemCheckout` port of `orq run --worktree`: `run_with_fixes` in the checkout the core
-/// picked. After a signal, the watcher writes and exits: nothing after the inner run may
-/// remove the worktree or write a line (item 017).
-struct Checkout<'a> {
-    agents: &'a AgentCli,
-    journal: &'a JournalFiles,
-    settings: &'a Settings<'a>,
-}
-impl ItemCheckout for Checkout<'_> {
-    fn run(&self, run: &CheckoutRun, progress: &mut dyn FnMut(&str)) -> Result<ItemRun, Refusal> {
-        self.run_events(run, &mut |event| progress(&event.to_string()))
-    }
-    fn run_events(
-        &self,
-        run: &CheckoutRun,
-        progress: &mut dyn FnMut(&RunEvent),
-    ) -> Result<ItemRun, Refusal> {
-        let result = run_item(
-            run.dir(),
-            run.item(),
-            run.base(),
-            self.agents,
-            self.journal,
-            self.settings,
-            progress,
-        );
-        if INTERRUPTED.load(Ordering::SeqCst) {
-            wait_forever();
-        }
-        result
-    }
 }
 
 fn usage() -> ExitCode {
@@ -538,9 +305,6 @@ fn run(args: &[String]) -> ExitCode {
     if queue.is_some() && !is_item_id(item) {
         return usage();
     }
-    let path = Path::new(project);
-    let shipcraft = ShipcraftCli::new(path);
-    let items = ItemFiles::new(path);
     if !dry_run {
         // Items 073, 049, 050, 026, 020, 052 and 027: the safety checks of a write run, in
         // their order, before anything else of the run (`orq_app::rules`, item 093).
@@ -564,43 +328,19 @@ fn run(args: &[String]) -> ExitCode {
         if let Some(guard) = checked.item_lock {
             std::mem::forget(guard);
         }
-        let (spec, notifier) = (checked.queue, checked.notifier);
-        // Item 029: every session gets `ORQ_SESSION=<item id>`.
-        let session_item = items
-            .load(item)
-            .map(|spec| spec.id().to_owned())
-            .unwrap_or_else(|_| item.to_owned());
-        let agents = Arc::new(AgentCli::new().with_item(&session_item));
-        let draft_runner =
-            draft.then(|| Arc::new(DraftCli::new(AgentCli::new().with_item(&session_item))));
-        let queue_run = spec.map(|spec| QueueRun {
-            slots: SlotFiles::new(&spec.folder(), Arc::clone(&agents) as _),
-            spec,
-        });
-        let settings = Settings {
+        let prepared = orq_app::run::prepare(RunOrder {
+            project: project.to_owned(),
+            item: item.to_owned(),
+            worktree,
             pack,
-            caps: Caps {
-                ci: ci_cap.unwrap_or(orq_core::DEFAULT_CAPS.ci),
-                review: review_cap.unwrap_or(orq_core::DEFAULT_CAPS.review),
-            },
+            draft,
+            ci_cap,
+            review_cap,
             merge_wait,
-            notifier: notifier.as_ref(),
-            queue: queue_run.as_ref(),
-            session: &session_item,
-            draft: draft_runner.as_deref(),
-        };
-        let journal = Arc::new(JournalFiles::new());
-        let state = Arc::new(Mutex::new(RunState::default()));
-        let worktree_run = worktree.then(|| (project.to_owned(), item.to_owned()));
-        let watched = watch_signals(
-            Arc::clone(&agents),
-            draft_runner.clone(),
-            Arc::clone(&journal),
-            notifier.clone(),
-            Arc::clone(&state),
-            worktree_run,
-        );
-        if let Err(error) = watched {
+            queue: checked.queue,
+            notifier: checked.notifier,
+        });
+        if let Err(error) = watch_signals(prepared.handle()) {
             say(orq_core::Refusal::new(
                 "orq",
                 "signal handlers cannot be installed",
@@ -609,32 +349,10 @@ fn run(args: &[String]) -> ExitCode {
             ));
             return ExitCode::from(1);
         }
-        let result = if worktree {
-            let mut progress = |event: &RunEvent| progress_line(&state, event);
-            let git = GitCli::new(path).with_stop(&INTERRUPTED);
-            let lock = JournalFiles::new();
-            let checkout = Checkout {
-                agents: &agents,
-                journal: &journal,
-                settings: &settings,
-            };
-            let ports = WorktreePorts::new(&items, &git, &git, &lock, &SystemClock, &checkout);
-            orq_core::run_in_worktree_events(project, item, BASE, &ports, &mut progress)
-        } else {
-            let mut progress = |event: &RunEvent| progress_line(&state, event);
-            run_item(
-                project,
-                item,
-                BASE,
-                &agents,
-                &journal,
-                &settings,
-                &mut progress,
-            )
-        };
+        let result = prepared.run(&INTERRUPTED, Arc::new(slot_notice), Box::new(progress_line));
         finish(result.map(|_| ()).map_err(|refusal| refusal.to_string()));
     }
-    match orq_core::dry_run(project, item, &shipcraft, &items) {
+    match orq_app::run::dry_run(project, item) {
         Ok(plan) => {
             show(plan);
             ExitCode::SUCCESS
@@ -982,14 +700,7 @@ fn show(text: impl std::fmt::Display) {
 /// Not Unix: the signal watch of `orq run` refuses until ADR-011 stage 2 (item 091), so
 /// `orq run` refuses before it starts anything.
 #[cfg(not(unix))]
-fn watch_signals(
-    _agents: Arc<AgentCli>,
-    _draft: Option<Arc<DraftCli>>,
-    _journal: Arc<JournalFiles>,
-    _notifier: Option<CommandNotifier>,
-    _state: Arc<Mutex<RunState>>,
-    _worktree_run: Option<(String, String)>,
-) -> std::io::Result<()> {
+fn watch_signals(_handle: RunHandle) -> std::io::Result<()> {
     Err(orq_platform::unsupported())
 }
 

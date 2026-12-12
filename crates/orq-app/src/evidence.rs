@@ -19,7 +19,7 @@ fn read_failed(path: &Path, error: &std::io::Error) -> ToolError {
 
 /// The evidence reader of `orq pending` and `orq answer` (items 053 and 066): metadata,
 /// `git rev-parse` and reads of regular files only; it opens no file for writing.
-pub struct EvidenceFiles;
+pub(crate) struct EvidenceFiles;
 impl PendingEvidence for EvidenceFiles {
     fn modified(&self, path: &Path) -> Option<Timestamp> {
         let meta = std::fs::metadata(path).ok().filter(|meta| meta.is_file())?;

@@ -1,10 +1,23 @@
-//! Shared read use cases (item 094); RED stubs.
-use crate::rules::Environment;
+//! The read use cases of ADR-012 (item 094): `status`, `pending`, `answer` and `report`,
+//! with the wiring of the adapters they read through. Each takes typed input and returns a
+//! typed result or a `Refusal`; none reads argv, prints or exits. `answer` appends one line
+//! to the queue file's answers file.
+use crate::evidence::EvidenceFiles;
+use crate::rules::{Environment, SessionCommand, session_refusal};
+use orq_adapter_agent::AgentCli;
+use orq_adapter_git::GitCli;
+use orq_adapter_item_files::{ItemFiles, QueueFile};
+use orq_adapter_journal::{AnswerFiles, ItemLockFiles, JournalFiles, SlotFiles, SystemClock};
+use orq_adapter_shipcraft::ShipcraftCli;
 use orq_core::{
-    BaseFetch, BaseState, Numbers, PendingAnswer, PendingChoice, PendingView, ProjectView,
-    QueueProject, QueueSpec, Refusal, StatusView, Timestamp, ToolError,
+    ItemLockList, Numbers, PendingAnswer, PendingAnswerStore, PendingChoice, PendingView,
+    ProjectView, QueueEntry, QueueSource, QueueSpec, Refusal, SlotKind, SlotProbe, SlotState,
+    StatusPorts, StatusView, Timestamp, WallClock, gather_project, gather_unlisted, pending_answer,
+    pending_answer_store_refusal, pending_answered_text, pending_view, status_view,
+    status_view_locks_unlisted,
 };
 use std::path::Path;
+use std::sync::Arc;
 
 /// A queue file read: its spec and its view (item 028).
 #[derive(Debug, Clone, PartialEq)]
@@ -21,49 +34,197 @@ pub struct Answered {
     pub text: String,
 }
 
-/// Reads without writing, taking a run lock or fetching (item 028).
-pub fn status(_file: &Path) -> Result<QueueRead, Refusal> {
-    Err(Refusal::new("orq", "", "", ""))
+/// The queue file read of `status`, `pending` and `answer`, refused as `orq` refuses it.
+fn read_queue(file: &Path) -> Result<QueueSpec, Refusal> {
+    QueueFile::new()
+        .read(file)
+        .map_err(|refused| refused.refusal().clone())
 }
 
-/// Reads the pending view; `program` names the commands it offers (item 053).
-pub fn pending(_file: &Path, _program: &Path) -> Result<PendingView, Refusal> {
-    Err(Refusal::new("orq", "", "", ""))
+/// `orq status <file>` (item 028): reads without writing, takes no lock a run waits for,
+/// never fetches.
+pub fn status(file: &Path) -> Result<QueueRead, Refusal> {
+    let spec = read_queue(file)?;
+    let view = queue_view(&spec);
+    Ok(QueueRead { spec, view })
 }
 
-/// Appends an answer under the answers' lock; refused in agent sessions (items 069 and 082).
+/// `orq pending <file>` (item 053); `program` is the `orq` the view's commands name.
+pub fn pending(file: &Path, program: &Path) -> Result<PendingView, Refusal> {
+    let spec = read_queue(file)?;
+    let view = queue_view(&spec);
+    Ok(pending_view(&spec, &view, &EvidenceFiles, program))
+}
+
+/// `orq answer <file> <id> retry|hold` (items 069 and 082): refused in an agent session;
+/// otherwise appends the answer under the answers' lock.
 pub fn answer(
-    _file: &Path,
-    _id: &str,
-    _choice: PendingChoice,
-    _program: &Path,
-    _env: &Environment,
+    file: &Path,
+    id: &str,
+    choice: PendingChoice,
+    program: &Path,
+    env: &Environment,
 ) -> Result<Answered, Refusal> {
-    Err(Refusal::new("orq", "", "", ""))
-}
-
-/// Reads report numbers, including notices (items 019 and 041).
-pub fn report(_project: &str, _item: Option<&str>) -> Result<Numbers, Refusal> {
-    Err(Refusal::new("orq", "", "", ""))
-}
-
-/// Drops answers dated after `now`, preserving the others' order (item 069).
-pub fn current_answers(answers: Vec<PendingAnswer>, _now: Timestamp) -> Vec<PendingAnswer> {
-    answers
-}
-
-/// Public until `orq queue`'s use case moves to `orq-app` (items 028, 030 and 064).
-pub fn gather_projects(_spec: &QueueSpec, _extra: &[(&str, &str)]) -> Vec<ProjectView> {
-    Vec::new()
-}
-
-/// Public until `orq queue`'s use case moves: fetches one project's base (item 031).
-pub struct GitBaseFetch;
-impl BaseFetch for GitBaseFetch {
-    fn fetch(&self, _project: &QueueProject, _base: &str) -> Result<BaseState, ToolError> {
-        Err(ToolError::Failed {
-            what: "git fetch".into(),
-            detail: String::new(),
-        })
+    if let Some(refusal) = session_refusal(SessionCommand::Answer, env) {
+        return Err(refusal);
     }
+    let spec = read_queue(file)?;
+    let store = AnswerFiles::new(&spec.folder());
+    if let Err(e) = store.answers() {
+        return Err(pending_answer_store_refusal(spec.file(), &e));
+    }
+    // The clock is read before the view: a run that takes the item lock after the view
+    // records a `since` not older than this answer, so it spends a `retry`.
+    let at = SystemClock.now();
+    let view = queue_view(&spec);
+    let pending = pending_view(&spec, &view, &EvidenceFiles, program);
+    let answer = pending_answer(&pending, id, choice, at)?;
+    if let Err(e) = store.append(&answer) {
+        return Err(pending_answer_store_refusal(spec.file(), &e));
+    }
+    let text = pending_answered_text(&answer);
+    Ok(Answered {
+        view: pending,
+        answer,
+        text,
+    })
+}
+
+/// `orq report <project> [<item>]` (items 019 and 041): reads the journal, then
+/// `shipcraft report --json` once; the numbers carry the notices.
+pub fn report(project: &str, item: Option<&str>) -> Result<Numbers, Refusal> {
+    let git = GitCli::new(Path::new(project));
+    let shipcraft = ShipcraftCli::new(Path::new(project));
+    orq_core::report_numbers(project, item, &git, &JournalFiles::new(), &shipcraft)
+}
+
+/// Item 069: the answers a view reads at `now`; one dated after it (a clock stepped back,
+/// or written by hand) is dropped, the others keep their order.
+pub fn current_answers(answers: Vec<PendingAnswer>, now: Timestamp) -> Vec<PendingAnswer> {
+    answers
+        .into_iter()
+        .filter(|answer| answer.at() <= now)
+        .collect()
+}
+
+/// The view `orq status` and `orq pending` read: the queue file's projects gathered with the
+/// held item locks of its folder, as the loop gathers them (item 064). When the locks cannot
+/// be listed, the view fails closed, as the loop does.
+fn queue_view(spec: &QueueSpec) -> StatusView {
+    match ItemLockFiles::new(&spec.folder()).held_items() {
+        Ok(held) => {
+            let extra: Vec<(&str, &str)> = held
+                .iter()
+                .map(|(project, item)| (project.as_str(), item.as_str()))
+                .collect();
+            let (projects, sessions, runners) = gather_queue(spec, &extra);
+            status_view(spec, &projects, &sessions, &runners)
+        }
+        Err(e) => {
+            let (projects, sessions, runners) = gather_queue(spec, &[]);
+            status_view_locks_unlisted(spec, &projects, &sessions, &runners, &e)
+        }
+    }
+}
+
+/// Gathers every project of the queue file and probes its slots, all without writing
+/// (item 028). `extra` adds `(project, item)` ids to gather beyond the entries (item 030).
+fn gather_queue(
+    spec: &QueueSpec,
+    extra: &[(&str, &str)],
+) -> (Vec<ProjectView>, Vec<SlotState>, Vec<SlotState>) {
+    let projects = gather_projects(spec, extra);
+    let slots = SlotFiles::new(&spec.folder(), Arc::new(AgentCli::new()));
+    let limits = spec.limits();
+    let sessions = (1..=limits.sessions())
+        .map(|k| slots.probe_slot(SlotKind::Session, k))
+        .collect();
+    let runners = (1..=limits.runners())
+        .map(|k| slots.probe_slot(SlotKind::Runner, k))
+        .collect();
+    (projects, sessions, runners)
+}
+
+/// The queue's fetch of one project's base: `GitCli::fetch_base` in its checkout (item 031).
+/// Public until `orq queue`'s use case moves to `orq-app`.
+pub struct GitBaseFetch;
+impl orq_core::BaseFetch for GitBaseFetch {
+    fn fetch(
+        &self,
+        project: &orq_core::QueueProject,
+        base: &str,
+    ) -> Result<orq_core::BaseState, orq_core::ToolError> {
+        match project.path() {
+            Some(path) => orq_core::RemoteBase::fetch_base(&GitCli::new(path), base),
+            None => Err(orq_core::ToolError::Failed {
+                what: "git fetch".into(),
+                detail: format!(
+                    "the queue file gives no path for project {}",
+                    project.name()
+                ),
+            }),
+        }
+    }
+}
+
+/// `gather_queue`'s project part: every project of the queue file, read without writing and
+/// with no slot probe (items 028 and 030), then each project of `extra` the file does not
+/// name, as a project that cannot be read (items 030 and 064). Public until `orq queue`'s
+/// use case moves to `orq-app`.
+pub fn gather_projects(spec: &QueueSpec, extra: &[(&str, &str)]) -> Vec<ProjectView> {
+    let folder = spec.folder();
+    let item_locks = ItemLockFiles::new(&folder);
+    let journal = JournalFiles::new();
+    // Item 069: the queue file's answers; one that cannot be read gives no answer
+    // (`current_answers` drops one dated after the clock).
+    let answers = current_answers(
+        AnswerFiles::new(&folder).answers().unwrap_or_default(),
+        SystemClock.now(),
+    );
+    let mut views: Vec<ProjectView> = spec
+        .projects()
+        .iter()
+        .map(|project| {
+            let name = project.name();
+            let ids: Vec<&str> = spec
+                .entries()
+                .iter()
+                .filter(|entry| entry.project() == name)
+                .map(QueueEntry::item)
+                .chain(
+                    extra
+                        .iter()
+                        .filter(|(p, _)| *p == name)
+                        .map(|(_, item)| *item),
+                )
+                .collect();
+            let path = project.path().unwrap_or(Path::new(""));
+            let git = GitCli::new(path);
+            let items = ItemFiles::new(path);
+            gather_project(
+                project,
+                &ids,
+                &StatusPorts::new(&git, &journal, &journal, &item_locks, &items)
+                    .with_base_read(&git)
+                    .with_answers(&answers),
+            )
+        })
+        .collect();
+    // A held item lock of a project the file no longer names (for example removed while
+    // its run goes on) still counts toward overall work in progress, but its facts cannot
+    // be gathered: fail closed, as for a project that cannot be read.
+    let mut unlisted: Vec<(&str, Vec<&str>)> = Vec::new();
+    for (project, item) in extra {
+        if spec.projects().iter().any(|p| p.name() == *project) {
+            continue;
+        }
+        match unlisted.iter_mut().find(|(p, _)| p == project) {
+            Some((_, items)) => items.push(item),
+            None => unlisted.push((project, vec![item])),
+        }
+    }
+    for (project, items) in unlisted {
+        views.push(gather_unlisted(project, &items, &item_locks));
+    }
+    views
 }

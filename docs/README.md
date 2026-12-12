@@ -42,6 +42,7 @@ This folder was first taken from the planning tool on 2026-12-05 and is updated 
 | `adr/adr-012-amendment-json-errors.md` | Amendment: the `orq-error` and `orq-answer` documents land before `orq-app` (item 082) |
 | `adr/adr-012-amendment-json-snapshots.md` | Amendment: the snapshot test of the five JSON documents lands before `orq-app`, and item 080 keeps it passing (item 085) |
 | `adr/adr-012-amendment-orq-app.md` | Amendment: `orq-app` lands in four items, with the blueprint in two steps (items 080, 093, 094, 095 and 097) |
+| `adr/adr-012-amendment-cancel.md` | Amendment: the run's cancel token lives in the support layer, and `main` returns every exit code (item 081) |
 
 Each ADR's Status line also says how much of it main implements.
 

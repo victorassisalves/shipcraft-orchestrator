@@ -83,6 +83,23 @@ fn line(answer: &PendingAnswer) -> String {
     )
 }
 
+/// Where the part of the file after its last `\n` starts (0 when it has none), read
+/// backwards from `len`.
+fn tail_start(file: &fs::File, len: u64) -> std::io::Result<u64> {
+    let mut end = len;
+    let mut chunk = [0u8; 4096];
+    while end > 0 {
+        let start = end.saturating_sub(chunk.len() as u64);
+        let part = &mut chunk[..(end - start) as usize];
+        file.read_exact_at(part, start)?;
+        if let Some(at) = part.iter().rposition(|b| *b == b'\n') {
+            return Ok(start + at as u64 + 1);
+        }
+        end = start;
+    }
+    Ok(0)
+}
+
 impl PendingAnswerStore for AnswerFiles {
     fn answers(&self) -> Result<Vec<PendingAnswer>, ToolError> {
         let path = self.path();
@@ -169,9 +186,20 @@ impl PendingAnswerStore for AnswerFiles {
             if len > 0 {
                 let mut last = [0u8; 1];
                 file.read_exact_at(&mut last, len - 1)?;
-                // A torn last line stays one unreadable line of its own.
                 if last[0] != b'\n' {
-                    bytes.push(b'\n');
+                    let start = tail_start(&file, len)?;
+                    let mut tail = vec![0u8; (len - start) as usize];
+                    file.read_exact_at(&mut tail, start)?;
+                    if self::answer(&tail).is_some() {
+                        // A complete answer missing only its newline (a write
+                        // killed before it ended) is cut, so it never becomes
+                        // readable once this line ends it.
+                        file.set_len(start)?;
+                        before = Some(start);
+                    } else {
+                        // A torn last line stays one unreadable line of its own.
+                        bytes.push(b'\n');
+                    }
                 }
             }
             bytes.extend_from_slice(line(answer).as_bytes());

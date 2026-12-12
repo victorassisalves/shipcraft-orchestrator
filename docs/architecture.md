@@ -1,6 +1,6 @@
 # Architecture
 
-The blueprint is `architecture/blueprint.toml`. The tests in `crates/orq-arch` read it and every crate manifest, and CI fails when they disagree. This page explains it.
+The blueprint is `architecture/blueprint.toml`. The tests in `crates/orq-arch` read it, every crate manifest and the crates' sources, and CI fails when they disagree. This page explains it.
 
 ## Layers
 
@@ -21,6 +21,9 @@ The core reaches the outside world only through ports: version control and hosti
 
 - The core has no crates.io dependency unless the blueprint's `external` list names it.
 - Every crate is in exactly one layer. A new crate is added to the blueprint in the PR that creates it.
+- A crate uses a crate of its own layer only when its layer lists itself in `may_depend_on`. No layer does, so no adapter depends on another adapter (item 074, ADR-011, the ADR-004 amendment).
+- The core's sources use no `std::env`, `std::fs`, `std::io`, `std::net`, `std::os`, `std::process` or `std::thread`, no `std::time::Instant` or `std::time::SystemTime`, and no print macro or `dbg!`: the core reaches the outside only through ports (item 074, ADR-012, the ADR-004 amendment).
+- Tests live in each crate's `tests/` folder, never in `src/`, where the Shipcraft lock would not see them (item 074, the ADR-004 amendment).
 - An entry point adds no behavior. If two entry points would need the same logic, it belongs in the core.
 - Sessions the pipeline starts never receive the control interface (command line with write commands, MCP server); enforced for the agent sessions by the agent adapter's argv since item 044.
 - State changes only on a durable fact. An agent's message is not a fact.

@@ -6,14 +6,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use orq_arch::{Layer, violations};
 use toml::Table;
-
-struct Layer {
-    crates: BTreeSet<String>,
-    may_depend_on: BTreeSet<String>,
-    /// `None`: no limit on crates.io dependencies.
-    external: Option<BTreeSet<String>>,
-}
 
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -102,77 +96,6 @@ fn workspace_crates(root: &Path) -> BTreeMap<String, BTreeSet<String>> {
         String::from_utf8_lossy(&output.stderr)
     );
     dependencies_from_metadata(&String::from_utf8(output.stdout).expect("UTF-8"))
-}
-
-fn violations(
-    layers: &BTreeMap<String, Layer>,
-    crates: &BTreeMap<String, BTreeSet<String>>,
-) -> Vec<String> {
-    let mut found = Vec::new();
-    let layer_of = |name: &str| {
-        layers
-            .iter()
-            .filter(|(_, layer)| layer.crates.contains(name))
-            .map(|(layer_name, _)| layer_name.as_str())
-            .collect::<Vec<_>>()
-    };
-
-    for (layer_name, layer) in layers {
-        for listed in &layer.crates {
-            if !crates.contains_key(listed) {
-                found.push(format!(
-                    "blueprint layer `{layer_name}` lists `{listed}`, which is not in crates/. \
-                     Fix: remove it from architecture/blueprint.toml or create the crate."
-                ));
-            }
-        }
-        for allowed in &layer.may_depend_on {
-            if !layers.contains_key(allowed) {
-                found.push(format!(
-                    "blueprint layer `{layer_name}` may depend on `{allowed}`, which is not a layer. \
-                     Fix: correct the name in architecture/blueprint.toml."
-                ));
-            }
-        }
-    }
-
-    for (name, dependencies) in crates {
-        let owners = layer_of(name);
-        let [owner] = owners.as_slice() else {
-            found.push(format!(
-                "crate `{name}` is in {} layers; it must be in exactly one. \
-                 Fix: list it under one layer's `crates` in architecture/blueprint.toml.",
-                owners.len()
-            ));
-            continue;
-        };
-        let layer = &layers[*owner];
-        for dependency in dependencies {
-            if crates.contains_key(dependency) {
-                let target = layer_of(dependency);
-                let allowed = target
-                    .iter()
-                    .all(|t| t == owner || layer.may_depend_on.contains(*t));
-                if !allowed {
-                    found.push(format!(
-                        "`{name}` (layer `{owner}`) depends on `{dependency}` (layer `{}`), \
-                         which `{owner}` may not use. Fix: move the code behind a port in the \
-                         core, or change the blueprint with an ADR.",
-                        target.join(", ")
-                    ));
-                }
-            } else if let Some(external) = &layer.external
-                && !external.contains(dependency)
-            {
-                found.push(format!(
-                    "`{name}` (layer `{owner}`) depends on the external crate `{dependency}`, \
-                     which is not in the layer's `external` list. Fix: keep it in an adapter, \
-                     or add it to the list in architecture/blueprint.toml with the reason in the PR."
-                ));
-            }
-        }
-    }
-    found
 }
 
 #[test]
@@ -307,4 +230,67 @@ fn a_build_dependency_counts_and_a_dev_dependency_does_not() {
     let found = violations(&fixture(), &dependencies_from_metadata(&json));
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(found[0].contains("external crate `cc`"));
+}
+
+fn layered() -> BTreeMap<String, Layer> {
+    BTreeMap::from([
+        (
+            "core".to_owned(),
+            layer(&["core-a", "core-b"], &[], Some(&[])),
+        ),
+        (
+            "adapters".to_owned(),
+            layer(&["adapter-a", "adapter-b"], &["core"], None),
+        ),
+        (
+            "shared".to_owned(),
+            layer(&["shared-a", "shared-b"], &["core", "shared"], None),
+        ),
+        (
+            "entry".to_owned(),
+            layer(&["cli"], &["core", "adapters", "shared"], None),
+        ),
+    ])
+}
+
+fn same_layer(name: &str, layer: &str, dependency: &str) -> String {
+    format!(
+        "`{name}` (layer `{layer}`) depends on `{dependency}`, a crate of its own layer, \
+         which `{layer}` may not use. Fix: move the shared code into a layer both may use, \
+         or list `{layer}` in its own `may_depend_on` in architecture/blueprint.toml with an ADR."
+    )
+}
+
+#[test]
+fn an_adapter_depending_on_another_adapter_is_refused() {
+    let crates = crates_of(&[
+        ("core-a", &[]),
+        ("core-b", &[]),
+        ("adapter-a", &["core-a", "adapter-b", "serde_json"]),
+        ("adapter-b", &["core-a"]),
+        ("shared-a", &[]),
+        ("shared-b", &[]),
+        ("cli", &["adapter-a", "adapter-b", "core-a", "shared-a"]),
+    ]);
+    assert_eq!(
+        violations(&layered(), &crates),
+        vec![same_layer("adapter-a", "adapters", "adapter-b")]
+    );
+}
+
+#[test]
+fn a_layer_uses_its_own_crates_only_when_it_lists_itself() {
+    let crates = crates_of(&[
+        ("core-a", &["core-b"]),
+        ("core-b", &[]),
+        ("adapter-a", &["core-a"]),
+        ("adapter-b", &[]),
+        ("shared-a", &["shared-b", "core-a"]),
+        ("shared-b", &[]),
+        ("cli", &["shared-b"]),
+    ]);
+    assert_eq!(
+        violations(&layered(), &crates),
+        vec![same_layer("core-a", "core", "core-b")]
+    );
 }

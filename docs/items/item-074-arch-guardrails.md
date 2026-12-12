@@ -119,6 +119,7 @@ Input: `(path, text)` pairs. Output: for each pair in input order, up to two mes
 
 ## Limits and open points for later items (not tested here)
 
+- PR 121 review, Blocking 1: absolute `::std` groups and paths must be refused like `std`; a leading `::` before `std` counts as `std` under the Behavior rule.
 - L1: `Path` methods that touch the file system (`exists`, `is_file`, `canonicalize`, `metadata`, `read_dir`) are not refused: they name no `std::fs`. A text method-name ban would also refuse the port call `evidence.is_file(&path)` (`crates/orq-core/src/pending.rs:449`), which calls the port trait's own `is_file` (`pending.rs:160`). A check on resolved paths, such as clippy's `disallowed-methods`, would not (Choices, 3).
 - L2: aliases escape the scan: `use std as s;`, `use std::time; time::Instant::now()`, or a macro that expands to a refused path.
 - L3: string literals and `/* */` comments are read as code, so a refused path inside them counts, and a `//` inside a string literal cuts the rest of that line. `orq-core/src` has neither today (fact 3); a later false refusal is fixed by rewording the text.

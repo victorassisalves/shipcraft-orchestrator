@@ -213,7 +213,13 @@ fn group_paths(code: &str) -> Vec<String> {
             .take_while(|(_, c)| is_path_char(*c))
             .last()
             .map_or(at, |(i, _)| i);
-        let prefix = code[start..at].trim_start_matches(':');
+        // A leading `::` counts as nothing (`::std` is `std`); the code text joins it to the
+        // `use` keyword before it (`use ::std::{` reads `use::std::{`), so that keyword goes too.
+        let path = &code[start..at];
+        let prefix = path
+            .strip_prefix("use::")
+            .unwrap_or(path)
+            .trim_start_matches(':');
         if prefix == "std" || prefix.starts_with("std::") {
             group_items(prefix, &code[at + 3..], &mut paths);
         }

@@ -15,7 +15,7 @@
 use orq_core::{
     AttemptEnd, AttemptKey, AttemptResult, AttemptStart, Clock, FixReason, ITEM_LOCK_POLL,
     ITEM_LOCK_TRIES, ItemRun, Journal, JournalRead, JournalRow, MergeRow, Phase, Role, RunHolder,
-    RunLock, SessionEnd, Sha, Timestamp, Tokens, ToolError,
+    RunLock, SessionEnd, Sha, Timestamp, Tokens, ToolError, WallClock,
 };
 use orq_platform::{OpenFlags, links};
 use serde_json::{Map, Value, json};
@@ -71,12 +71,18 @@ pub struct JournalFiles {
     clock: Arc<dyn Clock + Send + Sync>,
 }
 
-/// The clock `new` gives: it sleeps the thread.
-struct ThreadClock;
+/// The `Clock` and `WallClock` ports of the system.
+pub struct SystemClock;
 
-impl Clock for ThreadClock {
+impl Clock for SystemClock {
     fn sleep(&self, duration: Duration) {
         std::thread::sleep(duration);
+    }
+}
+
+impl WallClock for SystemClock {
+    fn now(&self) -> Timestamp {
+        system_now()
     }
 }
 
@@ -84,7 +90,7 @@ impl Default for JournalFiles {
     fn default() -> JournalFiles {
         JournalFiles {
             state: Mutex::default(),
-            clock: Arc::new(ThreadClock),
+            clock: Arc::new(SystemClock),
         }
     }
 }
@@ -202,7 +208,7 @@ fn write_line(opened: &Opened, value: &Value) -> Result<Result<(), ToolError>, T
         .map_err(|e| append_error(format!("cannot sync {shown}: {e}"))))
 }
 
-/// Item 065: the system clock as Unix milliseconds, 0 before 1970, as the CLI's clock reads it.
+/// Item 065: the system clock as Unix milliseconds, 0 before 1970, as `SystemClock` reads it.
 fn system_now() -> Timestamp {
     let millis = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

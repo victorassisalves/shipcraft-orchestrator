@@ -6,11 +6,10 @@ use orq_adapter_agent::SESSION_MARKER;
 use orq_adapter_item_files::QueueFile;
 use orq_adapter_journal::AnswerFiles;
 use orq_core::{
-    ANSWER_SCHEMA, ANSWER_VERSION, PendingAnswerStore, PendingChoice, QueueSource, Refusal,
-    WallClock, pending_answer, pending_answer_session_refusal, pending_answer_store_refusal,
-    pending_answered_text, pending_view,
+    PendingAnswerStore, PendingChoice, QueueSource, Refusal, WallClock, pending_answer,
+    pending_answer_session_refusal, pending_answer_store_refusal, pending_answered_text,
+    pending_view,
 };
-use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -43,12 +42,12 @@ pub(crate) fn answer(args: &[String]) -> ExitCode {
     }
     // The clock is read before the view: a run that takes the item lock after the view
     // records a `since` not older than this answer, so it spends a `retry`.
-    let at = crate::SystemClock.now();
+    let at = orq_adapter_journal::SystemClock.now();
     let view = crate::queue_view(&spec);
     let program = std::env::current_exe()
         .and_then(std::fs::canonicalize)
         .unwrap_or_else(|_| PathBuf::from("orq"));
-    let pending = pending_view(&spec, &view, &crate::pending::EvidenceFiles, &program);
+    let pending = pending_view(&spec, &view, &orq_app::EvidenceFiles, &program);
     let answer = match pending_answer(&pending, id, choice, at) {
         Ok(answer) => answer,
         Err(refusal) => return refuse(&refusal),
@@ -58,13 +57,7 @@ pub(crate) fn answer(args: &[String]) -> ExitCode {
     }
     let text = pending_answered_text(&answer);
     if json {
-        crate::show_json(&json!({
-            "schema": ANSWER_SCHEMA,
-            "version": ANSWER_VERSION,
-            "file": pending.file().display().to_string(),
-            "answer": crate::pending::answer_json(&answer),
-            "text": text,
-        }));
+        crate::show_json(&orq_app::json::answer_document(&pending, &answer, &text));
     } else {
         crate::show(text);
     }

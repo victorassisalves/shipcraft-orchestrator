@@ -132,6 +132,28 @@ fn answers_append_one_line_each_and_reads_skip_what_they_cannot_read() {
     assert_eq!(store.answers(), Ok(vec![a1(), a2(), a3, a4]));
 }
 #[test]
+fn an_unterminated_complete_answer_never_becomes_readable() {
+    let c = Case::new();
+    let f = c.folder();
+    let p = f.join(PENDING_ANSWERS_FILE);
+    let store = AnswerFiles::new(&f);
+    let a1 = PendingAnswer::new("p1/901/no_rows", None, PendingChoice::Retry, t(A));
+    let a2 = PendingAnswer::new("p1/902/no_rows", None, PendingChoice::Hold, t(A1));
+    fs::create_dir(&f).unwrap();
+    fs::write(&p, value(&a1, "retry").to_string()).unwrap();
+    assert_eq!(store.answers(), Ok(vec![]));
+
+    assert_eq!(store.append(&a2), Ok(()));
+    assert_eq!(store.answers(), Ok(vec![a2]));
+    let bytes = fs::read(&p).unwrap();
+    assert!(bytes.ends_with(b"\n"));
+    assert!(
+        !bytes
+            .windows(a1.id().len())
+            .any(|part| part == a1.id().as_bytes())
+    );
+}
+#[test]
 fn append_refuses_while_another_holds_the_lock() {
     let c = Case::new();
     let f = c.folder();

@@ -2,7 +2,7 @@
 
 Takes a ready item to merge through the [Shipcraft](https://github.com/victorassisalves/shipcraft) flow: spec, RED, GREEN, PR, CI, review and merge. Code owns the queue and the state; a model is called only for judgement.
 
-Status: version 0.10.0, an early pilot. `orq run` takes one item to merge (0.1 Pilot), and `orq queue` runs a queue of items within limits (0.2 Flow, in progress). See `docs/roadmap.md`.
+Status: an early pilot. `orq --version` prints the version you run; the releases are in `CHANGELOG.md`. `orq run` takes one item to merge (0.1 Pilot), and `orq queue` runs a queue of items within limits (0.2 Flow, in progress). See `docs/roadmap.md`.
 
 ## Principles
 
@@ -17,11 +17,34 @@ Status: version 0.10.0, an early pilot. `orq run` takes one item to merge (0.1 P
 |---|---|
 | `crates/orq-core` | Item state machine, scheduler and ports. No git hosting, agents or interface. |
 | `crates/orq-cli` | The `orq` command line, a thin adapter over the core. |
+| `crates/orq-adapter-*` | One crate per outside system: git, GitHub, Shipcraft, the agents, item files, the journal and notices. |
 | `crates/orq-arch` | Architecture tests that enforce the blueprint. |
 | `architecture/blueprint.toml` | Layers, their crates and what each may depend on. |
 | `docs/architecture.md` | The blueprint explained, and how to change it. |
 
 `orq` is a working name for the command.
+
+## Commands
+
+These are the commands `orq` has today. Their lines and exit codes are in `docs/specs/spec-04-cli.md`.
+
+- `orq run <project> <item>` takes one item through the pipeline. Its flags:
+  - `--dry-run` prints the item's lane and the project's roles, and starts no session.
+  - `--worktree` runs the item in its own git worktree, `<main checkout>.orq/item-<id>`.
+  - `--pack` gives each session a context pack.
+  - `--draft` starts a draft GREEN beside the RED (a trial; see below).
+  - `--ci-cap=<n>` and `--review-cap=<n>` set the fix round caps, 1 to 5, default 2.
+  - `--merge-wait=<minutes>` stops the merge wait after that many minutes, 0 to 10080. By default there is no limit.
+  - `--notify=<program>` runs a program of yours at a cap, when the merge wait starts and at its limit.
+  - `--queue=<file>` takes the slots of a queue file. `orq queue` passes it for you.
+- `orq queue <file> [--once]` runs the queue file's Now items within its limits.
+- `orq status <file> [--json]` shows what runs, what waits and why. It is read-only.
+- `orq pending <file> [--json]` lists what waits for a person, with the evidence to decide. It is read-only.
+- `orq answer <file> <id> retry|hold` answers one entry of `orq pending`.
+- `orq report <project> [<item>] [--json]` prints attempts, fix rounds, time, tokens and known cost per item.
+- `orq --version` prints the version.
+
+`orq doctor` is in the spec but not delivered yet.
 
 ## Queue
 
@@ -97,10 +120,14 @@ Run the queue in a terminal that stays open, under `tmux` or `screen`, or under 
 ```sh
 tmux new -s orq 'orq queue ~/queues/queue.toml'   # or: nohup orq queue ~/queues/queue.toml >> ~/queues/queue.out 2>&1 &
 orq status ~/queues/queue.toml                    # read-only view: what runs, what waits and why
+orq pending ~/queues/queue.toml                   # read-only: what waits for a person, with its id and evidence
+orq answer ~/queues/queue.toml <id> retry         # or hold: keep the entry waiting
 tail -f ~/queues/queue.toml.orq/logs/app-001.log   # one item's output
 ```
 
 `orq queue ~/queues/queue.toml --once` plans once and waits for what it started. Exit 0 says only that nothing is left to start: read each item's log to see how it ended. Ctrl-C stops new starts and leaves the children running; a new `orq queue` counts them and does not start them twice. Before a fresh item starts, the queue fetches `origin`'s `main`; when the local `main` is behind, it waits for you to run `git -C <project> pull --ff-only`.
+
+Not every entry takes `retry`: `orq pending` names the action each one expects. `retry` lets `orq queue` start the item once more; `hold` keeps it waiting until a new journal row gives the entry a new id. When the file's run flags carry `--notify=<program>`, `orq queue` also runs `<program> pending <id>` once for each new wait that `orq pending` lists.
 
 ## Draft beside the RED (trial)
 

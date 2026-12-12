@@ -29,7 +29,7 @@ Open decisions for Victor (the orchestrating session took them as above; each is
 The file is `docs/items/item-093-refusal-kinds-and-rules.md`, so the branch is `item/093-refusal-kinds-and-rules`. Run it with plain `orq run`, or a queue entry without `--draft`, from main once items 078 and 080 have merged and the pre-RED gate (Process) has amended this file if it had to.
 
 Sources:
-- AGENTS.md, `.shipcraft/briefs/red.md` and `green.md`; ADR-012 and its amendments, the third of them committed with item 080 (`adr-012-amendment-app-split.md`, item 080's Appendix A); item 080's doc (the split, choice 2).
+- AGENTS.md, `.shipcraft/briefs/red.md` and `green.md`; ADR-012 and its amendments, the third of them committed with item 080 (`adr-012-amendment-orq-app.md`, item 080's Appendix A); item 080's doc (the split, choice 2).
 - Items 082 (the codes, `why()` and `next()`, `refusal_codes.rs`, `queue_refusal_codes.rs`), 078 (`COMMAND_DEADLINE`), 073, 029 and 069 (the session refusals), 020 and 070 (`--notify`), 026 and 027 (`--queue` and the item lock), 049 and 050 (`--draft`), 052 (the card gate), 057 (argv), 074, 075, 084 and 091 (layers, panic block, OS-specific scan).
 - Code read at 1ce31c3: `crates/orq-core/src/lib.rs:295-470`, every `.with_code(` in `crates/*/src` (14 sites: `orq-core`'s `pending.rs` 4 and `numbers.rs` 5, `orq-adapter-item-files`'s `queue_file.rs` 4, `orq-cli`'s `argv.rs` 1), `crates/orq-cli/src/main.rs:628-975` and 1637-1680, `answer.rs`, `crates/orq-adapter-notify/src/lib.rs:82-99`.
 
@@ -77,7 +77,7 @@ Estimated at 1ce31c3 from the code that moves (no prototype; the pre-RED gate me
 
 ### Docs (in the GREEN commit)
 
-- `docs/adr/adr-012-amendment-app-split.md`'s "Implementation at main" line names item 093 as implemented; ADR-012's line gains "item 093 made the refusal code an enum and moved the safety rules". `docs/architecture.md`'s paragraph under Planned layers drops "and checks the `ORQ_SESSION`, `--notify` and `--queue` refusals". Each found by its text; if a text differs, the GREEN stops and reports.
+- `docs/adr/adr-012-amendment-orq-app.md`'s "Implementation at main" line names item 093 as implemented; ADR-012's line gains "item 093 made the refusal code an enum and moved the safety rules". `docs/architecture.md`'s paragraph under Planned layers drops "and checks the `ORQ_SESSION`, `--notify` and `--queue` refusals". Each found by its text; if a text differs, the GREEN stops and reports.
 
 ## Frozen interface
 

@@ -30,8 +30,18 @@ jobs:
 
   test:
     # Includes the architecture tests (crates/orq-arch).
-    name: test
-    runs-on: ubuntu-latest
+    # macOS and Linux are fully supported and run the whole suite (ADR-011).
+    # The Linux job keeps the check name `test`; macOS reports `test-macos`.
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            name: test
+          - os: macos-latest
+            name: test-macos
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -39,5 +49,36 @@ jobs:
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@nextest
+      # Workaround: the macOS runner's git starts background auto-maintenance
+      # after the fixtures' commits, and its .git/objects/maintenance.lock comes
+      # and goes while the orq-cli status tests compare folder snapshots. The
+      # fixtures replace HOME and drop GIT_*, so only the system config reaches
+      # them. The lasting fix is the fixtures turning maintenance off (follow-up).
+      - name: Turn off git auto-maintenance
+        run: |
+          git=$(command -v git)
+          "$git" config --system maintenance.auto false || sudo "$git" config --system maintenance.auto false
+          "$git" config --show-origin --get maintenance.auto
       - name: Test
         run: cargo nextest run --workspace --locked --profile shipcraft
+
+  windows-core:
+    # ADR-011 stage 1: the workspace does not compile on Windows yet (its
+    # adapters use std::os::unix), so this job checks and tests orq-core only.
+    # Planned item 077 adds `cargo check --workspace` here.
+    name: windows-core
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Keep line endings as committed
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: Check orq-core
+        run: cargo check -p orq-core --locked
+      # Stage 1 gates on the compile check only (ADR-011). The orq-core tests
+      # do not pass on Windows yet: product code builds paths with Path::join
+      # ('\' on Windows) where the tests expect '/'. A planned item fixes that
+      # and adds `cargo test -p orq-core --locked` here.

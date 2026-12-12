@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.42.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.41.0...shipcraft-orchestrator-v0.42.0) (2026-12-12)
+
+
+### Features
+
+* item 078, one command runner gives git, gh and shipcraft a deadline and a cancel, and a deadline is a refusal with the code `command_deadline` (plan P4) ([#137](https://github.com/victorassisalves/shipcraft-orchestrator/issues/137)) ([73edd05](https://github.com/victorassisalves/shipcraft-orchestrator/commit/73edd050d1dee7db6536ea59fe1e962852af301c))
+* item 079, `orq run` reports its steps as typed `RunEvent`s, printed byte for byte as today, and the six run-state statics leave `orq-cli` (plan A1) ([#139](https://github.com/victorassisalves/shipcraft-orchestrator/issues/139)) ([a45e8a4](https://github.com/victorassisalves/shipcraft-orchestrator/commit/a45e8a4ec4d5f5100aeb3faf6d53fe3ebfbcca07))
+* item 080, the application layer crate `orq-app` exists, builds the `orq-status`, `orq-pending`, `orq-error` and `orq-answer` documents byte for byte as today, holds the pending evidence reader, and the system clock moves to the journal adapter (plan A2, part 1 of 4) ([#140](https://github.com/victorassisalves/shipcraft-orchestrator/issues/140)) ([acabf44](https://github.com/victorassisalves/shipcraft-orchestrator/commit/acabf446920f2c6cf0dbf0cf9edb63dcd1e640a9))
+* item 093, a refusal holds its code as the enum `RefusalCode` and its `why` and `next` as fields, and the safety rules of `orq run`, `orq queue` and `orq answer` move to `orq-app` (plan A2, part 2 of 4) ([#141](https://github.com/victorassisalves/shipcraft-orchestrator/issues/141)) ([54cdbaa](https://github.com/victorassisalves/shipcraft-orchestrator/commit/54cdbaaf50d9f5d4397508f3ffbc9e4ea1b29ef9))
+* item 094, the read use cases `status`, `pending`, `answer` and `report` move to `orq-app` with their wiring and the answer filter, and `orq-app` builds the `orq-report` document byte for byte as today (plan A2, part 3 of 4) ([#142](https://github.com/victorassisalves/shipcraft-orchestrator/issues/142)) ([135f540](https://github.com/victorassisalves/shipcraft-orchestrator/commit/135f540973bf04648e67e72e11734bbebf5f0142))
+* item 095, the `orq run` use case moves to `orq-app`, which holds the run's state and picks the interrupt refusal through a run handle the signal watcher calls (plan A2, part 4 of 5) ([#143](https://github.com/victorassisalves/shipcraft-orchestrator/issues/143)) ([ce836d1](https://github.com/victorassisalves/shipcraft-orchestrator/commit/ce836d138eb992b863e0adccd3733a0be8afda47))
+
 ## [0.41.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.40.0...shipcraft-orchestrator-v0.41.0) (2026-12-12)
 
 

@@ -430,17 +430,17 @@ impl Tree<'_, '_> {
             let timed_out = error.timed_out();
             match error {
                 // Item 078: a deadline usually leaves the worktree made, as a failed hook.
-                ToolError::Failed { what, detail } | ToolError::TimedOut { what, detail } => {
-                    crate::deadline_coded(
-                        timed_out,
-                        Refusal::new(
-                            "orq",
-                            &format!("{} failed", clean(&what)),
-                            &clean(&detail),
-                            &self.made(&clean(&what), from.is_some()),
-                        ),
-                    )
-                }
+                ToolError::Failed { what, detail }
+                | ToolError::TimedOut { what, detail }
+                | ToolError::Cancelled { what, detail } => crate::deadline_coded(
+                    timed_out,
+                    Refusal::new(
+                        "orq",
+                        &format!("{} failed", clean(&what)),
+                        &clean(&detail),
+                        &self.made(&clean(&what), from.is_some()),
+                    ),
+                ),
                 other => before.tool(other),
             }
         })?;

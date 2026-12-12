@@ -761,7 +761,9 @@ fn set_aside_line(saved: Option<Sha>, report: &str, progress: &mut dyn FnMut(&Ru
 /// W11's Why: `<what>: <detail>`.
 fn restore_why(error: &ToolError) -> String {
     match error {
-        ToolError::Failed { what, detail } | ToolError::TimedOut { what, detail } => {
+        ToolError::Failed { what, detail }
+        | ToolError::TimedOut { what, detail }
+        | ToolError::Cancelled { what, detail } => {
             format!("{what}: {}", safe(detail))
         }
         other => error_detail(other),

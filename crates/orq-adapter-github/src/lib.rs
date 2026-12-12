@@ -37,9 +37,11 @@ pub struct GhCli {
     program: PathBuf,
     /// `None`: orq's own environment, read when a child starts.
     environment: Option<Vec<(OsString, OsString)>>,
-    /// Item 055: once set, no gh starts; the calling thread parks instead (item 081: a
-    /// cancel, `with_stop`'s or `with_cancel`'s).
+    /// Item 055: once set, no gh starts (item 081: a cancel, `with_stop`'s or
+    /// `with_cancel`'s).
     stop: Option<Cancel>,
+    /// Item 096: `with_cancel`'s cancelled call returns `Cancelled`; `with_stop`'s parks.
+    returns: bool,
     /// Item 078: the deadline of every gh call.
     deadline: Duration,
 }
@@ -53,16 +55,32 @@ impl GhCli {
 
     /// Item 055: once `stop` is set, every call that would start gh parks the calling thread
     /// for good instead, and no gh starts. The flag is read at each call. Only for a process
-    /// that ends after a cancel (orq run); a caller that lives on passes `with_cancel`, and the
-    /// cancelled call parks until item 096.
-    pub fn with_stop(self, stop: &'static AtomicBool) -> GhCli {
-        self.with_cancel(Cancel::watching(stop))
+    /// that ends after a cancel (orq run); a caller that lives on passes `with_cancel`.
+    pub fn with_stop(mut self, stop: &'static AtomicBool) -> GhCli {
+        self.stop = Some(Cancel::watching(stop));
+        self.returns = false;
+        self
     }
 
-    /// Item 081: `with_stop` over a cancel of the caller's.
+    /// Item 081: `with_stop` over a cancel of the caller's; item 096: a cancelled call
+    /// returns `Cancelled` instead of parking.
     pub fn with_cancel(mut self, cancel: Cancel) -> GhCli {
         self.stop = Some(cancel);
+        self.returns = true;
         self
+    }
+
+    /// Item 096: a cancelled call's error; parks for good under `with_stop`.
+    fn cancelled(&self, what: &str) -> ToolError {
+        if !self.returns {
+            loop {
+                std::thread::park();
+            }
+        }
+        ToolError::Cancelled {
+            what: what.into(),
+            detail: "cancelled".into(),
+        }
     }
 
     /// `gh` from PATH, run in `project`; a missing one is `Missing { program: "gh" }`.
@@ -76,6 +94,7 @@ impl GhCli {
             program: program.to_owned(),
             environment: None,
             stop: None,
+            returns: false,
             deadline: SHORT_DEADLINE,
         }
     }
@@ -112,11 +131,9 @@ impl GhCli {
             Some(vars) => vars.clone(),
             None => std::env::vars_os().collect(),
         };
-        // Item 055: after the signal no gh starts; the process then ends.
+        // Item 055: after the signal no gh starts.
         if self.stop.as_ref().is_some_and(Cancel::is_cancelled) {
-            loop {
-                std::thread::park();
-            }
+            return Err(self.cancelled(what));
         }
         let mut command = Command::new(&self.program);
         command.args(args).current_dir(&project).env_clear();
@@ -138,10 +155,8 @@ impl GhCli {
                 what: what.into(),
                 detail: deadline_detail(limits.deadline, &stdout, &stderr),
             }),
-            // Item 078: a stop during the call stopped gh; park as the gate does.
-            Ok(Ended::Cancelled) => loop {
-                std::thread::park();
-            },
+            // Item 078: a stop during the call stopped gh; end as the gate does.
+            Ok(Ended::Cancelled) => Err(self.cancelled(what)),
             Err(e) if e.kind() == ErrorKind::NotFound => Err(ToolError::Missing {
                 program: self.program.to_string_lossy().into_owned(),
             }),

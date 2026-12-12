@@ -558,7 +558,8 @@ pub enum ToolError {
         what: String,
         detail: String,
     },
-    /// Item 096: cancelled before or during the call; read as `Failed`.
+    /// Item 096: the run was cancelled before this call ran, or while it ran; read as
+    /// `Failed`.
     Cancelled {
         what: String,
         detail: String,
@@ -1341,8 +1342,10 @@ impl Stage<'_> {
 /// A failed `create_branch` (item 059): a `Failed` (or, item 078, `TimedOut`) switch that left `branch` checked out is
 /// refused after the branch; anything else, or a read that fails, before it.
 fn switch_refusal(error: ToolError, vcs: &dyn VcsRead, base: &str, branch: &str) -> Refusal {
-    let made = matches!(error, ToolError::Failed { .. } | ToolError::TimedOut { .. })
-        && vcs.current_branch().is_ok_and(|current| current == branch);
+    let made = matches!(
+        error,
+        ToolError::Failed { .. } | ToolError::TimedOut { .. } | ToolError::Cancelled { .. }
+    ) && vcs.current_branch().is_ok_and(|current| current == branch);
     if made {
         Stage::AfterBranch { base, branch }.tool(error)
     } else {

@@ -69,6 +69,9 @@ pub struct JournalFiles {
     state: Mutex<State>,
     /// What `acquire` sleeps on between its tries (item 035).
     clock: Arc<dyn Clock + Send + Sync>,
+    /// Item 096: once set, appends write nothing, the stores refuse and `release` ends the
+    /// open attempt first.
+    cancel: Option<orq_platform::Cancel>,
 }
 
 /// The `Clock` and `WallClock` ports of the system.
@@ -91,14 +94,37 @@ impl Default for JournalFiles {
         JournalFiles {
             state: Mutex::default(),
             clock: Arc::new(SystemClock),
+            cancel: None,
         }
     }
 }
 
 impl JournalFiles {
-    /// Item 096: supplies the run cancellation token.
-    pub fn with_cancel(self, _cancel: orq_platform::Cancel) -> JournalFiles {
-        self
+    /// Item 096: once cancelled, appends write nothing, the stores refuse and `release` ends
+    /// the open attempt first.
+    pub fn with_cancel(self, cancel: orq_platform::Cancel) -> JournalFiles {
+        JournalFiles {
+            cancel: Some(cancel),
+            ..self
+        }
+    }
+
+    /// Item 096: whether the run's cancel is set.
+    fn cancelled(&self) -> bool {
+        self.cancel
+            .as_ref()
+            .is_some_and(orq_platform::Cancel::is_cancelled)
+    }
+
+    /// Item 096: a store's refusal once the run's cancel is set.
+    fn store_gate(&self, what: &str) -> Result<(), ToolError> {
+        if self.cancelled() {
+            return Err(ToolError::Cancelled {
+                what: what.into(),
+                detail: "cancelled".into(),
+            });
+        }
+        Ok(())
     }
 
     pub fn new() -> JournalFiles {
@@ -619,7 +645,7 @@ impl Journal for JournalFiles {
 
     fn append(&self, row: &JournalRow) -> Result<(), ToolError> {
         let mut state = self.state();
-        if state.closed {
+        if state.closed || self.cancelled() {
             return Ok(());
         }
         write_row(&mut state, row)
@@ -628,7 +654,7 @@ impl Journal for JournalFiles {
     /// Item 065: one `merged` line per item, stamped with the system clock.
     fn append_merge(&self, run: &ItemRun) -> Result<(), ToolError> {
         let mut state = self.state();
-        if state.closed {
+        if state.closed || self.cancelled() {
             return Ok(());
         }
         let Some(opened) = &state.journal else {
@@ -752,6 +778,10 @@ impl RunLock for JournalFiles {
     }
 
     fn release(&self) {
+        // Item 096: a cancelled run's attempt ends as `interrupted` before the lock is free.
+        if self.cancelled() {
+            self.end_open_attempt(system_now());
+        }
         if let Some(file) = self.state().lock.take() {
             release_file(file);
         }
@@ -789,6 +819,7 @@ impl orq_core::PackStore for JournalFiles {
         item: &str,
         pack: &orq_core::Pack,
     ) -> Result<PathBuf, ToolError> {
+        self.store_gate("pack")?;
         if let Some(detail) = bad_item_id(item) {
             return Err(pack_error(detail));
         }
@@ -927,6 +958,7 @@ impl orq_core::WrongTestStore for JournalFiles {
         item: &str,
         attempt: u32,
     ) -> Result<PathBuf, ToolError> {
+        self.store_gate(orq_core::WRONG_TEST_FILE)?;
         let failed = |detail: String| ToolError::Failed {
             what: orq_core::WRONG_TEST_FILE.into(),
             detail,
@@ -1021,6 +1053,7 @@ impl orq_core::ReadingsStore for JournalFiles {
         attempt: u32,
         text: &str,
     ) -> Result<PathBuf, ToolError> {
+        self.store_gate(orq_core::READINGS_FILE)?;
         let failed = |detail: String| ToolError::Failed {
             what: orq_core::READINGS_FILE.into(),
             detail,

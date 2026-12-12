@@ -1200,8 +1200,13 @@ impl Wait<'_> {
                         _ => {}
                     }
                 }
-                // Item 078: a read past its deadline counts as a failed one.
-                Err(ToolError::Failed { what, detail } | ToolError::TimedOut { what, detail }) => {
+                // Item 078: a read past its deadline counts as a failed one; item 096: so does a
+                // cancelled read.
+                Err(
+                    ToolError::Failed { what, detail }
+                    | ToolError::TimedOut { what, detail }
+                    | ToolError::Cancelled { what, detail },
+                ) => {
                     failed += 1;
                     let (what, detail) = (safe(&what), safe(&detail));
                     if failed >= FAILED_READS {

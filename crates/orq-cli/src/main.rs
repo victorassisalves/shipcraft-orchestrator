@@ -616,7 +616,6 @@ fn cap_value(text: &str) -> Option<u8> {
     }
 }
 
-/// `--merge-wait`: one to five ASCII digits, 0 to 10080 (item 020).
 /// Stores a flag's value once; a second one, or a bad one, is a usage error.
 fn once<T>(slot: &mut Option<T>, value: Option<T>) -> Result<(), ()> {
     match (slot.is_some(), value) {

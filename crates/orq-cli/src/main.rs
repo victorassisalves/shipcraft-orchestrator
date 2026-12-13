@@ -1,6 +1,6 @@
 //! `orq`: the command line entry point (ADR-004). `main` decodes argv and dispatches
-//! `--version`, `run`, `report`, `status`, `queue`, `pending` (in `pending.rs`) and
-//! `answer` (in `answer.rs`); anything else prints the usage line and exits 2.
+//! `--version`, `run`, `report`, `status`, `queue`, `pending` (in `pending.rs`),
+//! `answer` (in `answer.rs`) and `watch` (in `watch.rs`); anything else prints the usage line and exits 2.
 //!
 //! It reads argv, calls `orq-app`'s use cases, prints their results and picks the exit code
 //! (ADR-012; items 080 and 093 to 097); of this workspace's crates it depends only on
@@ -52,6 +52,7 @@ use std::time::Duration;
 mod answer;
 mod argv;
 mod pending;
+mod watch;
 
 const USAGE: &str = "orq: usage: orq run <project> <item> [--dry-run] | orq --version";
 /// `orq report`'s own usage line (item 019); `USAGE` stays as it is.
@@ -419,6 +420,7 @@ fn main() -> ExitCode {
         Some("queue") => queue(&args[1..]),
         Some("pending") => pending::pending(&args[1..]),
         Some("answer") => answer::answer(&args[1..]),
+        Some("watch") => watch::watch(&args[1..]),
         _ => usage(),
     }
 }
@@ -614,13 +616,13 @@ pub(crate) fn usage_error(command: &str, json: bool, line: &str) -> ExitCode {
 }
 
 /// Item 082: `value` as pretty JSON on stdout, as `show` writes.
-fn show_json(value: &Value) {
+pub(crate) fn show_json(value: &Value) {
     show(serde_json::to_string_pretty(value).unwrap_or_default());
 }
 
 /// Writes `text` and a newline to stdout under its lock and flushes it. A failed write is
 /// ignored, as item 019 does for `orq report` (item 063).
-fn show(text: impl std::fmt::Display) {
+pub(crate) fn show(text: impl std::fmt::Display) {
     use std::io::Write as _;
     let mut out = std::io::stdout().lock();
     let _ = writeln!(out, "{text}");

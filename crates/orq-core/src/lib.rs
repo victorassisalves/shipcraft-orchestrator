@@ -316,9 +316,9 @@ pub mod refusal_code {
     pub const ANSWER_ID_UNKNOWN: &str = "answer_id_unknown";
     pub const ANSWER_CHOICE_NOT_TAKEN: &str = "answer_choice_not_taken";
     pub const COMMAND_DEADLINE: &str = "command_deadline";
-    /// Item 117: a project not named by the queue file.
+    /// Item 117: `orq watch` names a project its queue file does not name.
     pub const WATCH_PROJECT_UNKNOWN: &str = "watch_project_unknown";
-    /// Item 117: an events folder cannot be read safely.
+    /// Item 117: an item's events folder is a link, not a folder, or cannot be listed.
     pub const EVENTS_UNREADABLE: &str = "events_unreadable";
     /// The usage document's code (choice 7); no `Refusal` carries it.
     pub const USAGE: &str = "usage";
@@ -343,6 +343,8 @@ pub enum RefusalCode {
     AnswerIdUnknown,
     AnswerChoiceNotTaken,
     CommandDeadline,
+    WatchProjectUnknown,
+    EventsUnreadable,
 }
 impl RefusalCode {
     /// Every code, in the order of `refusal_code`'s constants.
@@ -363,6 +365,8 @@ impl RefusalCode {
         Self::AnswerIdUnknown,
         Self::AnswerChoiceNotTaken,
         Self::CommandDeadline,
+        Self::WatchProjectUnknown,
+        Self::EventsUnreadable,
     ];
     /// The code's name: the `refusal_code` constant of the same name.
     pub fn as_str(self) -> &'static str {
@@ -383,6 +387,8 @@ impl RefusalCode {
             Self::AnswerIdUnknown => refusal_code::ANSWER_ID_UNKNOWN,
             Self::AnswerChoiceNotTaken => refusal_code::ANSWER_CHOICE_NOT_TAKEN,
             Self::CommandDeadline => refusal_code::COMMAND_DEADLINE,
+            Self::WatchProjectUnknown => refusal_code::WATCH_PROJECT_UNKNOWN,
+            Self::EventsUnreadable => refusal_code::EVENTS_UNREADABLE,
         }
     }
     /// The code named exactly `name`; `None` for any other text, `usage` included.
@@ -2951,6 +2957,6 @@ pub use draft::*;
 mod run_event;
 pub use run_event::*;
 
-/// Item 117: the watch document's schema and version.
+/// Item 117: `orq watch --json`'s document.
 pub const WATCH_SCHEMA: &str = "orq-watch";
 pub const WATCH_VERSION: u32 = 1;

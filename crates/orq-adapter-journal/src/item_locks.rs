@@ -1,13 +1,16 @@
 //! Item 027: the item locks of one queue file, as OS file locks on
 //! `<folder>/items/<project>-<id>.lock`, whose text names the holder's pid, the item and its
 //! areas. The text is kept after a release; the next take rewrites it whole.
+//! Item 098: beside them, `<folder>/steps/<project>-<id>.step` records the step of the run
+//! that holds the item lock; a take removes an earlier one.
 
 use orq_core::{
-    Areas, ItemHolder, ItemLockGuard, ItemLockState, ItemLockTake, ItemLocks, Timestamp, ToolError,
+    Areas, ItemHolder, ItemLockGuard, ItemLockState, ItemLockTake, ItemLocks, RunStep, Timestamp,
+    ToolError,
 };
 use serde_json::{Map, Value, json};
 use std::fs::{self, File, OpenOptions, TryLockError};
-use std::io::{ErrorKind, Read};
+use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 
 /// The holder line's schema version.
@@ -21,14 +24,50 @@ pub struct ItemLockFiles {
 }
 
 impl ItemLockFiles {
-    pub fn write_step(
-        &self,
-        _project: &str,
-        _id: &str,
-        _step: orq_core::RunStep,
-    ) -> Result<(), ToolError> {
-        Ok(())
+    /// Item 098: records `step` for the lock of `project`'s item `id` that this process
+    /// holds, in `<folder>/steps/<project>-<id>.step`, renamed over its name.
+    pub fn write_step(&self, project: &str, id: &str, step: RunStep) -> Result<(), ToolError> {
+        let step_failed = |detail: String| ToolError::Failed {
+            what: "item step".into(),
+            detail,
+        };
+        self.path(project, id).map_err(|e| match e {
+            ToolError::Failed { detail, .. } => step_failed(detail),
+            other => other,
+        })?;
+        let steps = self.steps();
+        orq_platform::links::real_root(&self.folder).map_err(step_failed)?;
+        match orq_platform::create_private_dir(&steps) {
+            Ok(()) => {}
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+            Err(e) => {
+                return Err(step_failed(format!(
+                    "cannot create {}: {e}",
+                    steps.display()
+                )));
+            }
+        }
+        orq_platform::links::real_root(&steps).map_err(step_failed)?;
+        let path = steps.join(format!("{project}-{id}.step"));
+        let tmp = steps.join(format!("{project}-{id}.step.tmp"));
+        let line = format!(
+            "{{\"v\":{VERSION},\"pid\":{},\"step\":\"{}\"}}\n",
+            std::process::id(),
+            step.name()
+        );
+        let written = orq_platform::open(
+            OpenOptions::new().write(true).create(true).truncate(true),
+            &tmp,
+            crate::NO_FOLLOW,
+        )
+        .and_then(|mut file| file.write_all(line.as_bytes()))
+        .and_then(|()| fs::rename(&tmp, &path));
+        written.map_err(|e| {
+            let _ = fs::remove_file(&tmp);
+            step_failed(format!("cannot write {}: {e}", path.display()))
+        })
     }
+
     /// Holds it; touches nothing. `folder`: `QueueSpec::folder()`, absolute (item 024).
     pub fn new(folder: &Path) -> ItemLockFiles {
         Self {
@@ -42,6 +81,10 @@ impl ItemLockFiles {
 
     fn items(&self) -> PathBuf {
         self.folder.join("items")
+    }
+
+    fn steps(&self) -> PathBuf {
+        self.folder.join("steps")
     }
 
     /// The checks shared by `take` and `probe`, then the lock file's path.
@@ -106,6 +149,32 @@ fn read_text(file: &File) -> Option<Vec<u8>> {
         .map(|_| text)
 }
 
+/// The step a step file's text records for `pid` (item 098).
+fn recorded_step(text: &[u8], pid: u32) -> Option<RunStep> {
+    if text.len() as u64 > MAX_TEXT {
+        return None;
+    }
+    let (b'\n', body) = text.split_last()? else {
+        return None;
+    };
+    if body.contains(&b'\n') || body.contains(&b'\r') {
+        return None;
+    }
+    let Ok(Value::Object(object)) = serde_json::from_slice::<Value>(body) else {
+        return None;
+    };
+    if object.len() != 3
+        || object.get("v").and_then(Value::as_u64) != Some(VERSION)
+        || object.get("pid").and_then(Value::as_u64) != Some(u64::from(pid))
+    {
+        return None;
+    }
+    object
+        .get("step")
+        .and_then(Value::as_str)
+        .and_then(RunStep::parse)
+}
+
 /// The holder a text names, when it is a line orq wrote for this `project` and `id`.
 fn holder(text: &[u8], project: &str, id: &str) -> Option<ItemHolder> {
     if text.len() as u64 > MAX_TEXT {
@@ -160,6 +229,17 @@ fn fields(object: &Map<String, Value>, project: &str, id: &str) -> Option<ItemHo
 }
 
 impl ItemLocks for ItemLockFiles {
+    fn step(&self, project: &str, id: &str, holder: &ItemHolder) -> Option<RunStep> {
+        self.path(project, id).ok()?;
+        let path = self.steps().join(format!("{project}-{id}.step"));
+        let file =
+            orq_platform::open(OpenOptions::new().read(true), &path, crate::NO_FOLLOW).ok()?;
+        if !file.metadata().ok()?.file_type().is_file() {
+            return None;
+        }
+        recorded_step(&read_text(&file)?, holder.pid())
+    }
+
     fn take(
         &self,
         project: &str,
@@ -249,6 +329,11 @@ impl ItemLocks for ItemLockFiles {
             let _ = file.set_len(0);
             let _ = file.unlock();
             return Err(failed(format!("cannot write {shown}: {e}")));
+        }
+        // Item 098: an earlier run's step is not this run's; a linked `steps/` is left alone.
+        let steps = self.steps();
+        if orq_platform::links::real_root(&steps).is_ok() {
+            let _ = fs::remove_file(steps.join(format!("{project}-{id}.step")));
         }
         let release = Box::new(move || {
             let _ = file.unlock();

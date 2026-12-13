@@ -67,6 +67,8 @@ pub struct RunChecked {
     /// and the run use case keeps it until the process exits once the run runs (items 027 and
     /// 100).
     pub item_lock: Option<ItemLockGuard>,
+    /// Item 098: the queue file's name of the project, the one its item lock is taken under.
+    pub(crate) queue_project: Option<String>,
 }
 
 /// The checks of a write `orq run`, in order: the agent session, `--draft`, `--queue`,
@@ -111,10 +113,12 @@ pub fn run_checks(request: &RunRequest<'_>, env: &Environment) -> Result<RunChec
         }
         None => None,
     };
+    let (queue, queue_project) = checked.map(|(spec, name, _)| (spec, name)).unzip();
     Ok(RunChecked {
-        queue: checked.map(|(spec, _, _)| spec),
+        queue,
         notifier,
         item_lock,
+        queue_project,
     })
 }
 

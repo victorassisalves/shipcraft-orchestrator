@@ -191,13 +191,20 @@ pub struct ItemStatus {
     merged: bool,
     /// Item 069: the answer that holds for this item.
     answer: Option<PendingAnswer>,
+    /// Item 098: the loaded item file's title.
+    title: Option<String>,
+    /// Item 098: the step its held item lock's holder recorded.
+    step: Option<crate::RunStep>,
 }
 impl ItemStatus {
+    /// Item 098: `ItemSpec::title()` of the item file the view loaded; `None` when it was
+    /// not loaded.
     pub fn title(&self) -> Option<&str> {
-        None
+        self.title.as_deref()
     }
+    /// Item 098: the step its held item lock's holder recorded; `None` otherwise.
     pub fn step(&self) -> Option<crate::RunStep> {
-        None
+        self.step
     }
     /// Only the id; every other fact empty.
     fn bare(id: &str) -> Self {
@@ -218,6 +225,8 @@ impl ItemStatus {
             card_gate: false,
             merged: false,
             answer: None,
+            title: None,
+            step: None,
         }
     }
     /// The item file's card; `DiscoveryCard::unread()` when the file cannot be loaded.
@@ -417,23 +426,19 @@ fn item_file_error(id: &str, e: &ItemError) -> String {
     }
 }
 
-/// Item lock of one id: `(state, error)`.
-fn probe_item_lock(
-    ports: &StatusPorts<'_>,
-    project: &str,
-    id: &str,
-) -> (Option<ItemLockState>, Option<String>) {
-    probe_lock(ports.item_locks, project, id)
-}
-
-fn probe_lock(
-    locks: &dyn ItemLocks,
-    project: &str,
-    id: &str,
-) -> (Option<ItemLockState>, Option<String>) {
-    match locks.probe(project, id) {
-        Ok(state) => (state, None),
-        Err(e) => (None, Some(tool(&e))),
+/// Item lock of one id, into `item`: its state or error and, for a held lock with a holder,
+/// the step that holder recorded (item 098).
+fn probe_lock(item: &mut ItemStatus, locks: &dyn ItemLocks, project: &str) {
+    match locks.probe(project, &item.id) {
+        Ok(state) => {
+            item.step = state
+                .as_ref()
+                .filter(|state| state.held())
+                .and_then(ItemLockState::holder)
+                .and_then(|holder| locks.step(project, &item.id, holder));
+            item.item_lock = state;
+        }
+        Err(e) => item.item_lock_error = Some(tool(&e)),
     }
 }
 
@@ -565,7 +570,7 @@ fn read_project(
         .iter()
         .map(|id| {
             let mut item = ItemStatus::bare(id);
-            (item.item_lock, item.item_lock_error) = probe_item_lock(ports, name, id);
+            probe_lock(&mut item, ports.item_locks, name);
             let found = worktrees.iter().find(|(known, _, _)| known == id);
             let record = found.map(|(_, record, _)| *record);
             if let Some(record) = record
@@ -584,6 +589,7 @@ fn read_project(
                 Ok(spec) => {
                     item.areas = spec.areas().clone();
                     item.card = spec.card().clone();
+                    item.title = Some(spec.title().to_owned());
                 }
                 Err(e) => item.item_file_error = Some(item_file_error(id, &e)),
             }
@@ -693,7 +699,7 @@ fn probed_bare(locks: &dyn ItemLocks, project: &str, ids: &[&str]) -> Vec<ItemSt
         .into_iter()
         .map(|id| {
             let mut item = ItemStatus::bare(id);
-            (item.item_lock, item.item_lock_error) = probe_lock(locks, project, id);
+            probe_lock(&mut item, locks, project);
             item
         })
         .collect()
@@ -713,8 +719,9 @@ pub fn unlisted_problem(ids: &[&str]) -> String {
 }
 
 /// Item 064: the view of such a project: empty path, limit 0, each id (sorted, deduplicated)
-/// with its item-lock probe through `locks.probe`, and `unlisted_problem` of those ids.
-/// It calls nothing but `locks.probe`.
+/// with its item-lock probe through `locks.probe` (and its step through `locks.step`), and `unlisted_problem` of those ids.
+/// It calls nothing but `locks.probe` and, for a held lock with a holder, `locks.step`
+/// (item 098).
 pub fn gather_unlisted(name: &str, ids: &[&str], locks: &dyn ItemLocks) -> ProjectView {
     let items = probed_bare(locks, name, ids);
     let sorted: Vec<&str> = items.iter().map(|item| item.id.as_str()).collect();

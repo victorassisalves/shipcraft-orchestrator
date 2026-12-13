@@ -388,9 +388,7 @@ impl DraftPorts<'_> {
         at: &JoinAt<'_>,
         progress: &mut dyn FnMut(&RunEvent),
     ) -> (Result<Joined, Refusal>, DraftEnd) {
-        progress(&RunEvent::Line(
-            "orq: draft: waiting for the draft session".to_owned(),
-        ));
+        progress(&RunEvent::DraftWait);
         let mut seen = Seen::default();
         let laid = match self.ready(started, at, progress, &mut seen) {
             Ok(laid) => laid,

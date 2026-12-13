@@ -1100,9 +1100,10 @@ impl Wait<'_> {
         let next = format!(
             "PR #{n} stays open at {url}; merge it yourself with shipcraft merge {n} once you checked it; orq run does not resume"
         );
-        progress(&RunEvent::Line(format!(
-            "orq: waiting for your merge of PR #{n} (shipcraft merge {n}, or the button on {url}); orq never merges"
-        )));
+        progress(&RunEvent::MergeWait {
+            number: n,
+            url: url.to_string(),
+        });
         // Item 020: the wait's notice, then its limit's start by the wall clock.
         notify(
             rows,

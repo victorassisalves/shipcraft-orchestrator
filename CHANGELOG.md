@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.44.0](https://github.com/victorassisalves/shipmaster/compare/shipcraft-orchestrator-v0.43.0...shipcraft-orchestrator-v0.44.0) (2026-12-13)
+
+
+### Features
+
+* item 098, `orq status --json` gives each item its `title` and, while its queue run holds the item lock, the `step` that run is in ([#150](https://github.com/victorassisalves/shipmaster/issues/150)) ([35e11d8](https://github.com/victorassisalves/shipmaster/commit/35e11d8bed278b0ab8fd2d71c149f6e1bd84e3bf))
+* item 118, A red GitHub suite check opens a CI fix round ([#152](https://github.com/victorassisalves/shipmaster/issues/152)) ([1719266](https://github.com/victorassisalves/shipmaster/commit/17192664f71960519981b25654de9947abffe23b))
+* item 119, Each project gets a short key shown before its item numbers ([#153](https://github.com/victorassisalves/shipmaster/issues/153)) ([9d2be8f](https://github.com/victorassisalves/shipmaster/commit/9d2be8fd62a91f101e4f442fd7bf0b80949ec48e))
+
 ## [0.43.0](https://github.com/victorassisalves/shipcraft-orchestrator/compare/shipcraft-orchestrator-v0.42.0...shipcraft-orchestrator-v0.43.0) (2026-12-12)
 
 

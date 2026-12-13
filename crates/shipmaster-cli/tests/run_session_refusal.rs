@@ -1,3 +1,5 @@
+include!("fixtures/me.rs");
+
 #[allow(dead_code)]
 #[path = "fixtures/run_support.rs"]
 mod support;
@@ -7,9 +9,29 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use support::*;
 
-const BIN: &str = env!("CARGO_BIN_EXE_orq");
-const USAGE: &str = "orq: usage: orq run <project> <item> [--dry-run] | orq --version\n";
-const REFUSED: &str = "orq refused: orq run does not run inside an agent session that orq started\nWhy: ORQ_SESSION is set, and orq sets it in every agent session it starts; a session must not start an item's run\nNext: run orq run from your own shell, outside every agent session; if this shell is not one, run unset ORQ_SESSION, then run orq run again\n";
+const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
+const USAGE: &str = concat!(
+    me!(),
+    ": usage: ",
+    me!(),
+    " run <project> <item> [--dry-run] | ",
+    me!(),
+    " --version\n"
+);
+const REFUSED: &str = concat!(
+    me!(),
+    " refused: ",
+    me!(),
+    " run does not run inside an agent session that ",
+    me!(),
+    " started\nWhy: ORQ_SESSION is set, and ",
+    me!(),
+    " sets it in every agent session it starts; a session must not start an item's run\nNext: run ",
+    me!(),
+    " run from your own shell, outside every agent session; if this shell is not one, run unset ORQ_SESSION, then run ",
+    me!(),
+    " run again\n"
+);
 
 fn prepare(name: &str) -> Case {
     let c = Case::new(name);

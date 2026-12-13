@@ -1,3 +1,5 @@
+include!("fixtures/me.rs");
+
 use std::path::Path;
 fn sources() -> Vec<(String, String)> {
     fn visit(root: &Path, dir: &Path, out: &mut Vec<(String, String)>) {
@@ -67,12 +69,12 @@ fn orq_cli_keeps_only_the_signal_flags_in_statics() {
 fn orq_cli_reads_no_progress_line_back() {
     let mut violations = Vec::new();
     for (name, source) in sources() {
-        let source = source.replace(r#"strip_prefix("orq: usage: ")"#, "");
+        let source = source.replace(concat!(r#"strip_prefix(""#, me!(), r#": usage: ")"#), "");
         for (index, line) in source.lines().enumerate() {
             if [
-                r#"strip_prefix("orq: "#,
-                r#"starts_with("orq: "#,
-                r#"starts_with(&format!("orq: "#,
+                concat!(r#"strip_prefix(""#, me!(), r#": "#),
+                concat!(r#"starts_with(""#, me!(), r#": "#),
+                concat!(r#"starts_with(&format!(""#, me!(), r#": "#),
             ]
             .iter()
             .any(|text| line.contains(text))

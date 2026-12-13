@@ -1,4 +1,6 @@
 //! Item 095: the app layer owns run state without global storage or progress parsing.
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -83,7 +85,8 @@ fn the_app_layer_keeps_no_run_state_in_statics_and_reads_no_progress_line() {
                 .iter()
                 .find_map(|prefix| trimmed.strip_prefix(prefix))
                 .unwrap_or(trimmed);
-            let without_usage = code.replace(r#"strip_prefix("orq: usage: ")"#, "");
+            let without_usage =
+                code.replace(concat!(r#"strip_prefix(""#, me!(), r#": usage: ")"#), "");
             if declaration.starts_with("static ")
                 || [
                     "thread_local!",
@@ -95,9 +98,9 @@ fn the_app_layer_keeps_no_run_state_in_statics_and_reads_no_progress_line() {
                 .iter()
                 .any(|needle| code.contains(needle))
                 || [
-                    r#"strip_prefix("orq: "#,
-                    r#"starts_with("orq: "#,
-                    r#"starts_with(&format!("orq: "#,
+                    concat!(r#"strip_prefix(""#, me!(), r#": "#),
+                    concat!(r#"starts_with(""#, me!(), r#": "#),
+                    concat!(r#"starts_with(&format!(""#, me!(), r#": "#),
                 ]
                 .iter()
                 .any(|needle| without_usage.contains(needle))

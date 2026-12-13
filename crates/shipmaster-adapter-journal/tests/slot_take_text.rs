@@ -1,4 +1,6 @@
 //! Item 035, criterion 13: take requires a whole line while the probe keeps item 028.
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use SlotKind::Session;
 use serde_json::json;
 use shipmaster_adapter_journal::SlotFiles;
@@ -11,7 +13,13 @@ use std::sync::{
     Arc, Mutex,
     atomic::{AtomicUsize, Ordering},
 };
-const NOT: &str = "not a slot holder orq wrote; empty it once no orq run holds it";
+const NOT: &str = concat!(
+    "not a slot holder ",
+    me!(),
+    " wrote; empty it once no ",
+    me!(),
+    " run holds it"
+);
 struct Case {
     root: PathBuf,
     f: PathBuf,
@@ -103,8 +111,9 @@ fn take_rejects_torn_newer_text_without_changing_probe_or_later_slot_selection()
     let p1 = c.path(Session, 1);
     let v2 = json!({"v":2,"pid":4242,"session_dir":c.r});
     let newer = SlotState::unjudged(&format!(
-        "cannot read {}: written by a newer orq (v 2)",
-        p1.display()
+        "cannot read {}: written by a newer {me} (v 2)",
+        p1.display(),
+        me = me!()
     ))
     .with_path(&p1);
     for (i, text) in [
@@ -133,7 +142,11 @@ fn take_rejects_torn_newer_text_without_changing_probe_or_later_slot_selection()
     fs::write(&p1, format!("{v2}\n")).unwrap();
     error(
         s.try_take(Session, 1, &c.d),
-        format!("cannot read {}: written by a newer orq (v 2)", p1.display()),
+        format!(
+            "cannot read {}: written by a newer {me} (v 2)",
+            p1.display(),
+            me = me!()
+        ),
     );
     assert_eq!(s.probe_slot(Session, 1), newer);
     probe.calls(&[]);

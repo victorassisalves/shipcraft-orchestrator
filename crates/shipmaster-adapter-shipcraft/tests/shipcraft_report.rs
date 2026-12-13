@@ -1,3 +1,5 @@
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 #[allow(dead_code)]
 #[path = "fixtures/run_support.rs"]
 mod support;
@@ -103,7 +105,8 @@ fn rejects_unreadable_headers_and_kinds_but_accepts_supported_meta() {
         assert_eq!(
             run(&format!("{meta}\n{rest}")),
             failed(&format!(
-                "its meta line has version {v}; this orq reads lines with no version or version 1"
+                "its meta line has version {v}; this {me} reads lines with no version or version 1",
+                me = me!()
             ))
         );
     }
@@ -119,7 +122,11 @@ fn rejects_unreadable_headers_and_kinds_but_accepts_supported_meta() {
     let mnv = format!("{},\"version\":2}}", &mn[..mn.len() - 1]);
     assert_eq!(
         run(&format!("{mnv}\n{rest}")),
-        failed("its meta line has version 2; this orq reads lines with no version or version 1")
+        failed(concat!(
+            "its meta line has version 2; this ",
+            me!(),
+            " reads lines with no version or version 1"
+        ))
     );
     assert_eq!(
         run(&format!(
@@ -130,11 +137,17 @@ fn rejects_unreadable_headers_and_kinds_but_accepts_supported_meta() {
     );
     assert_eq!(
         run(&lines(&[m, f[8]])),
-        failed("orq reads none of its lock lines; the first is line 2")
+        failed(concat!(
+            me!(),
+            " reads none of its lock lines; the first is line 2"
+        ))
     );
     assert_eq!(
         run(&lines(&[m, f[2], r#"{"kind":"merged_pr","pr":1}"#])),
-        failed("orq reads none of its merged_pr lines; the first is line 3")
+        failed(concat!(
+            me!(),
+            " reads none of its merged_pr lines; the first is line 3"
+        ))
     );
 }
 #[test] // 7 boundary: invalid rows register no id, later valid rows do; first valid wins.

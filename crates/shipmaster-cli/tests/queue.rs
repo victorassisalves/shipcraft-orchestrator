@@ -1,4 +1,6 @@
 //! Item 030: real CLI, git and locks, with no live hosting or agents.
+include!("fixtures/me.rs");
+
 #[path = "fixtures/run_support.rs"]
 #[allow(dead_code)]
 mod support;
@@ -11,9 +13,27 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Output};
 use std::time::{Duration, Instant};
 use support::*;
-const BIN: &str = env!("CARGO_BIN_EXE_orq");
-const ONCE: &str = "orq queue: done (--once): every child this orq queue started has ended";
-const MARKER: &str = "orq refused: orq queue does not run inside an agent session that orq started\nWhy: ORQ_SESSION is set, and orq sets it in every agent session it starts; a session must not start the queue or change what it runs\nNext: run orq queue from your own shell, outside every agent session; if this shell is not one, run unset ORQ_SESSION, then run orq queue again\n";
+const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
+const ONCE: &str = concat!(
+    me!(),
+    " queue: done (--once): every child this ",
+    me!(),
+    " queue started has ended"
+);
+const MARKER: &str = concat!(
+    me!(),
+    " refused: ",
+    me!(),
+    " queue does not run inside an agent session that ",
+    me!(),
+    " started\nWhy: ORQ_SESSION is set, and ",
+    me!(),
+    " sets it in every agent session it starts; a session must not start the queue or change what it runs\nNext: run ",
+    me!(),
+    " queue from your own shell, outside every agent session; if this shell is not one, run unset ORQ_SESSION, then run ",
+    me!(),
+    " queue again\n"
+);
 struct Fixture {
     c: Case,
     p: PathBuf,
@@ -148,8 +168,9 @@ exit 97"#);
     }
     fn idle(&self) -> String {
         format!(
-            "orq queue: done: no child runs, no item lock is held, and nothing in Now can start that this orq queue has not started already; orq status {} says why the others wait",
-            self.q.display()
+            "{me} queue: done: no child runs, no item lock is held, and nothing in Now can start that this {me} queue has not started already; {me} status {} says why the others wait",
+            self.q.display(),
+            me = me!()
         )
     }
     fn log(&self, i: &str) -> PathBuf {
@@ -157,14 +178,16 @@ exit 97"#);
     }
     fn start(&self, i: &str, pid: u32) -> String {
         format!(
-            "orq queue: started p1 {i} (fresh), pid {pid}, log {}",
-            self.log(i).display()
+            "{me} queue: started p1 {i} (fresh), pid {pid}, log {}",
+            self.log(i).display(),
+            me = me!()
         )
     }
     fn end(&self, i: &str, pid: u32) -> String {
         format!(
-            "orq queue: p1 {i} ended with exit 1, pid {pid}, log {}",
-            self.log(i).display()
+            "{me} queue: p1 {i} ended with exit 1, pid {pid}, log {}",
+            self.log(i).display(),
+            me = me!()
         )
     }
     fn no_children(&self) {
@@ -290,7 +313,7 @@ impl Drop for Running {
         for l in self
             .lines()
             .iter()
-            .filter(|l| l.starts_with("orq queue: started "))
+            .filter(|l| l.starts_with(concat!(me!(), " queue: started ")))
         {
             kill_if_group(pid(l));
         }
@@ -318,7 +341,10 @@ fn usage_is_queue_specific_repeated_once_is_allowed_and_other_usage_is_unchanged
         let out = f.command(&args).output().unwrap();
         assert_eq!(out.status.code(), Some(2));
         assert!(out.stdout.is_empty());
-        assert_eq!(text(&out.stderr), "orq: usage: orq queue <file> [--once]\n");
+        assert_eq!(
+            text(&out.stderr),
+            concat!(me!(), ": usage: ", me!(), " queue <file> [--once]\n")
+        );
     }
     f.project(&[]);
     f.queue(&[]);
@@ -337,7 +363,14 @@ fn usage_is_queue_specific_repeated_once_is_allowed_and_other_usage_is_unchanged
     assert_eq!(out.status.code(), Some(2));
     assert_eq!(
         text(&out.stderr),
-        "orq: usage: orq run <project> <item> [--dry-run] | orq --version\n"
+        concat!(
+            me!(),
+            ": usage: ",
+            me!(),
+            " run <project> <item> [--dry-run] | ",
+            me!(),
+            " --version\n"
+        )
     );
 }
 #[test] // 17
@@ -418,8 +451,9 @@ fn concurrent_queue_refuses_with_holder_pid_and_since_while_first_waits_for_item
     let _held = f.hold_item("*");
     let mut q = f.spawned("1");
     let want = format!(
-        "orq queue: waiting for item locks: p1/950; orq status {} shows their holders",
-        f.q.display()
+        "{me} queue: waiting for item locks: p1/950; {me} status {} shows their holders",
+        f.q.display(),
+        me = me!()
     );
     let out = q.out.clone();
     q.until("waiting for item locks", || lines(&out) == [want.clone()]);
@@ -428,9 +462,10 @@ fn concurrent_queue_refuses_with_holder_pid_and_since_while_first_waits_for_item
     let n = q.child.id();
     let since = holder["since"].as_str().unwrap();
     let want_refusal = format!(
-        "orq refused: another orq queue runs on {} (pid {n}, since {since})\nWhy: one orq queue per queue file; it holds {}/queue.lock\nNext: wait for it to end, or, if pid {n} is still that orq queue (ps -p {n}), stop it with kill -INT {n} (its children keep running), then run orq queue again\n",
+        "{me} refused: another {me} queue runs on {} (pid {n}, since {since})\nWhy: one {me} queue per queue file; it holds {}/queue.lock\nNext: wait for it to end, or, if pid {n} is still that {me} queue (ps -p {n}), stop it with kill -INT {n} (its children keep running), then run {me} queue again\n",
         f.q.display(),
-        f.d.display()
+        f.d.display(),
+        me = me!()
     );
     for once in [false, true] {
         refused(&f.run(once), &want_refusal);
@@ -449,7 +484,10 @@ fn held_ids_outside_now_and_unreadable_projects_block_fresh_cli_starts() {
         ok(&out);
         assert_eq!(
             text(&out.stdout),
-            format!("orq queue: p1 901 waits: shares area a with item 950\n{ONCE}\n")
+            format!(
+                "{me} queue: p1 901 waits: shares area a with item 950\n{ONCE}\n",
+                me = me!()
+            )
         );
         assert!(!f.d.join("logs").exists());
         f.no_children();
@@ -471,7 +509,10 @@ fn held_ids_outside_now_and_unreadable_projects_block_fresh_cli_starts() {
     ok(&out);
     let ls: Vec<_> = text(&out.stdout).lines().map(str::to_owned).collect();
     assert_eq!(ls.len(), 2);
-    assert!(ls[0].starts_with("orq queue: project p2 cannot be read: git rev-parse failed: "));
+    assert!(ls[0].starts_with(concat!(
+        me!(),
+        " queue: project p2 cannot be read: git rev-parse failed: "
+    )));
     assert!(ls[0].ends_with("; nothing fresh starts while it cannot"));
     assert_eq!(ls[1], ONCE);
     assert!(!f.d.join("logs").exists());
@@ -497,7 +538,7 @@ fn real_child_runs_once_per_queue_process_and_appends_to_private_logs() {
         assert!(log.starts_with(&previous));
         assert_eq!(
             log.lines()
-                .filter(|l| l.starts_with("orq queue: starting "))
+                .filter(|l| l.starts_with(concat!(me!(), " queue: starting ")))
                 .count(),
             tag.parse::<usize>().unwrap()
         );
@@ -505,15 +546,16 @@ fn real_child_runs_once_per_queue_process_and_appends_to_private_logs() {
         assert_eq!(
             log.lines().next().unwrap(),
             format!(
-                "orq queue: starting {} run {} 901 --worktree --queue={}",
+                "{me} queue: starting {} run {} 901 --worktree --queue={}",
                 exe.display(),
                 f.p.display(),
-                f.q.display()
+                f.q.display(),
+                me = me!()
             )
         );
         assert_eq!(
             log.lines().last().unwrap(),
-            format!("orq queue: pid {n} ended with exit 1")
+            format!("{me} queue: pid {n} ended with exit 1", me = me!())
         );
         for (path, mode) in [(f.log("901"), 0o600), (f.d.join("logs"), 0o700)] {
             assert_eq!(
@@ -556,8 +598,9 @@ fn two_children_survive_invalid_file_and_queue_group_interrupt_without_starting_
     let refusal = refused.refusal().text();
     let notice = |n| {
         let mut v = vec![format!(
-            "orq queue: {} cannot be used now; nothing new starts until it reads again; children still running: {n}",
-            f.q.display()
+            "{me} queue: {} cannot be used now; nothing new starts until it reads again; children still running: {n}",
+            f.q.display(),
+            me = me!()
         )];
         v.extend(refusal.lines().map(str::to_owned));
         v
@@ -580,10 +623,11 @@ fn two_children_survive_invalid_file_and_queue_group_interrupt_without_starting_
     assert!(!f.c.root.join("signals").exists());
     let mut stopped = ls;
     stopped.push(format!(
-        "orq queue: p1 902 keeps running, pid {n2}, log {}",
-        f.log("902").display()
+        "{me} queue: p1 902 keeps running, pid {n2}, log {}",
+        f.log("902").display(),
+        me = me!()
     ));
-    stopped.push(format!("orq queue: stopped by SIGINT; it starts nothing more and sends no signal to a child; children this orq queue started still running: 1; orq status {} shows what still runs", f.q.display()));
+    stopped.push(format!("{me} queue: stopped by SIGINT; it starts nothing more and sends no signal to a child; children this {me} queue started still running: 1; {me} status {} shows what still runs", f.q.display(), me = me!()));
     assert_eq!(q.lines(), stopped);
     fs::remove_file(f.c.root.join("hold/item-902.hold")).unwrap();
     let deadline = Instant::now() + Duration::from_secs(30);

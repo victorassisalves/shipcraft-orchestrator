@@ -1,4 +1,6 @@
 //! Item 082: JSON refusals, usage and answer contracts.
+include!("fixtures/me.rs");
+
 #[path = "fixtures/run_support.rs"]
 #[allow(dead_code)]
 mod support;
@@ -12,7 +14,7 @@ use std::{
     process::{Command, Output},
 };
 use support::{Case, quote, text};
-const BIN: &str = env!("CARGO_BIN_EXE_orq");
+const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
 const T0: &str = "2026-01-05T10:00:00.000Z";
 const T1: &str = "2026-01-05T10:05:00.000Z";
 fn start(i: &str, p: &str, n: u32, at: &str) -> Value {
@@ -186,13 +188,21 @@ impl Fixture {
 fn success(out: &Output, id: &str, choice: &str) {
     ok(out);
     let tail = if choice == "retry" {
-        "orq queue starts it once, within its limits and areas, and orq status names the answer"
+        concat!(
+            me!(),
+            " queue starts it once, within its limits and areas, and ",
+            me!(),
+            " status names the answer"
+        )
     } else {
-        "orq pending lists it as held until a new journal row gives it a new id"
+        concat!(
+            me!(),
+            " pending lists it as held until a new journal row gives it a new id"
+        )
     };
     assert_eq!(
         text(&out.stdout),
-        format!("orq: answered {id} with {choice}; {tail}\n")
+        format!("{me}: answered {id} with {choice}; {tail}\n", me = me!())
     );
 }
 
@@ -289,13 +299,21 @@ fn answer_json_prints_the_answer_document_and_writes_the_same_line() {
         assert_eq!(v["answer"]["at_row"], T1);
         Timestamp::parse(v["answer"]["at"].as_str().unwrap()).unwrap();
         let tail = if choice == "retry" {
-            "orq queue starts it once, within its limits and areas, and orq status names the answer"
+            concat!(
+                me!(),
+                " queue starts it once, within its limits and areas, and ",
+                me!(),
+                " status names the answer"
+            )
         } else {
-            "orq pending lists it as held until a new journal row gives it a new id"
+            concat!(
+                me!(),
+                " pending lists it as held until a new journal row gives it a new id"
+            )
         };
         assert_eq!(
             v["text"],
-            format!("orq: answered {ID} with {choice}; {tail}")
+            format!("{me}: answered {ID} with {choice}; {tail}", me = me!())
         );
         if choice == "retry" {
             let status: Value = serde_json::from_slice(&f.view("status", true).stdout).unwrap();

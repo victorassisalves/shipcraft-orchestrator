@@ -1,3 +1,5 @@
+include!("fixtures/me.rs");
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -51,7 +53,7 @@ fn fake(temp: &Temp, stdout: &str, stderr: &str, code: i32) -> PathBuf {
     program
 }
 use std::process::{Command, Output};
-const BIN: &str = env!("CARGO_BIN_EXE_orq");
+const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
 fn project(temp: &Temp) -> PathBuf {
     temp.write(
         "project with spaces/.shipcraft.toml",
@@ -96,7 +98,7 @@ fn short_and_lone_dash_flags_are_usage_errors_without_running_shipcraft() {
         assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
         assert!(output.stdout.is_empty(), "{args:?}: {output:?}");
         assert!(
-            text(&output.stderr).starts_with("orq: usage:"),
+            text(&output.stderr).starts_with(concat!(me!(), ": usage:")),
             "{output:?}"
         );
         assert!(!temp.root.join("args").exists(), "{args:?} ran shipcraft");
@@ -135,20 +137,23 @@ fn malformed_toml_and_multiline_details_stay_in_three_line_refusals() {
     assert!(output.stdout.is_empty(), "{output:?}");
     let lines: Vec<_> = text(&output.stderr).lines().collect();
     assert_eq!(lines.len(), 3, "{output:?}");
-    assert_eq!(lines[0], "orq refused: .shipcraft.toml failed");
+    assert_eq!(lines[0], concat!(me!(), " refused: .shipcraft.toml failed"));
     assert_eq!(lines[1], format!("Why: {joined}"));
     assert!(lines[2].starts_with("Next: "));
     assert!(!temp.root.join("args").exists());
 
     let refusal = Refusal::new(
-        "orq",
+        me!(),
         "  failed\n\n  read  ",
         "  first part \n\n\t second part\r\n  third part  \n",
         "  fix it\n\n  retry  ",
     );
     assert_eq!(
         refusal.text(),
-        "orq refused: failed read\nWhy: first part second part third part\nNext: fix it retry"
+        concat!(
+            me!(),
+            " refused: failed read\nWhy: first part second part third part\nNext: fix it retry"
+        )
     );
     assert_eq!(refusal.to_string(), refusal.text());
 }

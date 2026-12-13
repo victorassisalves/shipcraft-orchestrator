@@ -1,4 +1,6 @@
 #![allow(dead_code)]
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 include!("fixtures/repair_resume_support.rs");
 fn done(stash: Option<Sha>, ok: bool) -> Vec<JournalRow> {
     let mut rows = prior(stash);
@@ -47,12 +49,15 @@ fn stopped_repair_records_redo_only_after_verified_commit_and_rejects_stray_dire
             0 => refusal(
                 result,
                 &format!("stash {S} is no longer in git stash list"),
-                "orq restores only its own entry, by id, after it checks the list",
+                concat!(
+                    me!(),
+                    " restores only its own entry, by id, after it checks the list"
+                ),
                 &nextc(4),
             ),
             1 => refusal(
                 result,
-                &format!("orq could not restore stash {S}"),
+                &format!("{me} could not restore stash {S}", me = me!()),
                 "git stash apply: exit 1: no changes added to commit",
                 &restore_next_recorded(),
             ),
@@ -61,8 +66,9 @@ fn stopped_repair_records_redo_only_after_verified_commit_and_rejects_stray_dire
                 &format!("the repair left no redo commit of lock {LOCK} on {B}"),
                 &format!("HEAD's commit {F1} does not change {LOCK}"),
                 &format!(
-                    "a commit after {R} is on {B}, and orq never rewrites it; {}",
-                    rn(1, KEPT)
+                    "a commit after {R} is on {B}, and {me} never rewrites it; {}",
+                    rn(1, KEPT),
+                    me = me!()
                 ),
             ),
             3 => {
@@ -128,7 +134,7 @@ fn closed_lock_after_recorded_redo_matches_normal_pr_resume_with_or_without_stas
         assert_eq!(p, op);
         assert_eq!(*j.rows.borrow(), *oj.rows.borrow());
         let mut calls = old.calls();
-        let at = at(&calls, "orq: item 002: A title", 0);
+        let at = at(&calls, concat!(me!(), ": item 002: A title"), 0);
         let mut inserted = vec![format!("contains:{F1}")];
         if stash.is_some() {
             inserted.push("stash:entries".into());
@@ -174,28 +180,38 @@ fn finished_repair_checks_ancestry_still_stashed_work_and_reports_before_opening
         let expected = match case {
             0 => r1(
                 &format!(
-                    "green attempt 1 reported t::b as a wrong test, and the repair commit {F1} is on {B}, but stash {S} still holds the GREEN's work; orq opens no PR while the GREEN's work is set aside"
+                    "green attempt 1 reported t::b as a wrong test, and the repair commit {F1} is on {B}, but stash {S} still holds the GREEN's work; {me} opens no PR while the GREEN's work is set aside",
+                    me = me!()
                 ),
                 &format!(
-                    "check whether the commits on {B} already hold the work in {S} (git stash show --include-untracked -p {S}); if they do, or the GREEN that closed the lock replaces it, drop the entry (git stash drop stash@{{<n>}} with the n git stash list shows for it) and run orq run again, which opens the PR if nothing else stops it; otherwise git stash apply {S}, finish the item by hand on {B} and open the PR with shipcraft pr"
+                    "check whether the commits on {B} already hold the work in {S} (git stash show --include-untracked -p {S}); if they do, or the GREEN that closed the lock replaces it, drop the entry (git stash drop stash@{{<n>}} with the n git stash list shows for it) and run {me} run again, which opens the PR if nothing else stops it; otherwise git stash apply {S}, finish the item by hand on {B} and open the PR with shipcraft pr",
+                    me = me!()
                 ),
             ),
             1 | 3 => closed(),
             4 => rule_b(WRONG_TEST_FILE),
             2 | 5 => Refusal::new(
-                "orq",
+                me!(),
                 &format!(
                     "item 002 has orq-wrong-test.json at the top of /work/project, and its lock closed on {B}"
                 ),
                 &if case == 2 {
-                    "the file reports t::b as a wrong test; orq opens no PR for a GREEN that reported a wrong test".into()
+                    concat!(
+                        "the file reports t::b as a wrong test; ",
+                        me!(),
+                        " opens no PR for a GREEN that reported a wrong test"
+                    )
+                    .into()
                 } else {
-                    format!("{bad}; orq opens no PR for a GREEN that left a report")
+                    format!(
+                        "{bad}; {me} opens no PR for a GREEN that left a report",
+                        me = me!()
+                    )
                 },
                 &r2next(),
             ),
             6 => Refusal::new(
-                "orq",
+                me!(),
                 "git stash list failed",
                 "exit 128",
                 &format!(
@@ -207,7 +223,7 @@ fn finished_repair_checks_ancestry_still_stashed_work_and_reports_before_opening
         assert_eq!(result.unwrap_err(), expected, "case {case}");
         assert_eq!(f.count("pr"), 0);
         assert_eq!(f.count("pull_request"), 0);
-        assert!(!p.iter().any(|s| s == "orq: item 002: A title"));
+        assert!(!p.iter().any(|s| s == concat!(me!(), ": item 002: A title")));
         assert!(j.rows.borrow().is_empty());
         if [0, 1, 3, 4, 6].contains(&case) {
             assert!(!f.calls().iter().any(|s| s.starts_with("report:")));

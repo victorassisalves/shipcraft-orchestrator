@@ -1,4 +1,6 @@
 //! Item 059: a failed switch reports the state git left behind.
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_core::*;
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -166,7 +168,7 @@ fn recovery() -> String {
 #[test]
 fn switch_failure_on_the_branch_is_refused_after_the_branch() {
     Fake::new(hook(), vec![Ok("main".into()), Ok(B.into())]).check(
-        Refusal::new("orq", "git switch failed", HOOK, &recovery()),
+        Refusal::new(me!(), "git switch failed", HOOK, &recovery()),
         true,
     );
 }
@@ -182,7 +184,7 @@ fn switch_failure_off_the_branch_keeps_the_before_line() {
     ] {
         Fake::new(hook(), vec![Ok("main".into()), branch]).check(
             Refusal::new(
-                "orq",
+                me!(),
                 "git switch failed",
                 HOOK,
                 "fix what git switch reported, then run again",
@@ -198,14 +200,14 @@ fn switch_failure_off_the_branch_keeps_the_before_line() {
     )
     .check(
         Refusal::new(
-            "orq",
+            me!(),
             "git is not installed or not on PATH",
-            "orq run starts git and could not find it",
+            concat!(me!(), " run starts git and could not find it"),
             "install git or put it on PATH, then run again",
         ),
         false,
     );
-    let r = Refusal::new("orq", "x", "y", "z");
+    let r = Refusal::new(me!(), "x", "y", "z");
     Fake::new(ToolError::Refused(r.clone()), vec![Ok("main".into())]).check(r, false);
 }
 
@@ -220,7 +222,7 @@ fn a_timed_out_switch_that_left_the_branch_is_refused_after_it() {
     )
     .check(
         Refusal::new(
-            "orq",
+            me!(),
             "git switch failed",
             "timed out after 3600 s",
             &recovery(),

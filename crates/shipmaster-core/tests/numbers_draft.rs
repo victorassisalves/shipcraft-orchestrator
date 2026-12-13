@@ -1,3 +1,5 @@
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use AttemptResult::{Failed, Interrupted, Ok as EndOk, Refused, WrongTest};
 use JoinOutcome::*;
 use JournalRow::{End as E, Start as S};
@@ -82,7 +84,11 @@ const TRIAL: [&str; 9] = [
     "draft trial: RED attempts refused or failed 0 of 3 of items with a started draft, 1 of 3 of items with no draft",
     "draft trial: items with a started draft that needed more after the join 1; repair REDs after the join 1",
     "draft trial: tokens per item are each item's total line, which counts its draft attempts",
-    "draft trial: not measured: locked cases failing at the join (orq runs no suite there; the GREEN sessions for the lock after the join stand for it), and escapes (no row links a fix item to the item it fixes; count by hand the fix items whose Fixes release: shipped a drafted item)",
+    concat!(
+        "draft trial: not measured: locked cases failing at the join (",
+        me!(),
+        " runs no suite there; the GREEN sessions for the lock after the join stand for it), and escapes (no row links a fix item to the item it fixes; count by hand the fix items whose Fixes release: shipped a drafted item)"
+    ),
 ];
 fn includes(text: &str, expected: &[&str]) {
     let actual = lines(text, "draft trial:");
@@ -134,7 +140,7 @@ fn draft_lines_phases_and_positions() {
     }
     assert_eq!(
         all[1],
-        "orq report: items 5, attempts 16, skipped lines none"
+        concat!(me!(), " report: items 5, attempts 16, skipped lines none")
     );
     assert!(!t.ends_with('\n'));
 }

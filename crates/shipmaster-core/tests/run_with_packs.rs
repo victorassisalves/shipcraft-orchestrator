@@ -1,4 +1,6 @@
 #![allow(dead_code)] // Helpers copied unchanged from run_item.rs.
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_core::*;
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -363,30 +365,34 @@ fn recovery() -> String {
 }
 fn lane_next() -> String {
     format!(
-        "set aside the session's files (git stash push --include-untracked), then git switch main && git branch -D {BRANCH}, move the item to the behavior lane (drop its Lane: mechanical line, add a ## Frozen interface section, commit it on main) and run orq run again"
+        "set aside the session's files (git stash push --include-untracked), then git switch main && git branch -D {BRANCH}, move the item to the behavior lane (drop its Lane: mechanical line, add a ## Frozen interface section, commit it on main) and run {me} run again",
+        me = me!()
     )
 }
 fn prefix() -> Vec<String> {
     paths(&[
-        "orq: item 901: Fix a word",
-        &format!("orq: branch {BRANCH} created from main"),
-        "orq: mechanical lane: no RED and no lock; the green session makes the change",
-        "orq: green started: claude",
-        "orq: green ended: exit 0",
-        "orq: green committed: mechanical change, no lock",
+        concat!(me!(), ": item 901: Fix a word"),
+        &format!("{me}: branch {BRANCH} created from main", me = me!()),
+        concat!(
+            me!(),
+            ": mechanical lane: no RED and no lock; the green session makes the change"
+        ),
+        concat!(me!(), ": green started: claude"),
+        concat!(me!(), ": green ended: exit 0"),
+        concat!(me!(), ": green committed: mechanical change, no lock"),
     ])
 }
 fn expected() -> Vec<String> {
     let mut p = prefix();
     p.extend(paths(&[
-        "orq: shipcraft pr started: chore: item 901, Fix a word",
-        "orq: shipcraft pr ended: exit 0",
-        &format!("orq: pr #13 {U} at {H}"),
-        &format!("orq: ci passed at {H}: on this machine: CI passed"),
-        &format!("orq: review approved at {H}: on this machine: APPROVE, Blocking 0 (codex)"),
-        &format!("orq: waiting for your merge of PR #13 (shipcraft merge 13, or the button on {U}); orq never merges"),
-        &format!("orq: merged {M}"),
-        "orq: done: item 901",
+        concat!(me!(), ": shipcraft pr started: chore: item 901, Fix a word"),
+        concat!(me!(), ": shipcraft pr ended: exit 0"),
+        &format!("{me}: pr #13 {U} at {H}", me = me!()),
+        &format!("{me}: ci passed at {H}: on this machine: CI passed", me = me!()),
+        &format!("{me}: review approved at {H}: on this machine: APPROVE, Blocking 0 (codex)", me = me!()),
+        &format!("{me}: waiting for your merge of PR #13 (shipcraft merge 13, or the button on {U}); {me} never merges", me = me!()),
+        &format!("{me}: merged {M}", me = me!()),
+        concat!(me!(), ": done: item 901"),
     ]));
     p
 }
@@ -394,7 +400,7 @@ fn err(f: &Fake, what: &str, why: &str, next: &str, label: &str) -> Vec<String> 
     let (r, p) = f.item_run();
     assert_eq!(
         r.unwrap_err(),
-        Refusal::new("orq", what, why, next),
+        Refusal::new(me!(), what, why, next),
         "{label}"
     );
     p
@@ -730,7 +736,10 @@ fn interrupted(row: &JournalRow, n: u64) -> JournalRow {
     JournalRow::End(AttemptEnd::interrupted(start, t(n)))
 }
 fn notice(phase: &str, n: u32, id: &str) -> String {
-    format!("orq: journal: {phase} attempt {n} of item {id} was left open; recorded as interrupted")
+    format!(
+        "{me}: journal: {phase} attempt {n} of item {id} was left open; recorded as interrupted",
+        me = me!()
+    )
 }
 fn only_old(calls: Vec<String>) -> Vec<String> {
     calls
@@ -989,7 +998,8 @@ fn baseline_rows(id: &str) -> Vec<JournalRow> {
 }
 fn next(head: &str, b: &str) -> String {
     format!(
-        "check git status and git diff --name-only {head} HEAD on {b} for test files, .shipcraft.toml and .shipcraft/ before you keep anything (orq pushed nothing after PR #13's head); finish the fix by hand on {b} (to drop the fix: git stash push --include-untracked, then git reset --keep {head}), then run shipcraft pr on {b} and merge it yourself with shipcraft merge 13; orq run starts no second fix session at {head}"
+        "check git status and git diff --name-only {head} HEAD on {b} for test files, .shipcraft.toml and .shipcraft/ before you keep anything ({me} pushed nothing after PR #13's head); finish the fix by hand on {b} (to drop the fix: git stash push --include-untracked, then git reset --keep {head}), then run shipcraft pr on {b} and merge it yourself with shipcraft merge 13; {me} run starts no second fix session at {head}",
+        me = me!()
     )
 }
 fn pr_next() -> String {
@@ -1000,10 +1010,11 @@ fn pr_next() -> String {
 fn cap(reason: FixReason, head: &str) -> Refusal {
     if reason == FixReason::Ci {
         Refusal::new(
-            "orq",
+            me!(),
             "item 002 reached its CI round cap on PR #13 (2 failures in a row)",
             &format!(
-                "shipcraft/ci is failure at {head}: {CI_DESC}; orq starts no fix session past the cap, and the item waits for a person"
+                "shipcraft/ci is failure at {head}: {CI_DESC}; {me} starts no fix session past the cap, and the item waits for a person",
+                me = me!()
             ),
             &format!(
                 "read Shipcraft's CI log (shipcraft/output/ci.log in this checkout's git dir) and fix the failure on {B} as AGENTS.md says, then run shipcraft pr on {B} and merge it yourself with shipcraft merge 13"
@@ -1011,10 +1022,11 @@ fn cap(reason: FixReason, head: &str) -> Refusal {
         )
     } else {
         Refusal::new(
-            "orq",
+            me!(),
             "item 002 reached its review round cap on PR #13 (2 reviews with Blocking findings)",
             &format!(
-                "shipcraft/review is failure at {head}: {REVIEW_DESC}; orq starts no fix session past the cap, and the item waits for a person"
+                "shipcraft/review is failure at {head}: {REVIEW_DESC}; {me} starts no fix session past the cap, and the item waits for a person",
+                me = me!()
             ),
             &format!(
                 "read the review on {U} and start a review round on {B} as AGENTS.md says (a new RED, then a GREEN), then run shipcraft pr on {B} and merge it yourself with shipcraft merge 13"
@@ -1024,23 +1036,25 @@ fn cap(reason: FixReason, head: &str) -> Refusal {
 }
 fn protected_refusal(paths: &[&str], where_: &str) -> Refusal {
     Refusal::new(
-        "orq",
+        me!(),
         &format!(
             "the fix session changed protected paths on {B}: {}",
             paths.join(", ")
         ),
         &format!(
-            "a fix changes no test file (the test globs of .shipcraft.toml), no file its test_command or check names, no .shipcraft.toml and nothing under .shipcraft/; with no open lock, Shipcraft's hook allows it, so orq checks it ({where_})"
+            "a fix changes no test file (the test globs of .shipcraft.toml), no file its test_command or check names, no .shipcraft.toml and nothing under .shipcraft/; with no open lock, Shipcraft's hook allows it, so {me} checks it ({where_})",
+            me = me!()
         ),
         &format!(
-            "set the fix aside (git stash push --include-untracked, then git reset --keep {H} on {B}; orq pushed nothing after PR #13's head) or undo its changes to those paths in a new commit; never run shipcraft pr while they are on {B}; then finish the fix by hand, run shipcraft pr on {B} and merge it yourself with shipcraft merge 13"
+            "set the fix aside (git stash push --include-untracked, then git reset --keep {H} on {B}; {me} pushed nothing after PR #13's head) or undo its changes to those paths in a new commit; never run shipcraft pr while they are on {B}; then finish the fix by hand, run shipcraft pr on {B} and merge it yourself with shipcraft merge 13",
+            me = me!()
         ),
     )
 }
 fn without_progress(f: &Fake) -> Vec<String> {
     f.calls()
         .into_iter()
-        .filter(|s| !s.starts_with("orq: "))
+        .filter(|s| !s.starts_with(concat!(me!(), ": ")))
         .collect()
 }
 fn no_fix_rows(j: &JournalFake<'_>) {
@@ -1058,9 +1072,9 @@ fn missing() -> ToolError {
 }
 fn missing_refusal(head: &str) -> Refusal {
     Refusal::new(
-        "orq",
+        me!(),
         "claude is not installed or not on PATH",
-        "orq run starts claude and could not find it",
+        concat!(me!(), " run starts claude and could not find it"),
         &next(head, B),
     )
 }
@@ -1202,16 +1216,17 @@ fn expected_packs(f: &Fake, rows: &[JournalRow], reason: Option<FixReason>) -> V
 }
 fn pack_line(id: &str, p: &Pack) -> String {
     format!(
-        "orq: pack {} for {}: {COMMON}/orq/items/{id}/packs/{}.txt",
+        "{me}: pack {} for {}: {COMMON}/orq/items/{id}/packs/{}.txt",
         p.version(),
         p.kind().name(),
-        p.version()
+        p.version(),
+        me = me!()
     )
 }
 fn is_start(s: &str) -> bool {
-    s.starts_with("orq: red started:")
-        || s.starts_with("orq: green started:")
-        || s.starts_with("orq: fix started:")
+    s.starts_with(concat!(me!(), ": red started:"))
+        || s.starts_with(concat!(me!(), ": green started:"))
+        || s.starts_with(concat!(me!(), ": fix started:"))
 }
 fn progress_with_packs(old: &[String], id: &str, ps: &[Pack]) -> Vec<String> {
     let mut n = 0;
@@ -1341,8 +1356,22 @@ fn mechanical_review_fix_has_no_brief_guide() {
         Some(FixReason::Review),
     );
 }
-const PN: &str = "Next: run the same orq run command again without --pack: no session started, and orq goes on with the item; if the Why line names a file that git tracks, change it on the base branch for a later item, because a change on the item's branch stops orq from resuming it";
-const SN: &str = "Next: run the same orq run command again without --pack: no session started, and orq goes on with the item; shorten AGENTS.md, the blueprint, the brief or the frozen interface on the base branch before you use --pack for a later item";
+const PN: &str = concat!(
+    "Next: run the same ",
+    me!(),
+    " run command again without --pack: no session started, and ",
+    me!(),
+    " goes on with the item; if the Why line names a file that git tracks, change it on the base branch for a later item, because a change on the item's branch stops ",
+    me!(),
+    " from resuming it"
+);
+const SN: &str = concat!(
+    "Next: run the same ",
+    me!(),
+    " run command again without --pack: no session started, and ",
+    me!(),
+    " goes on with the item; shorten AGENTS.md, the blueprint, the brief or the frozen interface on the base branch before you use --pack for a later item"
+);
 #[test] // 14a
 fn read_error_releases_without_pack_row_or_session() {
     let f = behavior(0);
@@ -1357,12 +1386,12 @@ fn read_error_releases_without_pack_row_or_session() {
     let (r, p) = packed(&j, &x, &files, &store);
     assert_eq!(
         r.unwrap_err().text(),
-        format!("orq refused: pack failed\nWhy: {detail}\n{PN}")
+        format!("{me} refused: pack failed\nWhy: {detail}\n{PN}", me = me!())
     );
     assert!(f.requests.borrow().is_empty());
     assert!(j.rows.borrow().is_empty());
     assert!(store.packs.borrow().is_empty());
-    assert!(!p.iter().any(|s| s.starts_with("orq: pack ")));
+    assert!(!p.iter().any(|s| s.starts_with(concat!(me!(), ": pack "))));
     j.released();
 }
 #[test] // 14b
@@ -1376,13 +1405,13 @@ fn fix_store_error_precedes_fix_row_and_session() {
     let (r, p) = packed(&j, &x, &files, &store);
     assert_eq!(
         r.unwrap_err().text(),
-        format!("orq refused: pack failed\nWhy: d\n{PN}")
+        format!("{me} refused: pack failed\nWhy: d\n{PN}", me = me!())
     );
     assert_eq!(f.requests.borrow().len(), 2);
     assert_eq!(store.packs.borrow().len(), 3);
     assert!(
         !p.iter()
-            .any(|s| s.starts_with("orq: pack ") && s.contains(" for fix:"))
+            .any(|s| s.starts_with(concat!(me!(), ": pack ")) && s.contains(" for fix:"))
     );
     assert!(
         !j.rows
@@ -1421,13 +1450,13 @@ fn oversized_and_nul_packs_refuse_before_keep_or_start() {
         };
         assert_eq!(
             r.unwrap_err().text(),
-            format!("orq refused: {what}\nWhy: {why}\n{SN}")
+            format!("{me} refused: {what}\nWhy: {why}\n{SN}", me = me!())
         );
         assert!(store.packs.borrow().is_empty());
         assert!(j.rows.borrow().is_empty());
         assert!(f.requests.borrow().is_empty());
         assert!(!f.calls().iter().any(|s| s.starts_with("pack:keep:")));
-        assert!(!p.iter().any(|s| s.starts_with("orq: pack ")));
+        assert!(!p.iter().any(|s| s.starts_with(concat!(me!(), ": pack "))));
         j.released();
     }
 }

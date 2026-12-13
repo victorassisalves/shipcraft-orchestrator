@@ -1,4 +1,6 @@
 //! Item 061: a symlinked base holds fresh items without fetching.
+include!("fixtures/me.rs");
+
 #[path = "fixtures/run_support.rs"]
 #[allow(dead_code)]
 mod support;
@@ -13,8 +15,13 @@ use std::{
     process::Output,
 };
 use support::{Case, quote, text};
-const BIN: &str = env!("CARGO_BIN_EXE_orq");
-const ONCE: &str = "orq queue: done (--once): every child this orq queue started has ended";
+const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
+const ONCE: &str = concat!(
+    me!(),
+    " queue: done (--once): every child this ",
+    me!(),
+    " queue started has ended"
+);
 const FETCH: &str = "fetch --refmap= --no-tags --no-prune --no-write-fetch-head --no-recurse-submodules --no-auto-maintenance --quiet origin +refs/heads/main:refs/remotes/origin/main";
 struct Fixture {
     c: Case,
@@ -220,8 +227,9 @@ impl Fixture {
     }
     fn stale(&self) -> String {
         format!(
-            "orq queue: project p1 waits for its base: main is 1 commit behind the last fetched origin/main; nothing fresh starts in p1 until git -C {} pull --ff-only",
-            self.p.display()
+            "{me} queue: project p1 waits for its base: main is 1 commit behind the last fetched origin/main; nothing fresh starts in p1 until git -C {} pull --ff-only",
+            self.p.display(),
+            me = me!()
         )
     }
     fn fetches(&self) -> Vec<String> {
@@ -243,7 +251,8 @@ fn output_lines(out: &Output) -> Vec<String> {
 }
 fn unread(detail: &str) -> String {
     format!(
-        "orq queue: project p1 waits for its base: git refs failed: {detail}; nothing fresh starts in p1 until it can be read"
+        "{me} queue: project p1 waits for its base: git refs failed: {detail}; nothing fresh starts in p1 until it can be read",
+        me = me!()
     )
 }
 impl Fixture {

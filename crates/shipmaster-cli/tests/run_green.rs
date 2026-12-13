@@ -1,3 +1,5 @@
+include!("fixtures/me.rs");
+
 #[allow(dead_code)]
 #[path = "fixtures/run_support.rs"]
 mod support;
@@ -6,7 +8,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Output;
 use support::*;
-const BIN: &str = env!("CARGO_BIN_EXE_orq");
+const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
 const ITEM: &str = "docs/items/item-002-rounds-and-sha.md";
 const BRANCH: &str = "item/002-rounds-and-sha";
 const LOCK: &str = ".shipcraft/locks/66a3beb6a1da.json";
@@ -178,32 +180,36 @@ fn invoke(c: &Case) -> Output {
 }
 fn red_lines() -> Vec<String> {
     vec![
-        "orq: item 002: CI and review rounds, tied to the commit SHA (0.1 Pilot)".into(),
-        format!("orq: branch {BRANCH} created from main"),
-        "orq: red started: codex (gpt-6.1-sol, effort medium)".into(),
-        "orq: red ended: exit 0".into(),
-        format!("orq: shipcraft red: locked {LOCK}"),
-        "orq: commit: test: RED for item 002".into(),
-        format!("orq: red committed: lock {LOCK}"),
+        concat!(
+            me!(),
+            ": item 002: CI and review rounds, tied to the commit SHA (0.1 Pilot)"
+        )
+        .into(),
+        format!("{me}: branch {BRANCH} created from main", me = me!()),
+        concat!(me!(), ": red started: codex (gpt-6.1-sol, effort medium)").into(),
+        concat!(me!(), ": red ended: exit 0").into(),
+        format!("{me}: shipcraft red: locked {LOCK}", me = me!()),
+        concat!(me!(), ": commit: test: RED for item 002").into(),
+        format!("{me}: red committed: lock {LOCK}", me = me!()),
     ]
 }
 fn expected(codex: bool) -> String {
     let mut p = red_lines();
     p.push(
         if codex {
-            "orq: green started: codex (gpt-6.1-sol, effort medium)"
+            concat!(me!(), ": green started: codex (gpt-6.1-sol, effort medium)")
         } else {
-            "orq: green started: claude"
+            concat!(me!(), ": green started: claude")
         }
         .into(),
     );
-    p.push("orq: green ended: exit 0".into());
+    p.push(concat!(me!(), ": green ended: exit 0").into());
     if codex {
-        p.push("orq: commit: feat: GREEN for item 002".into());
+        p.push(concat!(me!(), ": commit: feat: GREEN for item 002").into());
     }
     p.extend([
-        format!("orq: green committed: lock {LOCK} closed"),
-        "orq: shipcraft pr started: feat: item 002, CI and review rounds, tied to the commit SHA (0.1 Pilot)".into(),
+        format!("{me}: green committed: lock {LOCK} closed", me = me!()),
+        concat!(me!(), ": shipcraft pr started: feat: item 002, CI and review rounds, tied to the commit SHA (0.1 Pilot)").into(),
     ]);
     format!("{}\n", p.join("\n"))
 }
@@ -219,7 +225,8 @@ fn closed(c: &Case, codex: bool) {
     assert_eq!(
         text(&out.stderr),
         format!(
-            "orq refused: shipcraft pr failed\nWhy: exit 97\nNext: check gh pr view {BRANCH} (shipcraft pr may have pushed the branch and opened its PR), fix what failed, then run shipcraft pr on {BRANCH} again and merge the PR yourself\n"
+            "{me} refused: shipcraft pr failed\nWhy: exit 97\nNext: check gh pr view {BRANCH} (shipcraft pr may have pushed the branch and opened its PR), fix what failed, then run shipcraft pr on {BRANCH} again and merge the PR yourself\n",
+            me = me!()
         )
     );
     assert_eq!(text(&out.stdout), expected(codex));
@@ -268,14 +275,14 @@ fn closed(c: &Case, codex: bool) {
 }
 // The seven lines decoded from the recorded Claude result, deliberately not believed.
 fn final_lines() -> Vec<String> {
-    vec!["orq: green final message:".into(),
-    "orq: > The GREEN for item 900 is committed, and its lock is closed.".into(),
-    "orq: >".into(),
-    "orq: > I changed only `crates/orq-core/src/lib.rs`: `gate_echo(x)` now returns `x.saturating_add(1)`, so `gate_echo(255)` stays 255. `cargo nextest run -p orq-core` passed 44 of 44 tests. The commit hook then ran all 52 locked cases, and they all passed.".into(),
-    "orq: >".into(),
-    "orq: > There are two commits. `6b8aa31` is the GREEN commit (`feat(core): gate_echo for item 900`). The post-commit hook added `041569d` on top of it to close `.shipcraft/locks/66a3beb6a1da.json`, and that is where the branch now points.".into(),
-    "orq: >".into(),
-    "orq: > 6b8aa31 (lock closed in 041569d, now HEAD) — shipcraft: open locks: none".into()]
+    vec![concat!(me!(), ": green final message:").into(),
+    concat!(me!(), ": > The GREEN for item 900 is committed, and its lock is closed.").into(),
+    concat!(me!(), ": >").into(),
+    concat!(me!(), ": > I changed only `crates/orq-core/src/lib.rs`: `gate_echo(x)` now returns `x.saturating_add(1)`, so `gate_echo(255)` stays 255. `cargo nextest run -p orq-core` passed 44 of 44 tests. The commit hook then ran all 52 locked cases, and they all passed.").into(),
+    concat!(me!(), ": >").into(),
+    concat!(me!(), ": > There are two commits. `6b8aa31` is the GREEN commit (`feat(core): gate_echo for item 900`). The post-commit hook added `041569d` on top of it to close `.shipcraft/locks/66a3beb6a1da.json`, and that is where the branch now points.").into(),
+    concat!(me!(), ": >").into(),
+    concat!(me!(), ": > 6b8aa31 (lock closed in 041569d, now HEAD) — shipcraft: open locks: none").into()]
 }
 #[test] // AC 13
 fn claude_green_commits_and_closes_lock_then_stops_at_pr() {
@@ -297,8 +304,8 @@ fn committed_green_with_open_lock_shows_final_message_and_refuses() {
     assert_eq!(out.status.code(), Some(1), "{out:?}");
     let mut p = red_lines();
     p.extend([
-        "orq: green started: claude".into(),
-        "orq: green ended: exit 0".into(),
+        concat!(me!(), ": green started: claude").into(),
+        concat!(me!(), ": green ended: exit 0").into(),
     ]);
     p.extend(final_lines());
     assert_eq!(text(&out.stdout), format!("{}\n", p.join("\n")));
@@ -306,7 +313,10 @@ fn committed_green_with_open_lock_shows_final_message_and_refuses() {
     assert_eq!(e.len(), 3);
     assert_eq!(
         e[0],
-        format!("orq refused: lock {LOCK} is still open after the green commit")
+        format!(
+            "{me} refused: lock {LOCK} is still open after the green commit",
+            me = me!()
+        )
     );
     assert_eq!(c.git(&["rev-list", "--count", "main..HEAD"]), "2");
     assert_eq!(
@@ -325,7 +335,10 @@ fn unchanged_green_final_message_cannot_claim_a_commit_or_closed_lock() {
     assert_eq!(e.len(), 3);
     assert_eq!(
         e[0],
-        "orq refused: the green session changed nothing (claude, exit 0)"
+        concat!(
+            me!(),
+            " refused: the green session changed nothing (claude, exit 0)"
+        )
     );
     assert!(e[2].starts_with("Next: read the green session's final message above"));
     assert_eq!(c.git(&["rev-list", "--count", "main..HEAD"]), "1");

@@ -1,3 +1,5 @@
+include!("fixtures/me.rs");
+
 #[allow(dead_code)]
 #[path = "fixtures/run_support.rs"]
 mod support;
@@ -7,7 +9,7 @@ use std::os::unix::fs::symlink;
 use std::path::Path;
 use support::*;
 
-const BIN: &str = env!("CARGO_BIN_EXE_orq");
+const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
 const ITEM: &str = "docs/items/item-900-external.md";
 const BRANCH: &str = "item/900-external";
 const LOCK: &str = ".shipcraft/locks/66a3beb6a1da.json";
@@ -80,8 +82,9 @@ esac"#,
     assert_eq!(
         lines[0],
         format!(
-            "orq refused: item file {} is outside the project",
-            target.canonicalize().unwrap().display()
+            "{me} refused: item file {} is outside the project",
+            target.canonicalize().unwrap().display(),
+            me = me!()
         )
     );
     assert!(lines[1].starts_with("Why: "));

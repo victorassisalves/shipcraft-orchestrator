@@ -1,5 +1,7 @@
 //! Item 032: stopping through frozen ports, including plan boundaries.
 #![allow(dead_code)]
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_core::*;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
@@ -8,9 +10,27 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 const F: &str = "/q/q.toml";
 const D: &str = "/q/q.toml.orq";
-const IDLE: &str = "orq queue: done: no child runs, no item lock is held, and nothing in Now can start that this orq queue has not started already; orq status /q/q.toml says why the others wait";
-const ONCE: &str = "orq queue: done (--once): every child this orq queue started has ended";
-const NEXT: &str = "Next: fix what the Why line says; orq status /q/q.toml shows what still runs; then run orq queue again";
+const IDLE: &str = concat!(
+    me!(),
+    " queue: done: no child runs, no item lock is held, and nothing in Now can start that this ",
+    me!(),
+    " queue has not started already; ",
+    me!(),
+    " status /q/q.toml says why the others wait"
+);
+const ONCE: &str = concat!(
+    me!(),
+    " queue: done (--once): every child this ",
+    me!(),
+    " queue started has ended"
+);
+const NEXT: &str = concat!(
+    "Next: fix what the Why line says; ",
+    me!(),
+    " status /q/q.toml shows what still runs; then run ",
+    me!(),
+    " queue again"
+);
 fn t() -> Timestamp {
     Timestamp::from_unix_millis(1796565787120)
 }
@@ -61,19 +81,22 @@ fn log(p: &str, i: &str) -> PathBuf {
 }
 fn start(p: &str, i: &str, kind: &str, pid: u32) -> String {
     format!(
-        "orq queue: started {p} {i} ({kind}), pid {pid}, log {}",
-        log(p, i).display()
+        "{me} queue: started {p} {i} ({kind}), pid {pid}, log {}",
+        log(p, i).display(),
+        me = me!()
     )
 }
 fn end(p: &str, i: &str, exit: &str, pid: u32) -> String {
     format!(
-        "orq queue: {p} {i} ended with {exit}, pid {pid}, log {}",
-        log(p, i).display()
+        "{me} queue: {p} {i} ended with {exit}, pid {pid}, log {}",
+        log(p, i).display(),
+        me = me!()
     )
 }
 fn bad(n: usize) -> String {
     format!(
-        "orq queue: {F} cannot be used now; nothing new starts until it reads again; children still running: {n}"
+        "{me} queue: {F} cannot be used now; nothing new starts until it reads again; children still running: {n}",
+        me = me!()
     )
 }
 #[derive(Default)]
@@ -301,13 +324,15 @@ fn logged(prefix: &'static str, signal: i32) -> StopScript {
 }
 fn keep(p: &str, i: &str, pid: u32) -> String {
     format!(
-        "orq queue: {p} {i} keeps running, pid {pid}, log {}",
-        log(p, i).display()
+        "{me} queue: {p} {i} keeps running, pid {pid}, log {}",
+        log(p, i).display(),
+        me = me!()
     )
 }
 fn stopped(sig: &str, count: usize) -> String {
     format!(
-        "orq queue: stopped by {sig}; it starts nothing more and sends no signal to a child; children this orq queue started still running: {count}; orq status {F} shows what still runs"
+        "{me} queue: stopped by {sig}; it starts nothing more and sends no signal to a child; children this {me} queue started still running: {count}; {me} status {F} shows what still runs",
+        me = me!()
     )
 }
 fn held(pid: Option<u32>) -> Result<QueueLockTake, ToolError> {
@@ -502,7 +527,7 @@ fn signal_wins_over_failed_start_refusal() {
     f.spawn_errors
         .insert("902".into(), fail("child", "cannot start /bin/orq: denied"));
     f.stop = Box::new(|n, _| (n >= 1000).then_some(2));
-    assert_eq!(f.run(&sp,false),(Ok(QueueEnd::Stopped { signal:2 }),vec![start("p1","901","fresh",101),"orq queue: p1 902 cannot start: child failed: cannot start /bin/orq: denied; this orq queue starts nothing more".into(),keep("p1","901",101),stopped("SIGINT",1)]));
+    assert_eq!(f.run(&sp,false),(Ok(QueueEnd::Stopped { signal:2 }),vec![start("p1","901","fresh",101),concat!(me!(), " queue: p1 902 cannot start: child failed: cannot start /bin/orq: denied; this ", me!(), " queue starts nothing more").into(),keep("p1","901",101),stopped("SIGINT",1)]));
     assert_eq!(f.times("spawn"), [0, 0]);
     assert_eq!(f.logs().last().unwrap(), "release");
 }

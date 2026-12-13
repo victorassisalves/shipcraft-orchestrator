@@ -1,4 +1,6 @@
 #![allow(dead_code)] // Setup copied from run_worktree.rs.
+include!("fixtures/me.rs");
+
 #[allow(dead_code)]
 #[path = "fixtures/run_support.rs"]
 mod support;
@@ -19,7 +21,7 @@ mod mechanical {
     use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
     use std::process::{Command, Output};
-    pub(super) const BIN: &str = env!("CARGO_BIN_EXE_orq");
+    pub(super) const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
     pub(super) const ITEM: &str = "docs/items/item-901-readme-word.md";
     pub(super) const BRANCH: &str = "item/901-readme-word";
     pub(super) const LOCK: &str = ".shipcraft/locks/66a3beb6a1da.json";
@@ -259,24 +261,28 @@ esac
     }
     pub(super) fn prefix() -> Vec<String> {
         vec![
-            format!("orq: item 901: {TITLE}"),
-            format!("orq: branch {BRANCH} created from main"),
-            "orq: mechanical lane: no RED and no lock; the green session makes the change".into(),
-            "orq: green started: claude".into(),
-            "orq: green ended: exit 0".into(),
+            format!("{me}: item 901: {TITLE}", me = me!()),
+            format!("{me}: branch {BRANCH} created from main", me = me!()),
+            concat!(
+                me!(),
+                ": mechanical lane: no RED and no lock; the green session makes the change"
+            )
+            .into(),
+            concat!(me!(), ": green started: claude").into(),
+            concat!(me!(), ": green ended: exit 0").into(),
         ]
     }
     pub(super) fn expected(_c: &Case, g: &str) -> Vec<String> {
         let mut p = prefix();
         p.extend([
-        "orq: green committed: mechanical change, no lock".into(),
-        format!("orq: shipcraft pr started: chore: item 901, {TITLE}"),
-        "orq: shipcraft pr ended: exit 0".into(),
-        format!("orq: pr #13 {U} at {g}"),
-        format!("orq: ci passed at {g}: on this machine: CI passed"),
-        format!("orq: review approved at {g}: on this machine: APPROVE, Blocking 0 (codex)"),
-        format!("orq: waiting for your merge of PR #13 (shipcraft merge 13, or the button on {U}); orq never merges"),
-        format!("orq: merged {M}"),"orq: done: item 901".into(),
+        concat!(me!(), ": green committed: mechanical change, no lock").into(),
+        format!("{me}: shipcraft pr started: chore: item 901, {TITLE}", me = me!()),
+        concat!(me!(), ": shipcraft pr ended: exit 0").into(),
+        format!("{me}: pr #13 {U} at {g}", me = me!()),
+        format!("{me}: ci passed at {g}: on this machine: CI passed", me = me!()),
+        format!("{me}: review approved at {g}: on this machine: APPROVE, Blocking 0 (codex)", me = me!()),
+        format!("{me}: waiting for your merge of PR #13 (shipcraft merge 13, or the button on {U}); {me} never merges", me = me!()),
+        format!("{me}: merged {M}", me = me!()),concat!(me!(), ": done: item 901").into(),
     ]);
         p
     }
@@ -319,9 +325,9 @@ impl<'a> Guard<'a> {
         }
     }
     fn running(&mut self, label: &str) {
-        if let Some(status) = self.child.try_wait().expect("try_wait orq") {
+        if let Some(status) = self.child.try_wait().expect(concat!("try_wait ", me!())) {
             self.reaped = true;
-            panic!("{label}: orq exited early: {status}");
+            panic!("{label}: {me} exited early: {status}", me = me!());
         }
     }
     fn ready(&mut self, name: &str) -> u32 {
@@ -348,11 +354,11 @@ impl<'a> Guard<'a> {
     fn finish(&mut self) -> Output {
         let deadline = Instant::now() + Duration::from_secs(15);
         let status = loop {
-            if let Some(status) = self.child.try_wait().expect("try_wait orq") {
+            if let Some(status) = self.child.try_wait().expect(concat!("try_wait ", me!())) {
                 self.reaped = true;
                 break status;
             }
-            assert!(Instant::now() < deadline, "orq exit deadline");
+            assert!(Instant::now() < deadline, "{me} exit deadline", me = me!());
             thread::sleep(Duration::from_millis(50));
         };
         Output {
@@ -480,17 +486,26 @@ fn removed(c: &Case) {
     );
 }
 fn created(c: &Case) -> String {
-    format!("orq: worktree {} created for {B} from main", w(c).display())
+    format!(
+        "{me}: worktree {} created for {B} from main",
+        w(c).display(),
+        me = me!()
+    )
 }
 fn removed_line(c: &Case) -> String {
-    format!("orq: worktree {} removed; {B} stays", w(c).display())
+    format!(
+        "{me}: worktree {} removed; {B} stays",
+        w(c).display(),
+        me = me!()
+    )
 }
 fn kept_line(c: &Case) -> String {
     let w = w(c);
     let w = w.display();
     let p = c.project.display();
     format!(
-        "orq: worktree {w} kept for {B}; run the Next line's commands in {w} (git switch main fails there), then go on with orq run {p} 901 --worktree; to start over, once no orq run or session uses it: git worktree remove {w} && git branch -D {B} (this drops every commit on {B})"
+        "{me}: worktree {w} kept for {B}; run the Next line's commands in {w} (git switch main fails there), then go on with {me} run {p} 901 --worktree; to start over, once no {me} run or session uses it: git worktree remove {w} && git branch -D {B} (this drops every commit on {B})",
+        me = me!()
     )
 }
 fn succeeded(out: &Output, want: &[String]) {
@@ -530,7 +545,7 @@ fn zero_wait_keeps_worktree_and_all_personal_changes() {
     assert_eq!(stderr.lines().count(), 3);
     assert_eq!(
         stderr.lines().next().unwrap(),
-        "orq refused: PR #13 was not merged within 0 min"
+        concat!(me!(), " refused: PR #13 was not merged within 0 min")
     );
     assert!(w(&c).exists());
     assert_eq!(

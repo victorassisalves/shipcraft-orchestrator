@@ -1,4 +1,6 @@
 //! Item 082: stable refusal metadata and unchanged human text.
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use std::collections::BTreeMap;
 fn args(r: &Refusal) -> BTreeMap<&str, &str> {
     r.args().iter().map(|(k, v)| (*k, v.as_str())).collect()
@@ -218,7 +220,7 @@ fn refusal_codes_and_document_names_are_frozen() {
 }
 #[test]
 fn a_refusal_has_the_generic_code_until_a_site_gives_one() {
-    let bare = Refusal::new("orq", "w", "y", "n");
+    let bare = Refusal::new(me!(), "w", "y", "n");
     let tool = Refusal::verbatim("shipcraft refused: x\nWhy: y\nNext: n\n").unwrap();
     for r in [&bare, &tool] {
         assert_eq!(r.code(), "refused");
@@ -265,7 +267,7 @@ fn a_refusal_has_the_generic_code_until_a_site_gives_one() {
 }
 #[test]
 fn why_and_next_are_the_texts_of_their_lines() {
-    let r = Refusal::new("orq", "w", " a\n\n b ", "c\nd");
+    let r = Refusal::new(me!(), "w", " a\n\n b ", "c\nd");
     assert_eq!((r.why(), r.next()), ("a b", "c d"));
     let raw = "shipcraft refused: x\nNext: too early\nmore\nWhy: a\nb\nNext: c\nd\n";
     let r = Refusal::verbatim(raw).unwrap();
@@ -277,7 +279,11 @@ fn why_and_next_are_the_texts_of_their_lines() {
 #[test]
 fn report_refusals_carry_their_codes() {
     let detail = "/w is not the top folder of a git checkout: fatal: not a git repository (or any of the parent directories): .git";
-    let newer = "line 1 of /w/.git/orq/journal.jsonl was written by a newer orq (v 2)";
+    let newer = concat!(
+        "line 1 of /w/.git/orq/journal.jsonl was written by a newer ",
+        me!(),
+        " (v 2)"
+    );
     let cases = [
         (
             Some(ToolError::Failed {
@@ -288,10 +294,14 @@ fn report_refusals_carry_their_codes() {
             None,
             "git_failed",
             Refusal::new(
-                "orq",
+                me!(),
                 "git rev-parse failed",
                 detail,
-                "give orq report the top folder of a git checkout, then run it again",
+                concat!(
+                    "give ",
+                    me!(),
+                    " report the top folder of a git checkout, then run it again"
+                ),
             ),
             BTreeMap::new(),
         ),
@@ -303,10 +313,14 @@ fn report_refusals_carry_their_codes() {
             None,
             "git_missing",
             Refusal::new(
-                "orq",
+                me!(),
                 "git is not installed or not on PATH",
-                "orq report finds the journal through git",
-                "install git or put it on PATH, then run orq report again",
+                concat!(me!(), " report finds the journal through git"),
+                concat!(
+                    "install git or put it on PATH, then run ",
+                    me!(),
+                    " report again"
+                ),
             ),
             BTreeMap::new(),
         ),
@@ -316,10 +330,21 @@ fn report_refusals_carry_their_codes() {
             None,
             "journal_missing",
             Refusal::new(
-                "orq",
+                me!(),
                 "no attempt journal at /w/.git/orq/journal.jsonl",
-                "orq run writes the journal when it starts an item in this repository, and no orq run has started one here",
-                "start an item with orq run, then run orq report /w again",
+                concat!(
+                    me!(),
+                    " run writes the journal when it starts an item in this repository, and no ",
+                    me!(),
+                    " run has started one here"
+                ),
+                concat!(
+                    "start an item with ",
+                    me!(),
+                    " run, then run ",
+                    me!(),
+                    " report /w again"
+                ),
             ),
             BTreeMap::from([("journal", "/w/.git/orq/journal.jsonl")]),
         ),
@@ -332,10 +357,16 @@ fn report_refusals_carry_their_codes() {
             None,
             "journal_unreadable",
             Refusal::new(
-                "orq",
+                me!(),
                 "the attempt journal cannot be read",
                 newer,
-                "run the orq that wrote it, or fix what the Why line names, then run orq report again",
+                concat!(
+                    "run the ",
+                    me!(),
+                    " that wrote it, or fix what the Why line names, then run ",
+                    me!(),
+                    " report again"
+                ),
             ),
             BTreeMap::new(),
         ),
@@ -345,10 +376,14 @@ fn report_refusals_carry_their_codes() {
             Some("17"),
             "report_item_unknown",
             Refusal::new(
-                "orq",
+                me!(),
                 "no attempt of item 17 in /j/orq/journal.jsonl",
                 "the journal holds attempts of items 901, 902",
-                "give an item id as the journal writes it, or start that item with orq run",
+                concat!(
+                    "give an item id as the journal writes it, or start that item with ",
+                    me!(),
+                    " run"
+                ),
             ),
             BTreeMap::from([("item", "17"), ("journal", "/j/orq/journal.jsonl")]),
         ),
@@ -380,7 +415,11 @@ fn answer_session_and_store_refusals_carry_their_codes() {
     }
     for detail in [
         "x",
-        "q.toml.orq/answers.jsonl is locked by another orq answer",
+        concat!(
+            "q.toml.orq/answers.jsonl is locked by another ",
+            me!(),
+            " answer"
+        ),
     ] {
         let r = pending_answer_store_refusal(
             Path::new("/q.toml"),

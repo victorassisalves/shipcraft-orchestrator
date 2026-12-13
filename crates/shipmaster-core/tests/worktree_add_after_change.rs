@@ -1,4 +1,6 @@
 //! Item 059: failed worktree creation reports what git made, without rollback.
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_core::*;
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -168,16 +170,18 @@ fn made_worktree(existing: bool) -> String {
         format!("git worktree remove {W} && git branch -D {B} (this drops every commit on {B})")
     };
     format!(
-        "git made the worktree {W} for {B} before it failed; fix what git worktree add reported, then run orq run {P} 002 --worktree again to go on in {W}, or, to undo it: {undo}"
+        "git made the worktree {W} for {B} before it failed; fix what git worktree add reported, then run {me} run {P} 002 --worktree again to go on in {W}, or, to undo it: {undo}",
+        me = me!()
     )
 }
 fn today() -> String {
     format!(
-        "fix what git worktree add reported (move or delete {W} if nothing in it is yours), then run orq run {P} 002 --worktree again"
+        "fix what git worktree add reported (move or delete {W} if nothing in it is yours), then run {me} run {P} 002 --worktree again",
+        me = me!()
     )
 }
 fn refusal(detail: &str, next: &str) -> Refusal {
-    Refusal::new("orq", "git worktree add failed", detail, next)
+    Refusal::new(me!(), "git worktree add failed", detail, next)
 }
 #[test]
 fn fresh_add_that_made_the_worktree_names_both() {
@@ -200,7 +204,8 @@ fn fresh_add_that_made_only_the_branch_names_the_branch() {
     let detail = "exit 128: fatal: could not create leading directories";
     f.adds = q(vec![Err(fail("git worktree add", detail))]);
     let next = format!(
-        "git made the branch {B} before it failed, and no worktree; fix what git worktree add reported (move or delete {W} if nothing in it is yours), then run orq run {P} 002 --worktree again, which adds {W} for {B}, or, to undo it: git branch -D {B} (this drops every commit on {B})"
+        "git made the branch {B} before it failed, and no worktree; fix what git worktree add reported (move or delete {W} if nothing in it is yours), then run {me} run {P} 002 --worktree again, which adds {W} for {B}, or, to undo it: git branch -D {B} (this drops every commit on {B})",
+        me = me!()
     );
     f.check(refusal(detail, &next), read_after(false, true));
 }
@@ -232,16 +237,16 @@ fn add_that_made_nothing_or_cannot_be_read_keeps_todays_line() {
 }
 #[test]
 fn add_with_git_missing_or_refused_reads_nothing() {
-    let r = Refusal::new("orq", "x", "y", "z");
+    let r = Refusal::new(me!(), "x", "y", "z");
     for (error, expected) in [
         (
             ToolError::Missing {
                 program: "git".into(),
             },
             Refusal::new(
-                "orq",
+                me!(),
                 "git is not installed or not on PATH",
-                "orq run starts git and could not find it",
+                concat!(me!(), " run starts git and could not find it"),
                 "install git or put it on PATH, then run again",
             ),
         ),

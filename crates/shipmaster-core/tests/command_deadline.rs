@@ -1,3 +1,5 @@
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_core::*;
 use std::{
     cell::RefCell,
@@ -73,10 +75,14 @@ fn a_timed_out_git_in_orq_report_carries_the_deadline_code() {
         assert_eq!(
             r.text(),
             Refusal::new(
-                "orq",
+                me!(),
                 "git rev-parse failed",
                 detail,
-                "give orq report the top folder of a git checkout, then run it again"
+                concat!(
+                    "give ",
+                    me!(),
+                    " report the top folder of a git checkout, then run it again"
+                )
             )
             .text()
         );

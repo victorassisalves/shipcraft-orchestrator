@@ -1,4 +1,6 @@
 //! Item 024: bare queue file path, isolated because cwd is process-wide.
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_adapter_item_files::QueueFile;
 use shipmaster_core::QueueSource;
 use std::fs;
@@ -42,11 +44,12 @@ impl Drop for Temp {
 
 fn inside(f: &Path, p: &Path, d: &Path, n: &str) -> String {
     format!(
-        "orq refused: queue file {} is inside {}\nWhy: {} is inside {}, the folder of project {n} or its .orq folder, which agent sessions of orq run can write; a session could change the queue, its limits or its flags\nNext: move the queue file outside every project folder and every project's .orq folder, then run again",
+        "{me} refused: queue file {} is inside {}\nWhy: {} is inside {}, the folder of project {n} or its .orq folder, which agent sessions of {me} run can write; a session could change the queue, its limits or its flags\nNext: move the queue file outside every project folder and every project's .orq folder, then run again",
         f.display(),
         d.display(),
         p.display(),
-        d.display()
+        d.display(),
+        me = me!()
     )
 }
 

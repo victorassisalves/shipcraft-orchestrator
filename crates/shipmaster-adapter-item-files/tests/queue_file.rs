@@ -1,4 +1,6 @@
 //! Item 024: real queue files; no external tools.
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_adapter_item_files::QueueFile;
 use shipmaster_core::*;
 use std::fs;
@@ -51,8 +53,9 @@ impl Drop for Temp {
 }
 fn invalid(t: &Temp, why: &str) -> String {
     format!(
-        "orq refused: queue file {} is not valid\nWhy: {why}\nNext: fix the queue file and run again",
-        t.p("queues/queue.toml").display()
+        "{me} refused: queue file {} is not valid\nWhy: {why}\nNext: fix the queue file and run again",
+        t.p("queues/queue.toml").display(),
+        me = me!()
     )
 }
 fn refused(t: &Temp, text: &str) -> String {
@@ -60,17 +63,19 @@ fn refused(t: &Temp, text: &str) -> String {
 }
 fn unreadable(f: &Path, why: &str) -> String {
     format!(
-        "orq refused: queue file {} cannot be read\nWhy: {why}\nNext: give orq the path of a queue file it can read",
-        f.display()
+        "{me} refused: queue file {} cannot be read\nWhy: {why}\nNext: give {me} the path of a queue file it can read",
+        f.display(),
+        me = me!()
     )
 }
 fn inside(f: &Path, p: &Path, d: &Path, n: &str) -> String {
     format!(
-        "orq refused: queue file {} is inside {}\nWhy: {} is inside {}, the folder of project {n} or its .orq folder, which agent sessions of orq run can write; a session could change the queue, its limits or its flags\nNext: move the queue file outside every project folder and every project's .orq folder, then run again",
+        "{me} refused: queue file {} is inside {}\nWhy: {} is inside {}, the folder of project {n} or its .orq folder, which agent sessions of {me} run can write; a session could change the queue, its limits or its flags\nNext: move the queue file outside every project folder and every project's .orq folder, then run again",
         f.display(),
         d.display(),
         p.display(),
-        d.display()
+        d.display(),
+        me = me!()
     )
 }
 fn read_refusal(f: &Path) -> String {
@@ -493,7 +498,11 @@ fn flags_refuse_unknown_missing_values_controls_and_duplicate_names() {
     check_invalid(
         &t,
         "[run]\nflags = [\"--merge-wait=10081\"]\n",
-        "run.flags has `--merge-wait=10081`; --merge-wait= takes one to five digits, 0 to 10080 minutes, as orq run does",
+        concat!(
+            "run.flags has `--merge-wait=10081`; --merge-wait= takes one to five digits, 0 to 10080 minutes, as ",
+            me!(),
+            " run does"
+        ),
     );
     assert_eq!(
         t.read("[run]\nflags = [\"--merge-wait=5\"]\n")
@@ -643,8 +652,9 @@ fn malformed_toml_and_non_utf8_are_invalid_in_three_lines() {
         assert_eq!(actual.lines().count(), 3);
         assert!(
             actual.starts_with(&format!(
-                "orq refused: queue file {} is not valid\nWhy: not TOML at line 3: ",
-                t.p("queues/queue.toml").display()
+                "{me} refused: queue file {} is not valid\nWhy: not TOML at line 3: ",
+                t.p("queues/queue.toml").display(),
+                me = me!()
             )),
             "{actual}"
         );
@@ -655,9 +665,10 @@ fn malformed_toml_and_non_utf8_are_invalid_in_three_lines() {
     assert_eq!(
         read_refusal(&f),
         format!(
-            "orq refused: queue file {} is not valid\nWhy: {} is not UTF-8 text\nNext: fix the queue file and run again",
+            "{me} refused: queue file {} is not valid\nWhy: {} is not UTF-8 text\nNext: fix the queue file and run again",
             f.display(),
-            f.display()
+            f.display(),
+            me = me!()
         )
     );
 }

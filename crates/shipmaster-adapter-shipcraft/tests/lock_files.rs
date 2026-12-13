@@ -1,3 +1,5 @@
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 #[allow(dead_code)]
 #[path = "fixtures/run_support.rs"]
 mod support;
@@ -59,11 +61,17 @@ fn lock_files_accepts_formats_five_six_and_refuses_unusable_locks_without_a_prog
         ("[]", format!("{LOCK} is not a JSON object")),
         (
             r#"{"format":7,"files":{}}"#,
-            format!("{LOCK} has format 7; orq reads formats 5 and 6"),
+            format!(
+                "{LOCK} has format 7; {me} reads formats 5 and 6",
+                me = me!()
+            ),
         ),
         (
             r#"{"files":{}}"#,
-            format!("{LOCK} has format null; orq reads formats 5 and 6"),
+            format!(
+                "{LOCK} has format null; {me} reads formats 5 and 6",
+                me = me!()
+            ),
         ),
         (
             r#"{"format":6,"files":[]}"#,

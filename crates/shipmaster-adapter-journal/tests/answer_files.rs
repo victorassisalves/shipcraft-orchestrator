@@ -1,4 +1,6 @@
 //! Item 069: the append-only answers file.
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use serde_json::{Value, json};
 use shipmaster_adapter_journal::AnswerFiles;
 use shipmaster_core::*;
@@ -166,8 +168,9 @@ fn append_refuses_while_another_holds_the_lock() {
     assert_eq!(
         store.append(&a2()),
         Err(fail(format!(
-            "{} is locked by another orq answer",
-            p.display()
+            "{} is locked by another {me} answer",
+            p.display(),
+            me = me!()
         )))
     );
     assert_eq!(fs::read(&p).unwrap(), before);

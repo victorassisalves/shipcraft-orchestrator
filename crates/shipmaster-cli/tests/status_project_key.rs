@@ -1,4 +1,6 @@
 #![cfg(unix)]
+include!("fixtures/me.rs");
+
 #[path = "fixtures/run_support.rs"]
 #[allow(dead_code)]
 mod support;
@@ -9,7 +11,7 @@ use std::{
     process::Output,
 };
 use support::{Case, text};
-const BIN: &str = env!("CARGO_BIN_EXE_orq");
+const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
 struct Fixture {
     c: Case,
     q: PathBuf,
@@ -66,8 +68,9 @@ impl Fixture {
     }
     fn invalid(&self, why: &str) -> String {
         format!(
-            "orq refused: queue file {} is not valid\nWhy: {why}\nNext: fix the queue file and run again\n",
-            self.q.display()
+            "{me} refused: queue file {} is not valid\nWhy: {why}\nNext: fix the queue file and run again\n",
+            self.q.display(),
+            me = me!()
         )
     }
 }

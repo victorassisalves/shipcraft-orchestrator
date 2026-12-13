@@ -1,5 +1,7 @@
 //! Item 117: fixed v1 bytes, independent of the document builder.
 #![cfg(unix)]
+include!("fixtures/me.rs");
+
 #[path = "fixtures/watch_support.rs"]
 #[allow(dead_code)]
 mod support;

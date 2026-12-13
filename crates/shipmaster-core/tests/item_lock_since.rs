@@ -1,4 +1,6 @@
 //! Item 071: each item-lock try reads its own wall-clock timestamp.
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_core::*;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -7,8 +9,28 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 const LP: &str = "/q.toml.orq/items/p1-901.lock";
-const RH: &str = "orq refused: another orq run holds item 901 of project p1 (pid 4242, since 2026-12-06T14:03:07.000Z)\nWhy: one orq run --queue per item; it holds the item lock /q.toml.orq/items/p1-901.lock\nNext: wait for that run to end, or, if pid 4242 is still that orq run (ps -p 4242), stop it with kill -INT 4242 (it stops its session and records the attempt as interrupted), then run orq run again";
-const RB: &str = "orq refused: the item lock of item 901 of project p1 is busy\nWhy: other processes read /q.toml.orq/items/p1-901.lock at each of orq's 20 tries\nNext: find the process that holds a read lock on /q.toml.orq/items/p1-901.lock (lsof lists the processes that have it open; a stopped orq status is one), let it end, then run orq run again";
+const RH: &str = concat!(
+    me!(),
+    " refused: another ",
+    me!(),
+    " run holds item 901 of project p1 (pid 4242, since 2026-12-06T14:03:07.000Z)\nWhy: one ",
+    me!(),
+    " run --queue per item; it holds the item lock /q.toml.orq/items/p1-901.lock\nNext: wait for that run to end, or, if pid 4242 is still that ",
+    me!(),
+    " run (ps -p 4242), stop it with kill -INT 4242 (it stops its session and records the attempt as interrupted), then run ",
+    me!(),
+    " run again"
+);
+const RB: &str = concat!(
+    me!(),
+    " refused: the item lock of item 901 of project p1 is busy\nWhy: other processes read /q.toml.orq/items/p1-901.lock at each of ",
+    me!(),
+    "'s 20 tries\nNext: find the process that holds a read lock on /q.toml.orq/items/p1-901.lock (lsof lists the processes that have it open; a stopped ",
+    me!(),
+    " status is one), let it end, then run ",
+    me!(),
+    " run again"
+);
 fn t(n: u64) -> Timestamp {
     Timestamp::from_unix_millis(1796565787120 + n)
 }
@@ -169,7 +191,14 @@ fn a_first_try_reads_the_clock_once() {
     )]);
     assert_eq!(
         f.call().unwrap_err().to_string(),
-        "orq refused: the item lock of item 901 of project p1 cannot be taken\nWhy: cannot take /q.toml.orq/items/p1-901.lock: Permission denied (os error 13)\nNext: fix what the Why line says (orq keeps its item locks in the items folder next to the queue file), then run orq run again"
+        concat!(
+            me!(),
+            " refused: the item lock of item 901 of project p1 cannot be taken\nWhy: cannot take /q.toml.orq/items/p1-901.lock: Permission denied (os error 13)\nNext: fix what the Why line says (",
+            me!(),
+            " keeps its item locks in the items folder next to the queue file), then run ",
+            me!(),
+            " run again"
+        )
     );
     assert_eq!(f.log(), tries(1));
 }

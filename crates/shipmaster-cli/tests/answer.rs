@@ -1,4 +1,6 @@
 //! Item 069: the answer command and its readers.
+include!("fixtures/me.rs");
+
 #[path = "fixtures/run_support.rs"]
 #[allow(dead_code)]
 mod support;
@@ -12,7 +14,7 @@ use std::{
     process::{Command, Output},
 };
 use support::{Case, quote, text};
-const BIN: &str = env!("CARGO_BIN_EXE_orq");
+const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
 const T0: &str = "2026-01-05T10:00:00.000Z";
 const T1: &str = "2026-01-05T10:05:00.000Z";
 fn start(i: &str, p: &str, n: u32, at: &str) -> Value {
@@ -221,12 +223,13 @@ impl Fixture {
         serde_json::from_slice(&self.pending(true).stdout).unwrap()
     }
     fn header(&self) -> String {
-        format!("orq pending of {}", self.q.display())
+        format!("{me} pending of {}", self.q.display(), me = me!())
     }
     fn last(&self, n: usize) -> String {
         format!(
-            "pending: {n} waiting for a person; orq status {} shows the rest",
-            self.q.display()
+            "pending: {n} waiting for a person; {me} status {} shows the rest",
+            self.q.display(),
+            me = me!()
         )
     }
 }
@@ -234,7 +237,12 @@ const T2: &str = "2026-01-05T10:10:00.000Z";
 const A: &str = "2026-01-05T11:00:00.000Z";
 const A1: &str = "2026-01-05T11:01:00.000Z";
 const ID: &str = "p1/901/refused/red-1";
-const USAGE: &str = "orq: usage: orq answer <file> <id> retry|hold [--json]\n";
+const USAGE: &str = concat!(
+    me!(),
+    ": usage: ",
+    me!(),
+    " answer <file> <id> retry|hold [--json]\n"
+);
 impl Fixture {
     fn refused(name: &str) -> Self {
         let f = Self::new(name);
@@ -292,8 +300,9 @@ impl Fixture {
     }
     fn held_last(&self, n: usize) -> String {
         format!(
-            "pending: 0 waiting for a person, {n} held by an answer; orq status {} shows the rest",
-            self.q.display()
+            "pending: 0 waiting for a person, {n} held by an answer; {me} status {} shows the rest",
+            self.q.display(),
+            me = me!()
         )
     }
     fn full_wait(&self, id: &str) {
@@ -304,16 +313,20 @@ impl Fixture {
     fn unknown(&self, id: &str) -> String {
         let q = self.q.display();
         refusal(
-            &format!("{id} is not a wait orq pending lists for {q}"),
+            &format!("{id} is not a wait {me} pending lists for {q}", me = me!()),
             &format!(
-                "orq pending {q} lists no entry with this id now; an entry leaves the list when its wait ends, and a new journal row gives it a new id"
+                "{me} pending {q} lists no entry with this id now; an entry leaves the list when its wait ends, and a new journal row gives it a new id",
+                me = me!()
             ),
-            &format!("run orq pending {q} and answer an id it lists"),
+            &format!("run {me} pending {q} and answer an id it lists", me = me!()),
         )
     }
 }
 fn refusal(what: &str, why: &str, next: &str) -> String {
-    format!("orq refused: {what}\nWhy: {why}\nNext: {next}\n")
+    format!(
+        "{me} refused: {what}\nWhy: {why}\nNext: {next}\n",
+        me = me!()
+    )
 }
 fn rejected(out: &Output, code: i32, want: &str) {
     assert_eq!(out.status.code(), Some(code), "{out:?}");
@@ -323,13 +336,21 @@ fn rejected(out: &Output, code: i32, want: &str) {
 fn success(out: &Output, id: &str, choice: &str) {
     ok(out);
     let tail = if choice == "retry" {
-        "orq queue starts it once, within its limits and areas, and orq status names the answer"
+        concat!(
+            me!(),
+            " queue starts it once, within its limits and areas, and ",
+            me!(),
+            " status names the answer"
+        )
     } else {
-        "orq pending lists it as held until a new journal row gives it a new id"
+        concat!(
+            me!(),
+            " pending lists it as held until a new journal row gives it a new id"
+        )
     };
     assert_eq!(
         text(&out.stdout),
-        format!("orq: answered {id} with {choice}; {tail}\n")
+        format!("{me}: answered {id} with {choice}; {tail}\n", me = me!())
     );
 }
 #[test]
@@ -363,7 +384,14 @@ fn usage_errors_read_and_write_nothing() {
     rejected(
         &f.command(&[]).output().unwrap(),
         2,
-        "orq: usage: orq run <project> <item> [--dry-run] | orq --version\n",
+        concat!(
+            me!(),
+            ": usage: ",
+            me!(),
+            " run <project> <item> [--dry-run] | ",
+            me!(),
+            " --version\n"
+        ),
     );
     for name in ["git-calls", "gh-calls"] {
         assert!(fs::read(f.c.root.join(name)).unwrap().is_empty());
@@ -373,9 +401,22 @@ fn usage_errors_read_and_write_nothing() {
 fn inside_a_session_nothing_is_read_or_written() {
     let f = Fixture::refused("session");
     let want = refusal(
-        "orq answer does not run inside an agent session that orq started",
-        "ORQ_SESSION is set, and orq sets it in every agent session it starts; a session never answers for a person",
-        "answer from your own shell, outside every agent session; if this shell is not one, run unset ORQ_SESSION, then run orq answer again",
+        concat!(
+            me!(),
+            " answer does not run inside an agent session that ",
+            me!(),
+            " started"
+        ),
+        concat!(
+            "ORQ_SESSION is set, and ",
+            me!(),
+            " sets it in every agent session it starts; a session never answers for a person"
+        ),
+        concat!(
+            "answer from your own shell, outside every agent session; if this shell is not one, run unset ORQ_SESSION, then run ",
+            me!(),
+            " answer again"
+        ),
     );
     for file in [&f.q, &f.q.parent().unwrap().join("none.toml")] {
         rejected(
@@ -531,8 +572,9 @@ fn answers_that_do_not_fit_are_refused_and_write_nothing() {
                 "its action is {action}; retry answers only a rerun or pr_stage entry, and hold only a rerun, pr_stage or judge_test entry"
             ),
             &format!(
-                "do what its next line in orq pending {} says",
-                f.q.display()
+                "do what its next line in {me} pending {} says",
+                f.q.display(),
+                me = me!()
             ),
         );
         rejected(&f.answer(id, choice), 1, &want);
@@ -564,18 +606,23 @@ fn the_answers_file_is_locked_linked_or_unreadable() {
     let check = |why: String| {
         let q = f.q.display();
         let want = refusal(
-            &format!("orq answer cannot use the answers of {q}"),
+            &format!("{me} answer cannot use the answers of {q}", me = me!()),
             &format!("answers failed: {why}"),
             &format!(
-                "fix what the Why line says (orq keeps the answers of {q} in {}), then run orq answer again",
-                p.display()
+                "fix what the Why line says ({me} keeps the answers of {q} in {}), then run {me} answer again",
+                p.display(),
+                me = me!()
             ),
         );
         rejected(&f.answer(ID, "retry"), 1, &want);
     };
     let file = OpenOptions::new().read(true).write(true).open(&p).unwrap();
     file.try_lock().unwrap();
-    check(format!("{} is locked by another orq answer", p.display()));
+    check(format!(
+        "{} is locked by another {me} answer",
+        p.display(),
+        me = me!()
+    ));
     assert!(fs::read(&p).unwrap().is_empty());
     drop(file);
     fs::remove_dir_all(&f.f).unwrap();

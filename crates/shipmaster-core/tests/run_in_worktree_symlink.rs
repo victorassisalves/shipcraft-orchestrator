@@ -1,4 +1,6 @@
 //! Item 060: worktree identity through a symlinked parent.
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_core::*;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -32,7 +34,7 @@ fn done() -> ItemRun {
     )
 }
 fn refusal() -> Refusal {
-    Refusal::new("orq", "inner", "inner why", "inner next")
+    Refusal::new(me!(), "inner", "inner why", "inner next")
 }
 fn entry(p: &str, b: &str, h: &str) -> WorktreeEntry {
     WorktreeEntry::new(Path::new(p))
@@ -207,7 +209,7 @@ impl ItemCheckout for Fake {
             r.base(),
             r.isolated()
         ));
-        progress("orq: inner");
+        progress(concat!(me!(), ": inner"));
         pop(&self.runs)
     }
 }
@@ -225,8 +227,9 @@ fn made(existing: bool) -> Vec<String> {
         format!("holds:{}:{IP}", if existing { B } else { "main" }),
         format!("add:{W}:{B}:{}", if existing { "-" } else { "main" }),
         format!(
-            "say:orq: worktree {W} created for {B}{}",
-            if existing { "" } else { " from main" }
+            "say:{me}: worktree {W} created for {B}{}",
+            if existing { "" } else { " from main" },
+            me = me!()
         ),
         "list".into(),
     ]);
@@ -234,11 +237,14 @@ fn made(existing: bool) -> Vec<String> {
     v
 }
 fn inner() -> Vec<String> {
-    vec![format!("run:{W}:002:main:true"), "say:orq: inner".into()]
+    vec![
+        format!("run:{W}:002:main:true"),
+        concat!("say:", me!(), ": inner").into(),
+    ]
 }
 fn reused() -> Vec<String> {
     let mut v = start();
-    v.push(format!("say:orq: worktree {W} reused for {B}"));
+    v.push(format!("say:{me}: worktree {W} reused for {B}", me = me!()));
     v.extend(inner());
     v
 }
@@ -257,14 +263,14 @@ fn gone() -> Vec<String> {
         "list".into(),
         format!("remove:{W}"),
         "release".into(),
-        format!("say:orq: worktree {W} removed; {B} stays"),
+        format!("say:{me}: worktree {W} removed; {B} stays", me = me!()),
     ]
 }
 fn join(parts: Vec<Vec<String>>) -> Vec<String> {
     parts.into_iter().flatten().collect()
 }
 fn refuse_before(f: &Fake, what: &str, why: &str, next: &str) {
-    f.check(Err(Refusal::new("orq", what, why, next)), start());
+    f.check(Err(Refusal::new(me!(), what, why, next)), start());
 }
 #[test]
 fn fresh_worktree_left_no_commit_is_removed_with_its_branch() {
@@ -274,7 +280,7 @@ fn fresh_worktree_left_no_commit_is_removed_with_its_branch() {
     f.check(Err(refusal()), join(vec![made(false), locked(), vec![
         "list".into(), format!("remove:{W}"), "release".into(),
         format!("delete_branch:{B}:{C}"),
-        format!("say:orq: worktree {W} removed and {B} deleted: the run left no commit there; follow the refusal's Next on main, not on {B}, then run orq run {P} 002 --worktree"),
+        format!("say:{me}: worktree {W} removed and {B} deleted: the run left no commit there; follow the refusal's Next on main, not on {B}, then run {me} run {P} 002 --worktree", me = me!()),
     ]]));
 }
 #[test]
@@ -303,10 +309,12 @@ fn resolved_record_with_another_branch_or_detached_head_is_refused_as_w() {
             &f,
             &format!("{W} is a worktree of {name}, not of {B}"),
             &format!(
-                "orq makes item 002's worktree at {W}, and git keeps that folder for another checkout"
+                "{me} makes item 002's worktree at {W}, and git keeps that folder for another checkout",
+                me = me!()
             ),
             &format!(
-                "keep or move any work in {W} (git -C {W} status, git -C {W} log), then run git worktree remove {W} and orq run {P} 002 --worktree again"
+                "keep or move any work in {W} (git -C {W} status, git -C {W} log), then run git worktree remove {W} and {me} run {P} 002 --worktree again",
+                me = me!()
             ),
         );
     }
@@ -323,7 +331,8 @@ fn locked_or_prunable_resolved_record_is_named_as_w() {
         &format!("the worktree of {B} is locked (initializing): {W}"),
         "git refuses to remove or reuse a locked worktree, and the reason initializing means a git worktree add was cut short",
         &format!(
-            "if the reason is initializing, run git worktree unlock {W} && git worktree remove --force {W} ({B} and its commits stay), then run orq run {P} 002 --worktree again; otherwise ask whoever locked it"
+            "if the reason is initializing, run git worktree unlock {W} && git worktree remove --force {W} ({B} and its commits stay), then run {me} run {P} 002 --worktree again; otherwise ask whoever locked it",
+            me = me!()
         ),
     );
     let mut f = Fake::fresh();
@@ -335,7 +344,8 @@ fn locked_or_prunable_resolved_record_is_named_as_w() {
             "its folder was deleted, and git still lists it, so git refuses to check {B} out anywhere else"
         ),
         &format!(
-            "run git worktree remove {W} (the folder is already gone; it drops only this record, and {B} and its commits stay), then run orq run {P} 002 --worktree again"
+            "run git worktree remove {W} (the folder is already gone; it drops only this record, and {B} and its commits stay), then run {me} run {P} 002 --worktree again",
+            me = me!()
         ),
     );
 }
@@ -352,13 +362,15 @@ fn another_checkout_beside_the_resolved_folder_is_still_refused() {
         assert_eq!(
             f.run(),
             Err(Refusal::new(
-                "orq",
+                me!(),
                 &format!("{B} is checked out in {x}"),
                 &format!(
-                    "orq run --worktree runs an item in the project checkout given or in its own worktree {W}, never in another checkout"
+                    "{me} run --worktree runs an item in the project checkout given or in its own worktree {W}, never in another checkout",
+                    me = me!()
                 ),
                 &format!(
-                    "run orq run {x} 002 --worktree to go on there, or switch {x} to another branch, then run orq run {P} 002 --worktree again"
+                    "run {me} run {x} 002 --worktree to go on there, or switch {x} to another branch, then run {me} run {P} 002 --worktree again",
+                    me = me!()
                 ),
             ))
         );

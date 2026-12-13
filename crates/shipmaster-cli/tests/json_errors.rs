@@ -1,4 +1,6 @@
 //! Item 082: JSON refusals, usage and answer contracts.
+include!("fixtures/me.rs");
+
 #[path = "fixtures/run_support.rs"]
 #[allow(dead_code)]
 mod support;
@@ -12,7 +14,7 @@ use std::{
     process::{Command, Output},
 };
 use support::{Case, quote, text};
-const BIN: &str = env!("CARGO_BIN_EXE_orq");
+const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
 const T0: &str = "2026-01-05T10:00:00.000Z";
 const T1: &str = "2026-01-05T10:05:00.000Z";
 fn start(i: &str, p: &str, n: u32, at: &str) -> Value {
@@ -161,7 +163,12 @@ impl Fixture {
         cmd
     }
 }
-const USAGE: &str = "orq: usage: orq answer <file> <id> retry|hold [--json]\n";
+const USAGE: &str = concat!(
+    me!(),
+    ": usage: ",
+    me!(),
+    " answer <file> <id> retry|hold [--json]\n"
+);
 fn rejected(out: &Output, code: i32, want: &str) {
     assert_eq!(out.status.code(), Some(code), "{out:?}");
     assert!(out.stdout.is_empty(), "{out:?}");
@@ -247,12 +254,18 @@ fn report_json_prints_the_error_document_on_stdout() {
     let f = Fixture::new("report-errors");
     let journal = f.p1.join(".git/orq/journal.jsonl");
     let r = shipmaster_core::Refusal::new(
-        "orq",
+        me!(),
         &format!("no attempt journal at {}", journal.display()),
-        "orq run writes the journal when it starts an item in this repository, and no orq run has started one here",
+        concat!(
+            me!(),
+            " run writes the journal when it starts an item in this repository, and no ",
+            me!(),
+            " run has started one here"
+        ),
         &format!(
-            "start an item with orq run, then run orq report {} again",
-            f.p1.display()
+            "start an item with {me} run, then run {me} report {} again",
+            f.p1.display(),
+            me = me!()
         ),
     );
     let before = snap(&f.c.root);
@@ -271,10 +284,14 @@ fn report_json_prints_the_error_document_on_stdout() {
     rows.extend(pair("902", "green", "ok"));
     f.rows(&f.p1, &rows);
     let r = shipmaster_core::Refusal::new(
-        "orq",
+        me!(),
         &format!("no attempt of item 17 in {}", journal.display()),
         "the journal holds attempts of items 901, 902",
-        "give an item id as the journal writes it, or start that item with orq run",
+        concat!(
+            "give an item id as the journal writes it, or start that item with ",
+            me!(),
+            " run"
+        ),
     );
     let before = snap(&f.c.root);
     error(
@@ -332,10 +349,17 @@ fn a_non_utf8_argument_under_json_prints_the_error_document() {
         ),
     ] {
         let r = shipmaster_core::Refusal::new(
-            "orq",
+            me!(),
             &format!("argument {shown} is not UTF-8"),
-            "orq reads paths and item ids as UTF-8 text, and its journal, queue and slot files hold them as UTF-8",
-            "give that argument in UTF-8 (rename the file or folder if its name is not), then run orq again",
+            concat!(
+                me!(),
+                " reads paths and item ids as UTF-8 text, and its journal, queue and slot files hold them as UTF-8"
+            ),
+            concat!(
+                "give that argument in UTF-8 (rename the file or folder if its name is not), then run ",
+                me!(),
+                " again"
+            ),
         );
         let before = snap(&f.c.root);
         let out = f
@@ -403,12 +427,12 @@ fn usage_under_json_prints_the_usage_document() {
         vec!["answer", q, "-x", "retry", "--json"],
     ] {
         let usage = match args[0] {
-            "status" => "orq status <file> [--json]",
-            "pending" => "orq pending <file> [--json]",
-            "report" => "orq report <project> [<item>] [--json]",
-            _ => "orq answer <file> <id> retry|hold [--json]",
+            "status" => concat!(me!(), " status <file> [--json]"),
+            "pending" => concat!(me!(), " pending <file> [--json]"),
+            "report" => concat!(me!(), " report <project> [<item>] [--json]"),
+            _ => concat!(me!(), " answer <file> <id> retry|hold [--json]"),
         };
-        let line = format!("orq: usage: {usage}");
+        let line = format!("{me}: usage: {usage}", me = me!());
         let want = json!({"schema":"orq-error","version":1,"command":args[0],"code":"usage","by":"orq","what":usage,"why":"","next":"","text":line,"lines":[line],"args":{}});
         assert_eq!(document(&f.command(&args).output().unwrap(), 2), want);
     }
@@ -418,10 +442,10 @@ fn usage_under_json_prints_the_usage_document() {
         .args(["--json", q])
         .output()
         .unwrap();
-    let line = "orq: usage: orq status <file> [--json]";
+    let line = concat!(me!(), ": usage: ", me!(), " status <file> [--json]");
     assert_eq!(
         document(&out, 2),
-        json!({"schema":"orq-error","version":1,"command":"status","code":"usage","by":"orq","what":"orq status <file> [--json]","why":"","next":"","text":line,"lines":[line],"args":{}})
+        json!({"schema":"orq-error","version":1,"command":"status","code":"usage","by":"orq","what":concat!(me!(), " status <file> [--json]"),"why":"","next":"","text":line,"lines":[line],"args":{}})
     );
     let out = f
         .command(&["status"])
@@ -433,7 +457,14 @@ fn usage_under_json_prints_the_usage_document() {
     rejected(
         &f.command(&["frobnicate", "--json"]).output().unwrap(),
         2,
-        "orq: usage: orq run <project> <item> [--dry-run] | orq --version\n",
+        concat!(
+            me!(),
+            ": usage: ",
+            me!(),
+            " run <project> <item> [--dry-run] | ",
+            me!(),
+            " --version\n"
+        ),
     );
     rejected(
         &f.command(&["answer", q, "p1/901", "maybe"])

@@ -1,4 +1,6 @@
 #![allow(dead_code)]
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 include!("fixtures/repair_resume_support.rs");
 
 fn w2rows(open: bool) -> Vec<JournalRow> {
@@ -21,14 +23,22 @@ fn w2rows(open: bool) -> Vec<JournalRow> {
 }
 fn report_refusal(readable: bool) -> Refusal {
     Refusal::new(
-        "orq",
+        me!(),
         &format!(
             "item 002 has orq-wrong-test.json at the top of /work/project, and its lock closed on {B}"
         ),
         if readable {
-            "the file reports t::b as a wrong test; orq opens no PR for a GREEN that reported a wrong test"
+            concat!(
+                "the file reports t::b as a wrong test; ",
+                me!(),
+                " opens no PR for a GREEN that reported a wrong test"
+            )
         } else {
-            "orq-wrong-test.json is not a regular file; orq opens no PR for a GREEN that left a report"
+            concat!(
+                "orq-wrong-test.json is not a regular file; ",
+                me!(),
+                " opens no PR for a GREEN that left a report"
+            )
         },
         &r2next(),
     )
@@ -75,7 +85,7 @@ fn differently_cased_report_paths_are_read_before_resume_rules() {
             assert_eq!(f.count(name), 0);
         }
         assert!(!f.calls().iter().any(|s| s.starts_with("stash:")));
-        assert!(!p.iter().any(|s| s == "orq: item 002: A title"));
+        assert!(!p.iter().any(|s| s == concat!(me!(), ": item 002: A title")));
         assert!(j.rows.borrow().is_empty());
     }
 }

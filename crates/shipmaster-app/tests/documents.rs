@@ -1,4 +1,6 @@
 //! Item 080: the shared v1 document interface, without files or a binary.
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use serde_json::json;
 use shipmaster_app::json::{
     answer_document, pending_document, refusal_document, status_document, usage_document,
@@ -51,7 +53,7 @@ fn empty_pending() -> PendingView {
 
 #[test]
 fn a_refusal_is_the_orq_error_document() {
-    let refusal = Refusal::new("orq", "queue file q.toml cannot be read", "y", "n")
+    let refusal = Refusal::new(me!(), "queue file q.toml cannot be read", "y", "n")
         .with_code(refusal_code::QUEUE_FILE_MISSING)
         .with_arg(refusal_arg::FILE, "q.toml");
     assert_eq!(
@@ -60,8 +62,8 @@ fn a_refusal_is_the_orq_error_document() {
             "schema": "orq-error", "version": 1, "command": "status",
             "code": "queue_file_missing", "by": "orq",
             "what": "queue file q.toml cannot be read", "why": "y", "next": "n",
-            "text": "orq refused: queue file q.toml cannot be read\nWhy: y\nNext: n",
-            "lines": ["orq refused: queue file q.toml cannot be read", "Why: y", "Next: n"],
+            "text": concat!(me!(), " refused: queue file q.toml cannot be read\nWhy: y\nNext: n"),
+            "lines": [concat!(me!(), " refused: queue file q.toml cannot be read"), "Why: y", "Next: n"],
             "args": {"file": "q.toml"}
         })
     );
@@ -84,12 +86,12 @@ fn a_tool_refusal_keeps_every_line() {
 
 #[test]
 fn a_usage_line_is_the_usage_document() {
-    let line = "orq: usage: orq pending <file> [--json]";
+    let line = concat!(me!(), ": usage: ", me!(), " pending <file> [--json]");
     assert_eq!(
         usage_document("pending", line),
         json!({
             "schema": "orq-error", "version": 1, "command": "pending", "code": "usage",
-            "by": "orq", "what": "orq pending <file> [--json]", "why": "", "next": "",
+            "by": "orq", "what": concat!(me!(), " pending <file> [--json]"), "why": "", "next": "",
             "text": line, "lines": [line], "args": {}
         })
     );
@@ -97,7 +99,7 @@ fn a_usage_line_is_the_usage_document() {
 
 #[test]
 fn a_usage_line_without_the_prefix_is_its_own_what() {
-    let line = "usage: orq status <file>";
+    let line = concat!("usage: ", me!(), " status <file>");
     let document = usage_document("status", line);
     assert_eq!(document["what"], line);
     assert_eq!(document["text"], line);
@@ -134,7 +136,7 @@ fn an_empty_queue_is_an_orq_pending_document() {
 #[test]
 fn an_answer_is_the_orq_answer_document() {
     let answer = PendingAnswer::new("p1/002", Some(t(ROW)), PendingChoice::Retry, t(AT));
-    let text = "orq: answered p1/002: retry";
+    let text = concat!(me!(), ": answered p1/002: retry");
     assert_eq!(
         answer_document(&empty_pending(), &answer, text),
         json!({

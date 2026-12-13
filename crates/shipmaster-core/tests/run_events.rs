@@ -1,4 +1,6 @@
 //! Item 017: the outer run's ordered port contract, independent of adapters.
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_core::*;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -31,7 +33,7 @@ fn done() -> ItemRun {
     )
 }
 fn refusal() -> Refusal {
-    Refusal::new("orq", "inner", "inner why", "inner next")
+    Refusal::new(me!(), "inner", "inner why", "inner next")
 }
 fn entry(p: &str, b: &str, h: &str) -> WorktreeEntry {
     WorktreeEntry::new(Path::new(p))
@@ -199,7 +201,7 @@ impl ItemCheckout for Fake {
             r.base(),
             r.isolated()
         ));
-        progress("orq: inner");
+        progress(concat!(me!(), ": inner"));
         pop(&self.runs)
     }
 }
@@ -241,32 +243,35 @@ fn left(worktree: &str, removed: bool) -> RunEvent {
     RunEvent::WorktreeLeft {
         worktree: worktree.into(),
         removed,
-        line: "orq: worktree left".into(),
+        line: concat!(me!(), ": worktree left").into(),
     }
 }
 #[test]
 fn run_events_print_todays_lines() {
     let cases = [
-        (inner(), format!("orq: branch {B} created from main")),
+        (
+            inner(),
+            format!("{me}: branch {B} created from main", me = me!()),
+        ),
         (
             RunEvent::Resuming {
                 id: "002".into(),
                 phase: "pr".into(),
                 branch: B.into(),
             },
-            format!("orq: resuming item 002 at pr on {B}"),
+            format!("{me}: resuming item 002 at pr on {B}", me = me!()),
         ),
         (
             RunEvent::GreenStarted {
                 role: "claude (model x, effort high)".into(),
             },
-            "orq: green started: claude (model x, effort high)".into(),
+            concat!(me!(), ": green started: claude (model x, effort high)").into(),
         ),
         (
             RunEvent::PrStarted {
                 title: "feat: item 002".into(),
             },
-            "orq: shipcraft pr started: feat: item 002".into(),
+            concat!(me!(), ": shipcraft pr started: feat: item 002").into(),
         ),
         (
             RunEvent::PrRead {
@@ -274,7 +279,7 @@ fn run_events_print_todays_lines() {
                 url: U.into(),
                 head: sha(H),
             },
-            format!("orq: pr #13 {U} at {H}"),
+            format!("{me}: pr #13 {U} at {H}", me = me!()),
         ),
         (
             RunEvent::FixStarted {
@@ -284,31 +289,40 @@ fn run_events_print_todays_lines() {
                 cap: 2,
                 head: sha(H),
             },
-            format!("orq: fix started: claude (review round 1 of 2) at {H}"),
+            format!(
+                "{me}: fix started: claude (review round 1 of 2) at {H}",
+                me = me!()
+            ),
         ),
         (
             RunEvent::FixCommitted { head: sha(X) },
-            format!("orq: fix committed at {X}"),
+            format!("{me}: fix committed at {X}", me = me!()),
         ),
         (
             set_aside(Some(sha(C))),
-            format!("orq: set aside: stash {C}; report kept at {REPORT}"),
+            format!(
+                "{me}: set aside: stash {C}; report kept at {REPORT}",
+                me = me!()
+            ),
         ),
         (
             set_aside(None),
-            format!("orq: set aside: nothing to stash; report kept at {REPORT}"),
+            format!(
+                "{me}: set aside: nothing to stash; report kept at {REPORT}",
+                me = me!()
+            ),
         ),
         (
             repaired(X),
-            format!("orq: red repaired: lock {LOCK} at {X}"),
+            format!("{me}: red repaired: lock {LOCK} at {X}", me = me!()),
         ),
         (
             RunEvent::Restored { stash: sha(C) },
-            format!("orq: restored: stash {C}"),
+            format!("{me}: restored: stash {C}", me = me!()),
         ),
         (
-            RunEvent::Line("orq: red started: claude".into()),
-            "orq: red started: claude".into(),
+            RunEvent::Line(concat!(me!(), ": red started: claude").into()),
+            concat!(me!(), ": red started: claude").into(),
         ),
     ];
     for (event, expected) in cases {
@@ -317,19 +331,22 @@ fn run_events_print_todays_lines() {
 }
 #[test]
 fn worktree_events_print_todays_lines() {
-    let line = format!("orq: worktree {W} removed; {B} stays");
+    let line = format!("{me}: worktree {W} removed; {B} stays", me = me!());
     for (event, expected) in [
         (
             made(Some("main")),
-            format!("orq: worktree {W} created for {B} from main"),
+            format!("{me}: worktree {W} created for {B} from main", me = me!()),
         ),
-        (made(None), format!("orq: worktree {W} created for {B}")),
+        (
+            made(None),
+            format!("{me}: worktree {W} created for {B}", me = me!()),
+        ),
         (
             RunEvent::WorktreeReused {
                 worktree: W.into(),
                 branch: B.into(),
             },
-            format!("orq: worktree {W} reused for {B}"),
+            format!("{me}: worktree {W} reused for {B}", me = me!()),
         ),
         (
             RunEvent::WorktreeLeft {
@@ -355,13 +372,19 @@ fn a_new_run_state_is_empty() {
 #[test]
 fn lines_change_no_run_state() {
     let lines = [
-        format!("orq: branch {B} created from main"),
-        format!("orq: resuming item 002 at pr on {B}"),
-        "orq: shipcraft pr started: feat: item 002".into(),
-        format!("orq: pr #13 {U} at {H}"),
-        format!("orq: fix started: claude (ci round 1 of 2) at {H}"),
-        format!("orq: set aside: stash {C}; report kept at /r.md"),
-        format!("orq: worktree {W} created for {B}"),
+        format!("{me}: branch {B} created from main", me = me!()),
+        format!("{me}: resuming item 002 at pr on {B}", me = me!()),
+        concat!(me!(), ": shipcraft pr started: feat: item 002").into(),
+        format!("{me}: pr #13 {U} at {H}", me = me!()),
+        format!(
+            "{me}: fix started: claude (ci round 1 of 2) at {H}",
+            me = me!()
+        ),
+        format!(
+            "{me}: set aside: stash {C}; report kept at /r.md",
+            me = me!()
+        ),
+        format!("{me}: worktree {W} created for {B}", me = me!()),
     ];
     assert_eq!(
         fold(lines.into_iter().map(RunEvent::Line)),
@@ -487,7 +510,7 @@ fn run_in_worktree_events_reports_typed_events() {
             RunEvent::WorktreeLeft {
                 worktree: W.into(),
                 removed: true,
-                line: format!("orq: worktree {W} removed; {B} stays")
+                line: format!("{me}: worktree {W} removed; {B} stays", me = me!())
             }
         ]
     );
@@ -515,7 +538,7 @@ fn run_in_worktree_events_reports_a_kept_worktree() {
         } => {
             assert_eq!(worktree, W);
             assert!(!removed);
-            assert!(line.starts_with(&format!("orq: worktree {W} kept for {B}; ")));
+            assert!(line.starts_with(&format!("{me}: worktree {W} kept for {B}; ", me = me!())));
         }
         other => panic!("expected typed WorktreeLeft, got {other:?}"),
     }

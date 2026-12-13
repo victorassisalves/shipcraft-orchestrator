@@ -1,4 +1,6 @@
 #![allow(dead_code)]
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 include!("fixtures/repair_gaps_support.rs");
 struct MergeJournal<'a, 'b> {
     j: &'a JournalFake<'b>,
@@ -112,12 +114,12 @@ fn merge_is_journaled_once_after_done_before_release() {
         let result = result.unwrap();
         assert_eq!(Some(&result), expected.as_ref().ok());
         assert_eq!(p, pp);
-        assert_eq!(p.last().unwrap(), "orq: done: item 901");
+        assert_eq!(p.last().unwrap(), concat!(me!(), ": done: item 901"));
         assert_eq!(*j.rows.borrow(), *plain.rows.borrow());
         let calls = f.calls();
         let done = calls
             .iter()
-            .position(|s| s == "orq: done: item 901")
+            .position(|s| s == concat!(me!(), ": done: item 901"))
             .unwrap();
         observed.push((
             m.merged.borrow().clone(),
@@ -147,7 +149,7 @@ fn failed_merge_append_prints_one_notice_and_stays_ok() {
     let (result, p) = merging(&j, &m, true);
     assert!(result.is_ok());
     assert_eq!(result, expected);
-    pp.push("orq: journal: the merge of item 901 is not recorded: journal append failed: cannot write X: No space left on device (os error 28)".into());
+    pp.push(concat!(me!(), ": journal: the merge of item 901 is not recorded: journal append failed: cannot write X: No space left on device (os error 28)").into());
     assert_eq!(p, pp);
     assert_eq!(f.count("journal:append_merge:901"), 1);
     j.released();

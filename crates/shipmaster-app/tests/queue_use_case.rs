@@ -1,4 +1,6 @@
 //! Item 097: the queue's application interface, without a binary.
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_app::queue::{PreparedQueue, QueueHandle, prepare};
 use shipmaster_app::rules::{Environment, SessionCommand, notify_program, session_refusal};
 use shipmaster_core::Refusal;
@@ -64,7 +66,7 @@ fn an_unusable_notify_program_is_refused_for_orq_queue() {
         let (_guard, file) = queue_file("bad-notify", &notify_flag(Path::new(path)));
         assert_eq!(
             refused(prepare(&file, &Environment::default())),
-            refused(notify_program("orq queue", path))
+            refused(notify_program(concat!(me!(), " queue"), path))
         );
     }
 }

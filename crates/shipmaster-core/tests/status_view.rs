@@ -1,4 +1,6 @@
 //! Item 028's read-only core contract (criteria 1–9).
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use AttemptResult::{Failed, Interrupted, Ok as EndOk, Refused, WrongTest};
 use Phase::{Fix, Green, Red};
 use shipmaster_core::*;
@@ -9,7 +11,7 @@ use std::{
     rc::Rc,
 };
 const T0: i64 = 1796565787120;
-const SB: &str = "stale base: not checked; orq status never fetches";
+const SB: &str = concat!("stale base: not checked; ", me!(), " status never fetches");
 fn t(delta: i64) -> Timestamp {
     Timestamp::from_unix_millis((T0 + delta).try_into().unwrap())
 }
@@ -471,7 +473,11 @@ fn discovers_unlisted_runs_old_layout_and_only_valid_sibling_worktrees() {
         let v = f.gather(&["901"]);
         assert_eq!(
             v.problem(),
-            Some("a run holds /w/p1/.git/orq/run.lock and its holder line is not one orq can read")
+            Some(concat!(
+                "a run holds /w/p1/.git/orq/run.lock and its holder line is not one ",
+                me!(),
+                " can read"
+            ))
         );
         assert_eq!(v.facts(), None);
         assert_eq!(ids(&v), ["901"]);
@@ -510,8 +516,17 @@ fn unread_projects_stop_reads_but_still_probe_requested_items() {
         "/w/p1 is a linked worktree of /w/main; list the main checkout in the queue file",
         "git for-each-ref failed: boom",
         "git rev-parse failed: c",
-        "the attempt journal cannot be read: written by a newer orq",
-        "the attempt journal /w/p1/.git/orq/journal.jsonl has lines orq cannot read: 4, 9; once no orq run is going, a person fixes or removes those lines",
+        concat!(
+            "the attempt journal cannot be read: written by a newer ",
+            me!()
+        ),
+        concat!(
+            "the attempt journal /w/p1/.git/orq/journal.jsonl has lines ",
+            me!(),
+            " cannot read: 4, 9; once no ",
+            me!(),
+            " run is going, a person fixes or removes those lines"
+        ),
         "run lock failed: cannot read /w/p1/.git/orq/run.lock: not a regular file",
         "the queue file gives no path for project p1",
     ];
@@ -533,7 +548,7 @@ fn unread_projects_stop_reads_but_still_probe_requested_items() {
             }
             5 => f.git.branches = Err(fail("git for-each-ref", "boom")),
             6 => f.git.common = Err(fail("git rev-parse", "c")),
-            7 => f.journal.answer = Err(fail("journal", "written by a newer orq")),
+            7 => f.journal.answer = Err(fail("journal", concat!("written by a newer ", me!()))),
             8 => {
                 f.journal.answer = Ok(Some(JournalRead::new(
                     "/w/p1/.git/orq/journal.jsonl",
@@ -764,7 +779,9 @@ fn setup8() -> (QueueSpec, Vec<ProjectView>) {
         vec![f.gather(&["901", "902", "903"]), f2.gather(&["951", "952"])],
     )
 }
-const TEXT6: &str = r#"orq status of /q/q.toml
+const TEXT6: &str = concat!(
+    me!(),
+    r#" status of /q/q.toml
 limits: work in progress 2 of 2, sessions 0 of 2, runners 0 of 1
 project p1 /w/p1: work in progress 2 of 2: 901 (a), 903 (b)
 project p2 /w/p2: work in progress 0 of 2
@@ -776,8 +793,13 @@ now p1 906: waits: shares the whole project with item 901; areas *
 now p2 951: waits: overall limit, 2 of 2 in progress; areas x
 next p1 904: waits: not in Now; areas c
 later p2 952: waits: not in Now; areas *; item file: no item file docs/items/item-952-*.md
-stale base: not checked; orq status never fetches"#;
-const TEXT7: &str = r#"orq status of /q/q.toml
+stale base: not checked; "#,
+    me!(),
+    r#" status never fetches"#
+);
+const TEXT7: &str = concat!(
+    me!(),
+    r#" status of /q/q.toml
 limits: work in progress 4 of 5, sessions 0 of 2, runners 0 of 1
 project p1 /w/p1: work in progress 4 of 2: 904 (*), 905 (*), 906 (*), 907 (*)
 project p2 /w/p2: work in progress 0 of 2
@@ -791,8 +813,13 @@ now p1 907: waits for a person: branch item/907-g is checked out in the project 
 now p1 908: waits for a person: fix ended failed; areas *; last fix 1 failed
 now p1 909: waits for a person: red ended wrong_test; areas *; last red 1 wrong_test
 now p2 951: can start (fresh); areas x
-stale base: not checked; orq status never fetches"#;
-const TEXT8: &str = r#"orq status of /q/q.toml
+stale base: not checked; "#,
+    me!(),
+    r#" status never fetches"#
+);
+const TEXT8: &str = concat!(
+    me!(),
+    r#" status of /q/q.toml
 limits: work in progress ? of 2, sessions 0 of 2, runners 0 of 1
 project p1 /w/p1: work in progress 1 of 2: 902 (b)
 project p2 /w/p2: cannot be read: git rev-parse failed: x
@@ -801,7 +828,10 @@ now p1 902: can start (resume); areas b; last green 1 interrupted
 now p1 903: waits: overall work in progress unknown, project p2 cannot be read; areas a
 now p2 951: running (pid 4243)
 now p2 952: waits: project p2 cannot be read
-stale base: not checked; orq status never fetches"#;
+stale base: not checked; "#,
+    me!(),
+    r#" status never fetches"#
+);
 
 #[test] // 6
 fn view_explains_running_resume_area_limits_and_lists() {
@@ -1007,9 +1037,11 @@ fn getters_slot_templates_and_repeat_reads_are_stable() {
         SlotState::held(Some(4242)).with_session_dir("/d"),
         SlotState::orphan_group(4141),
     ];
-    let runners = [SlotState::unjudged(
-        "cannot read /q/q.toml.orq/runner-1.lock: written by a newer orq (v 2)",
-    )
+    let runners = [SlotState::unjudged(concat!(
+        "cannot read /q/q.toml.orq/runner-1.lock: written by a newer ",
+        me!(),
+        " (v 2)"
+    ))
     .with_path(Path::new("/q/q.toml.orq/runner-1.lock"))];
     let v = status_view(&sp, &ps, &sessions, &runners);
     assert_eq!(v.slots(SlotKind::Session), sessions);
@@ -1027,7 +1059,11 @@ fn getters_slot_templates_and_repeat_reads_are_stable() {
         [
             "slot session-1: held by pid 4242; session dir /d",
             "slot session-2: kept by pid 4141, whose process group still runs",
-            "slot runner-1: cannot be judged: cannot read /q/q.toml.orq/runner-1.lock: written by a newer orq (v 2); file /q/q.toml.orq/runner-1.lock"
+            concat!(
+                "slot runner-1: cannot be judged: cannot read /q/q.toml.orq/runner-1.lock: written by a newer ",
+                me!(),
+                " (v 2); file /q/q.toml.orq/runner-1.lock"
+            )
         ]
     );
     let v = status_view(

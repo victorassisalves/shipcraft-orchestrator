@@ -1,4 +1,6 @@
 #![allow(dead_code)]
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 include!("fixtures/repair_gaps_support.rs");
 fn pack(f: &Fake, kind: PackKind) -> Pack {
     Pack::new(kind, &f.spec, "docs/items/item-002-rounds-and-sha.md")
@@ -13,10 +15,11 @@ fn pack(f: &Fake, kind: PackKind) -> Pack {
 }
 fn pack_line(p: &Pack) -> String {
     format!(
-        "orq: pack {} for {}: /work/project/.git/orq/items/002/packs/{}.txt",
+        "{me}: pack {} for {}: /work/project/.git/orq/items/002/packs/{}.txt",
         p.version(),
         p.kind().name(),
-        p.version()
+        p.version(),
+        me = me!()
     )
 }
 #[test] // criterion 9
@@ -43,28 +46,34 @@ fn packed_repair_runs_four_sessions_with_report_and_durable_stash_before_pack() 
             .with_red(LOCK, Some(sha(F1)))
             .with_wrong_test_report(),
     ];
-    let split = at(&op, "orq: green ended: exit 0", 0) + 1;
+    let split = at(&op, concat!(me!(), ": green ended: exit 0"), 0) + 1;
     let mut expected = op[..split].to_vec();
     expected.extend(paths(&[
-        "orq: green reported a wrong test: t::b",
-        &format!("orq: set aside: stash {S}; report kept at {KEPT}"),
-        "orq: repair red started: codex (gpt-6.1-sol, effort medium)",
-        "orq: repair red ended: exit 0",
-        &format!("orq: shipcraft red --redo: redone {LOCK}"),
-        "orq: commit: test: repair the RED for item 002",
-        &format!("orq: red repaired: lock {LOCK} at {F1}"),
-        &format!("orq: restored: stash {S}"),
-        "orq: green started: claude",
-        "orq: green ended: exit 0",
+        concat!(me!(), ": green reported a wrong test: t::b"),
+        &format!(
+            "{me}: set aside: stash {S}; report kept at {KEPT}",
+            me = me!()
+        ),
+        concat!(
+            me!(),
+            ": repair red started: codex (gpt-6.1-sol, effort medium)"
+        ),
+        concat!(me!(), ": repair red ended: exit 0"),
+        &format!("{me}: shipcraft red --redo: redone {LOCK}", me = me!()),
+        concat!(me!(), ": commit: test: repair the RED for item 002"),
+        &format!("{me}: red repaired: lock {LOCK} at {F1}", me = me!()),
+        &format!("{me}: restored: stash {S}", me = me!()),
+        concat!(me!(), ": green started: claude"),
+        concat!(me!(), ": green ended: exit 0"),
     ]));
     expected.extend_from_slice(&op[split..]);
     let mut n = 0;
     let expected: Vec<_> = expected
         .into_iter()
         .flat_map(|line| {
-            let start = line.starts_with("orq: red started:")
-                || line.starts_with("orq: green started:")
-                || line.starts_with("orq: repair red started:");
+            let start = line.starts_with(concat!(me!(), ": red started:"))
+                || line.starts_with(concat!(me!(), ": green started:"))
+                || line.starts_with(concat!(me!(), ": repair red started:"));
             if start {
                 let pl = pack_line(&packs[n]);
                 n += 1;
@@ -152,7 +161,10 @@ fn packed_repair_runs_four_sessions_with_report_and_durable_stash_before_pack() 
     let calls = f.calls();
     let at = at(
         &calls,
-        "orq: repair red started: codex (gpt-6.1-sol, effort medium)",
+        concat!(
+            me!(),
+            ": repair red started: codex (gpt-6.1-sol, effort medium)"
+        ),
         0,
     );
     assert_eq!(
@@ -227,12 +239,21 @@ fn repair_pack_failure_ends_attempt_and_keeps_recovery_with_or_without_stash() {
         );
         assert_eq!(
             p.last().unwrap(),
-            "orq: repair red started: codex (gpt-6.1-sol, effort medium)"
+            concat!(
+                me!(),
+                ": repair red started: codex (gpt-6.1-sol, effort medium)"
+            )
         );
         assert!(p.contains(&if saved {
-            format!("orq: set aside: stash {S}; report kept at {KEPT}")
+            format!(
+                "{me}: set aside: stash {S}; report kept at {KEPT}",
+                me = me!()
+            )
         } else {
-            format!("orq: set aside: nothing to stash; report kept at {KEPT}")
+            format!(
+                "{me}: set aside: nothing to stash; report kept at {KEPT}",
+                me = me!()
+            )
         }));
         assert_eq!(
             j.rows.borrow()[4],

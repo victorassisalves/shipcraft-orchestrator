@@ -1,3 +1,5 @@
+include!("fixtures/me.rs");
+
 #[allow(dead_code)]
 #[path = "fixtures/run_support.rs"]
 mod support;
@@ -8,7 +10,7 @@ use std::process::{Child, Command, Output, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 use support::*;
-const BIN: &str = env!("CARGO_BIN_EXE_orq");
+const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
 const ITEM: &str = "docs/items/item-901-readme-word.md";
 const BRANCH: &str = "item/901-readme-word";
 const LOCK: &str = ".shipcraft/locks/66a3beb6a1da.json";
@@ -169,11 +171,11 @@ impl<'a> Guard<'a> {
         }
     }
     fn running(&mut self, label: &str) {
-        match self.child.try_wait().expect("try_wait orq") {
+        match self.child.try_wait().expect(concat!("try_wait ", me!())) {
             None => {}
             Some(status) => {
                 self.reaped = true;
-                panic!("{label}: orq exited early: {status}");
+                panic!("{label}: {me} exited early: {status}", me = me!());
             }
         }
     }
@@ -209,7 +211,7 @@ impl<'a> Guard<'a> {
         kill_own_group: bool,
     ) -> (std::process::ExitStatus, String, String, Instant) {
         let status = loop {
-            if let Some(status) = self.child.try_wait().expect("try_wait orq") {
+            if let Some(status) = self.child.try_wait().expect(concat!("try_wait ", me!())) {
                 self.reaped = true;
                 // The no-session fake still owns this group: kill before any assertion.
                 if kill_own_group {
@@ -220,7 +222,7 @@ impl<'a> Guard<'a> {
                 }
                 break status;
             }
-            assert!(Instant::now() < deadline, "orq exit deadline");
+            assert!(Instant::now() < deadline, "{me} exit deadline", me = me!());
             thread::sleep(Duration::from_millis(50));
         };
         let exited = Instant::now();
@@ -344,29 +346,33 @@ esac
 }
 fn prefix() -> Vec<String> {
     vec![
-        format!("orq: item 901: {TITLE}"),
-        format!("orq: branch {BRANCH} created from main"),
-        "orq: mechanical lane: no RED and no lock; the green session makes the change".into(),
-        "orq: green started: claude".into(),
-        "orq: green ended: exit 0".into(),
+        format!("{me}: item 901: {TITLE}", me = me!()),
+        format!("{me}: branch {BRANCH} created from main", me = me!()),
+        concat!(
+            me!(),
+            ": mechanical lane: no RED and no lock; the green session makes the change"
+        )
+        .into(),
+        concat!(me!(), ": green started: claude").into(),
+        concat!(me!(), ": green ended: exit 0").into(),
     ]
 }
 fn expected(c: &Case, files: bool) -> Vec<String> {
     let g = c.git(&["rev-parse", "HEAD"]);
     let mut p = prefix();
     if files {
-        p[3] = "orq: green started: codex (gpt-6.1-sol, effort medium)".into();
-        p.push("orq: commit: chore: mechanical change for item 901".into());
+        p[3] = concat!(me!(), ": green started: codex (gpt-6.1-sol, effort medium)").into();
+        p.push(concat!(me!(), ": commit: chore: mechanical change for item 901").into());
     }
     p.extend([
-        "orq: green committed: mechanical change, no lock".into(),
-        format!("orq: shipcraft pr started: chore: item 901, {TITLE}"),
-        "orq: shipcraft pr ended: exit 0".into(),
-        format!("orq: pr #13 {U} at {g}"),
-        format!("orq: ci passed at {g}: on this machine: CI passed"),
-        format!("orq: review approved at {g}: on this machine: APPROVE, Blocking 0 (codex)"),
-        format!("orq: waiting for your merge of PR #13 (shipcraft merge 13, or the button on {U}); orq never merges"),
-        format!("orq: merged {M}"),"orq: done: item 901".into(),
+        concat!(me!(), ": green committed: mechanical change, no lock").into(),
+        format!("{me}: shipcraft pr started: chore: item 901, {TITLE}", me = me!()),
+        concat!(me!(), ": shipcraft pr ended: exit 0").into(),
+        format!("{me}: pr #13 {U} at {g}", me = me!()),
+        format!("{me}: ci passed at {g}: on this machine: CI passed", me = me!()),
+        format!("{me}: review approved at {g}: on this machine: APPROVE, Blocking 0 (codex)", me = me!()),
+        format!("{me}: waiting for your merge of PR #13 (shipcraft merge 13, or the button on {U}); {me} never merges", me = me!()),
+        format!("{me}: merged {M}", me = me!()),concat!(me!(), ": done: item 901").into(),
     ]);
     p
 }
@@ -377,7 +383,8 @@ fn recovery() -> String {
 }
 fn lane_next() -> String {
     format!(
-        "Next: set aside the session's files (git stash push --include-untracked), then git switch main && git branch -D {BRANCH}, move the item to the behavior lane (drop its Lane: mechanical line, add a ## Frozen interface section, commit it on main) and run orq run again"
+        "Next: set aside the session's files (git stash push --include-untracked), then git switch main && git branch -D {BRANCH}, move the item to the behavior lane (drop its Lane: mechanical line, add a ## Frozen interface section, commit it on main) and run {me} run again",
+        me = me!()
     )
 }
 fn success(c: &Case, files: bool) {
@@ -440,7 +447,8 @@ fn claude_mechanical_commit_reaches_owner_merge_with_chore_title_and_no_lock() {
     assert_eq!(
         read(&c, "pr-body.txt"),
         format!(
-            "Item 901: {TITLE}\n\nItem file: {ITEM}\nLane: mechanical (AGENTS.md): no RED and no lock; the suite runs once, in shipcraft pr's CI.\nOpened by orq run on {BRANCH}. orq never merges; the owner does (ADR-009).\n"
+            "Item 901: {TITLE}\n\nItem file: {ITEM}\nLane: mechanical (AGENTS.md): no RED and no lock; the suite runs once, in shipcraft pr's CI.\nOpened by {me} run on {BRANCH}. {me} never merges; the owner does (ADR-009).\n",
+            me = me!()
         )
     );
     assert_eq!(c.git(&["diff", "--name-only", "main", "HEAD"]), "README.md");
@@ -467,22 +475,23 @@ fn mechanical_session_opening_a_lock_is_refused_before_pr() {
     let out = invoke(&c);
     assert_eq!(out.status.code(), Some(1), "{out:?}");
     let mut want = prefix();
-    want.push("orq: green final message:".into());
+    want.push(concat!(me!(), ": green final message:").into());
     want.extend([
-        "orq: > The GREEN for item 900 is committed, and its lock is closed.",
-        "orq: >",
-        "orq: > I changed only `crates/orq-core/src/lib.rs`: `gate_echo(x)` now returns `x.saturating_add(1)`, so `gate_echo(255)` stays 255. `cargo nextest run -p orq-core` passed 44 of 44 tests. The commit hook then ran all 52 locked cases, and they all passed.",
-        "orq: >",
-        "orq: > There are two commits. `6b8aa31` is the GREEN commit (`feat(core): gate_echo for item 900`). The post-commit hook added `041569d` on top of it to close `.shipcraft/locks/66a3beb6a1da.json`, and that is where the branch now points.",
-        "orq: >",
-        "orq: > 6b8aa31 (lock closed in 041569d, now HEAD) — shipcraft: open locks: none",
+        concat!(me!(), ": > The GREEN for item 900 is committed, and its lock is closed."),
+        concat!(me!(), ": >"),
+        concat!(me!(), ": > I changed only `crates/orq-core/src/lib.rs`: `gate_echo(x)` now returns `x.saturating_add(1)`, so `gate_echo(255)` stays 255. `cargo nextest run -p orq-core` passed 44 of 44 tests. The commit hook then ran all 52 locked cases, and they all passed."),
+        concat!(me!(), ": >"),
+        concat!(me!(), ": > There are two commits. `6b8aa31` is the GREEN commit (`feat(core): gate_echo for item 900`). The post-commit hook added `041569d` on top of it to close `.shipcraft/locks/66a3beb6a1da.json`, and that is where the branch now points."),
+        concat!(me!(), ": >"),
+        concat!(me!(), ": > 6b8aa31 (lock closed in 041569d, now HEAD) — shipcraft: open locks: none"),
     ].map(String::from));
     assert_eq!(text(&out.stdout), lines(&want));
     assert_eq!(
         text(&out.stderr),
         format!(
-            "orq refused: the green session changed {LOCK} on a mechanical item\nWhy: a mechanical change opens no lock; a change that needs a RED is a behavior change\n{}\n",
-            lane_next()
+            "{me} refused: the green session changed {LOCK} on a mechanical item\nWhy: a mechanical change opens no lock; a change that needs a RED is a behavior change\n{}\n",
+            lane_next(),
+            me = me!()
         )
     );
     assert_eq!(read(&c, "shipcraft.calls"), "status\nred\n");
@@ -503,8 +512,9 @@ fn interrupted_mechanical_session_stops_group_and_keeps_uncommitted_files() {
     assert_eq!(
         stderr,
         format!(
-            "orq refused: orq run was interrupted\nWhy: orq got SIGINT during the green session (claude) and stopped that session's process group\n{}\n",
-            recovery()
+            "{me} refused: {me} run was interrupted\nWhy: {me} got SIGINT during the green session (claude) and stopped that session's process group\n{}\n",
+            recovery(),
+            me = me!()
         )
     );
     guard.gone(pid, exited);

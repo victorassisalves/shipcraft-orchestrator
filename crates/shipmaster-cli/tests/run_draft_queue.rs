@@ -1,4 +1,6 @@
 #![allow(dead_code)]
+include!("fixtures/me.rs");
+
 #[allow(dead_code)]
 #[path = "fixtures/run_support.rs"]
 mod support;
@@ -7,7 +9,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Output;
 use support::*;
-const BIN: &str = env!("CARGO_BIN_EXE_orq");
+const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
 const ITEM: &str = "docs/items/item-002-rounds-and-sha.md";
 const BRANCH: &str = "item/002-rounds-and-sha";
 const LOCK: &str = ".shipcraft/locks/66a3beb6a1da.json";
@@ -184,32 +186,36 @@ fn invoke(c: &Case) -> Output {
 }
 fn red_lines() -> Vec<String> {
     vec![
-        "orq: item 002: CI and review rounds, tied to the commit SHA (0.1 Pilot)".into(),
-        format!("orq: branch {BRANCH} created from main"),
-        "orq: red started: codex (gpt-6.1-sol, effort medium)".into(),
-        "orq: red ended: exit 0".into(),
-        format!("orq: shipcraft red: locked {LOCK}"),
-        "orq: commit: test: RED for item 002".into(),
-        format!("orq: red committed: lock {LOCK}"),
+        concat!(
+            me!(),
+            ": item 002: CI and review rounds, tied to the commit SHA (0.1 Pilot)"
+        )
+        .into(),
+        format!("{me}: branch {BRANCH} created from main", me = me!()),
+        concat!(me!(), ": red started: codex (gpt-6.1-sol, effort medium)").into(),
+        concat!(me!(), ": red ended: exit 0").into(),
+        format!("{me}: shipcraft red: locked {LOCK}", me = me!()),
+        concat!(me!(), ": commit: test: RED for item 002").into(),
+        format!("{me}: red committed: lock {LOCK}", me = me!()),
     ]
 }
 fn expected(codex: bool) -> String {
     let mut p = red_lines();
     p.push(
         if codex {
-            "orq: green started: codex (gpt-6.1-sol, effort medium)"
+            concat!(me!(), ": green started: codex (gpt-6.1-sol, effort medium)")
         } else {
-            "orq: green started: claude"
+            concat!(me!(), ": green started: claude")
         }
         .into(),
     );
-    p.push("orq: green ended: exit 0".into());
+    p.push(concat!(me!(), ": green ended: exit 0").into());
     if codex {
-        p.push("orq: commit: feat: GREEN for item 002".into());
+        p.push(concat!(me!(), ": commit: feat: GREEN for item 002").into());
     }
     p.extend([
-        format!("orq: green committed: lock {LOCK} closed"),
-        "orq: shipcraft pr started: feat: item 002, CI and review rounds, tied to the commit SHA (0.1 Pilot)".into(),
+        format!("{me}: green committed: lock {LOCK} closed", me = me!()),
+        concat!(me!(), ": shipcraft pr started: feat: item 002, CI and review rounds, tied to the commit SHA (0.1 Pilot)").into(),
     ]);
     format!("{}\n", p.join("\n"))
 }
@@ -353,12 +359,19 @@ fn queued_draft_uses_own_slot_and_session_file_and_one_slot_falls_back_with_jour
         let stderr = text(&out.stderr);
         assert_eq!(out.status.code(), Some(1), "{stdout}\n{stderr}");
         assert!(
-            stderr.starts_with("orq refused: shipcraft pr failed"),
+            stderr.starts_with(concat!(me!(), " refused: shipcraft pr failed")),
             "{stderr}"
         );
         if sessions == 2 {
-            let start = format!("orq: draft started: claude in {}", draft_path(&c).display());
-            let join = "orq: join: 1 path(s) laid over the RED commit, 0 left marked as a conflict, 2 left out";
+            let start = format!(
+                "{me}: draft started: claude in {}",
+                draft_path(&c).display(),
+                me = me!()
+            );
+            let join = concat!(
+                me!(),
+                ": join: 1 path(s) laid over the RED commit, 0 left marked as a conflict, 2 left out"
+            );
             assert!(stdout.find(&start).expect("draft started") < stdout.find(join).expect("join"));
             for (slot, expected) in [
                 ("slot-1", c.project.join(".git/worktrees/draft-002")),
@@ -384,8 +397,9 @@ fn queued_draft_uses_own_slot_and_session_file_and_one_slot_falls_back_with_jour
                 q.display()
             );
             let expected = format!(
-                "orq: branch {BRANCH} created from main\norq: draft: removed {}\norq: draft: not started: {reason}; the GREEN starts after the RED, as without --draft\n",
-                draft_path(&c).display()
+                "{me}: branch {BRANCH} created from main\n{me}: draft: removed {}\n{me}: draft: not started: {reason}; the GREEN starts after the RED, as without --draft\n",
+                draft_path(&c).display(),
+                me = me!()
             );
             assert!(stdout.contains(&expected), "{stdout}");
             assert!(!c.root.join("draft.pid").exists());

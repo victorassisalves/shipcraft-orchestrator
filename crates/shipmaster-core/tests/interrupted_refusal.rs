@@ -1,3 +1,5 @@
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_core::{Phase, interrupted_refusal};
 
 #[test] // AC 1
@@ -9,27 +11,42 @@ fn interruption_refusal_names_session_and_selects_recovery() {
             "SIGINT",
             Some((Phase::Red, "codex")),
             Some(branch),
-            "Why: orq got SIGINT during the red session (codex) and stopped that session's process group",
+            concat!(
+                "Why: ",
+                me!(),
+                " got SIGINT during the red session (codex) and stopped that session's process group"
+            ),
             recovery,
         ),
         (
             "SIGTERM",
             Some((Phase::Green, "claude")),
             Some(branch),
-            "Why: orq got SIGTERM during the green session (claude) and stopped that session's process group",
+            concat!(
+                "Why: ",
+                me!(),
+                " got SIGTERM during the green session (claude) and stopped that session's process group"
+            ),
             recovery,
         ),
         (
             "SIGHUP",
             None,
             None,
-            "Why: orq got SIGHUP while no agent session ran",
-            "Next: run orq run again; if it refuses because the item's branch exists, follow its Next line",
+            concat!("Why: ", me!(), " got SIGHUP while no agent session ran"),
+            concat!(
+                "Next: run ",
+                me!(),
+                " run again; if it refuses because the item's branch exists, follow its Next line"
+            ),
         ),
     ] {
         assert_eq!(
             interrupted_refusal(signal, session, branch, "main").to_string(),
-            format!("orq refused: orq run was interrupted\n{why}\n{next}"),
+            format!(
+                "{me} refused: {me} run was interrupted\n{why}\n{next}",
+                me = me!()
+            ),
             "{signal}"
         );
     }

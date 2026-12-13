@@ -1,3 +1,5 @@
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_core::*;
 include!("fixtures/repair_signal_next.rs");
 const B: &str = "item/002-rounds-and-sha";
@@ -14,10 +16,14 @@ fn interrupted_repair_names_saved_work_and_commit_and_filters_controls() {
     ] {
         let why = if session.is_some() {
             format!(
-                "orq got {signal} during the red session (codex) of the wrong-test repair and stopped that session's process group"
+                "{me} got {signal} during the red session (codex) of the wrong-test repair and stopped that session's process group",
+                me = me!()
             )
         } else {
-            format!("orq got {signal} during the wrong-test repair, while no agent session ran")
+            format!(
+                "{me} got {signal} during the wrong-test repair, while no agent session ran",
+                me = me!()
+            )
         };
         let got = interrupted_repair_refusal(
             signal,
@@ -30,8 +36,9 @@ fn interrupted_repair_names_saved_work_and_commit_and_filters_controls() {
         assert_eq!(
             got.to_string(),
             format!(
-                "orq refused: orq run was interrupted\nWhy: {why}\nNext: {}",
-                signal_next(B, stash, repaired, KEPT)
+                "{me} refused: {me} run was interrupted\nWhy: {why}\nNext: {}",
+                signal_next(B, stash, repaired, KEPT),
+                me = me!()
             )
         );
         assert_ne!(got, interrupted_refusal(signal, session, Some(B), "main"));

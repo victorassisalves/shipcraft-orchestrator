@@ -1,4 +1,6 @@
 //! Item 094: application reads and the answer clock boundary, without a binary.
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_app::read::{answer, current_answers, pending, report, status};
 use shipmaster_app::rules::Environment;
 use shipmaster_core::{
@@ -112,7 +114,7 @@ fn an_empty_queue_has_an_empty_status() {
     assert!(read.view.entries().is_empty());
     assert_eq!(
         read.view.to_string().lines().next().unwrap(),
-        format!("orq status of {}", q.display())
+        format!("{me} status of {}", q.display(), me = me!())
     );
 }
 

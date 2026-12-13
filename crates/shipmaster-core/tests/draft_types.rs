@@ -1,28 +1,42 @@
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_core::*;
 const EXPECTED_LINES: [&str; 5] = [
     "Draft rules (item 049): you are the GREEN that starts beside the RED. The RED session writes this item's tests at the same time, in another checkout, and no RED commit exists yet.",
     "- Work in this checkout, a worktree at the commit the RED starts from. No lock and no locked test exist yet, and you read none: write the product code the item file and the interface ask for. You may prepare this checkout as the project does (install, build), never linking it to another checkout, and write tests to check your code; run only the tests of what you change, not the whole suite. The join drops every change at a path the RED's lock lists.",
     "- Do not commit, do not run shipcraft, do not change the item file or any submodule, and do not read or change any other checkout of this repository. The brief's steps that need a RED commit or a lock (start from the RED commit, run the locked tests, report a wrong test, commit) are for the GREEN session that continues after the join, not for you.",
     "- Write each reading of the item file you had to choose in orq-readings.md at the top of this checkout, one per line, each starting with \"- \", and end with them as your report.",
-    "- Leave every change uncommitted in this checkout. Once you have ended and the RED commit exists, orq lays your changes over it, and a new GREEN session continues there with your readings and the RED's report.",
+    concat!(
+        "- Leave every change uncommitted in this checkout. Once you have ended and the RED commit exists, ",
+        me!(),
+        " lays your changes over it, and a new GREEN session continues there with your readings and the RED's report."
+    ),
 ];
 
 /// Item 049: the line after every GREEN prompt of a `--draft` run that has no join note.
 const EXPECTED_START: &str = "You start from the RED commit: this checkout is at it (item 049).";
 
-const NOTE: &str = r#"----- join of the draft (item 049) -----
-You start from the RED commit. A draft GREEN session wrote code from the item file beside the RED session, without seeing the tests; orq laid its changes over the RED commit with git apply --3way, as the AGENTS.md block says. They are not committed: git status lists them, and git diff HEAD shows them.
+const NOTE: &str = concat!(
+    r#"----- join of the draft (item 049) -----
+You start from the RED commit. A draft GREEN session wrote code from the item file beside the RED session, without seeing the tests; "#,
+    me!(),
+    r#" laid its changes over the RED commit with git apply --3way, as the AGENTS.md block says. They are not committed: git status lists them, and git diff HEAD shows them.
 The locked tests decide. Where the draft's code, one of its readings or one of the RED's differs from a locked test, change the code; if a locked test is wrong, report it as your brief says.
-Every joined change is now yours: resolve each conflict left marked, commit what you keep and drop the rest. orq refuses a GREEN that commits and leaves changes beside its commit.
+Every joined change is now yours: resolve each conflict left marked, commit what you keep and drop the rest. "#,
+    me!(),
+    r#" refuses a GREEN that commits and leaves changes beside its commit.
 Laid over the RED commit: README.md, src/lib.rs
 Left marked as a conflict: src/lib.rs
-Left out (locked by the RED, the item file or orq's own): crates/x/tests/a.rs, orq-readings.md
+Left out (locked by the RED, the item file or "#,
+    me!(),
+    r#"'s own): crates/x/tests/a.rs, orq-readings.md
 The draft's readings (orq-readings.md):
 | - chose v1
 | - kept	the tab
 The RED session's report:
 | wrote a.rs
------ end of the join -----"#;
+----- end of the join -----"#
+);
 
 const PATH: &str = "docs/items/item-002-rounds-and-sha.md";
 const TEST: &str = "crates/x/tests/a.rs";
@@ -118,7 +132,11 @@ fn join_note_frames_untrusted_text_and_caps_lists_and_utf8_reports() {
     for line in [
         "Laid over the RED commit: none",
         "Left marked as a conflict: none",
-        "Left out (locked by the RED, the item file or orq's own): none",
+        concat!(
+            "Left out (locked by the RED, the item file or ",
+            me!(),
+            "'s own): none"
+        ),
     ] {
         assert!(empty.lines().any(|l| l == line));
     }
@@ -162,7 +180,11 @@ fn join_note_frames_untrusted_text_and_caps_lists_and_utf8_reports() {
     for prefix in [
         "Laid over the RED commit",
         "Left marked as a conflict",
-        "Left out (locked by the RED, the item file or orq's own)",
+        concat!(
+            "Left out (locked by the RED, the item file or ",
+            me!(),
+            "'s own)"
+        ),
     ] {
         assert!(n.contains(&format!("{prefix}: {list}\n")));
     }

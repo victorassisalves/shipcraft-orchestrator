@@ -1,4 +1,6 @@
 //! Item 064: status and pending gather the held item locks that queue gathers.
+include!("fixtures/me.rs");
+
 #[path = "fixtures/run_support.rs"]
 #[allow(dead_code)]
 mod support;
@@ -12,9 +14,14 @@ use std::{
     time::{Duration, Instant},
 };
 use support::{Case, quote, text};
-const BIN: &str = env!("CARGO_BIN_EXE_orq");
-const SB: &str = "stale base: not checked; orq status never fetches";
-const DONE: &str = "orq queue: done (--once): every child this orq queue started has ended";
+const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
+const SB: &str = concat!("stale base: not checked; ", me!(), " status never fetches");
+const DONE: &str = concat!(
+    me!(),
+    " queue: done (--once): every child this ",
+    me!(),
+    " queue started has ended"
+);
 const UNKNOWN: &str = "waits: overall work in progress unknown, item locks cannot be listed";
 struct Fixture {
     c: Case,
@@ -126,7 +133,11 @@ impl Fixture {
             if started.elapsed() > Duration::from_secs(30) {
                 child.kill().unwrap();
                 child.wait().unwrap();
-                panic!("timeout orq {command} {} {flags:?}", self.q.display());
+                panic!(
+                    "timeout {me} {command} {} {flags:?}",
+                    self.q.display(),
+                    me = me!()
+                );
             }
             thread::sleep(Duration::from_millis(50));
         }
@@ -149,7 +160,7 @@ impl Fixture {
         serde_json::from_slice(&self.orq(command, &["--json"]).stdout).unwrap()
     }
     fn expected_status(&self, middle: &[&str]) -> Vec<String> {
-        let mut lines = vec![format!("orq status of {}", self.q.display())];
+        let mut lines = vec![format!("{me} status of {}", self.q.display(), me = me!())];
         lines.extend(middle.iter().map(|s| {
             s.replace("<P1>", self.p1.to_str().unwrap())
                 .replace("<P2>", self.p2.to_str().unwrap())
@@ -163,10 +174,11 @@ impl Fixture {
     }
     fn none(&self) -> Vec<String> {
         vec![
-            format!("orq pending of {}", self.q.display()),
+            format!("{me} pending of {}", self.q.display(), me = me!()),
             format!(
-                "pending: 0 waiting for a person; orq status {} shows the rest",
-                self.q.display()
+                "pending: 0 waiting for a person; {me} status {} shows the rest",
+                self.q.display(),
+                me = me!()
             ),
         ]
     }
@@ -205,7 +217,10 @@ fn held_lock_of_item_not_in_file_holds_whole_project() {
     assert_eq!(
         f.lines("queue", &["--once"]),
         [
-            "orq queue: p1 001 waits: shares the whole project with item 950",
+            concat!(
+                me!(),
+                " queue: p1 001 waits: shares the whole project with item 950"
+            ),
             DONE
         ]
     );
@@ -338,8 +353,9 @@ fn queue_line_for_unnamed_project_is_unchanged() {
         f.lines("queue", &["--once"]),
         [
             format!(
-                "orq queue: project p9 cannot be read: {}; nothing fresh starts while it cannot",
-                problem("item 950")
+                "{me} queue: project p9 cannot be read: {}; nothing fresh starts while it cannot",
+                problem("item 950"),
+                me = me!()
             ),
             DONE.into()
         ]
@@ -350,10 +366,10 @@ fn pending_lists_unnamed_project_holding_a_lock() {
     let f = Fixture::ordinary("pending-unlisted");
     let _held_950 = f.hold("p9", "950", "*");
     assert_eq!(f.lines("pending", &[]), [
-        format!("orq pending of {}", f.q.display()),
+        format!("{me} pending of {}", f.q.display(), me = me!()),
         format!("p9/project_unread: cannot be read: {}", problem("item 950")),
         "  next: fix what the line above says; while a project of the file cannot be read, nothing fresh starts in any project of the file".into(),
-        format!("pending: 1 waiting for a person; orq status {} shows the rest", f.q.display()),
+        format!("pending: 1 waiting for a person; {me} status {} shows the rest", f.q.display(), me = me!()),
     ]);
 }
 #[test]
@@ -364,8 +380,9 @@ fn failed_listing_fails_closed() {
         f.lines("queue", &["--once"]),
         [
             format!(
-                "orq queue: item locks cannot be listed: {}; nothing fresh starts and this orq queue does not end while they cannot",
-                f.detail()
+                "{me} queue: item locks cannot be listed: {}; nothing fresh starts and this {me} queue does not end while they cannot",
+                f.detail(),
+                me = me!()
             ),
             DONE.into()
         ]

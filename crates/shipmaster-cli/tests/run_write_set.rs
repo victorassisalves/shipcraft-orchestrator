@@ -1,4 +1,6 @@
 //! Item 067: a git status read must preserve the main index.
+include!("fixtures/me.rs");
+
 #[allow(dead_code)]
 #[path = "fixtures/run_support.rs"]
 mod support;
@@ -69,7 +71,10 @@ fn index(c: &Case) -> (Vec<u8>, SystemTime) {
     )
 }
 fn invoke(c: &Case, path: &str, args: &[&str]) -> Output {
-    let mut cmd = c.clean_command(Path::new(env!("CARGO_BIN_EXE_orq")), &c.project);
+    let mut cmd = c.clean_command(
+        Path::new(env!(concat!("CARGO_BIN_EXE_", me!()))),
+        &c.project,
+    );
     cmd.env("PATH", path)
         .env("TMPDIR", c.root.join("tmp"))
         .env_remove("ORQ_SESSION")
@@ -95,14 +100,20 @@ fn worktree_read_leaves_the_main_index_untouched() {
     assert_eq!(out.status.code(), Some(1), "{out:?}");
     assert_eq!(
         text(&out.stderr),
-        "orq refused: shipcraft is not installed or not on PATH\nWhy: orq reads the project's state through Shipcraft and could not start it\nNext: install Shipcraft or put it on PATH, then run again\n"
+        concat!(
+            me!(),
+            " refused: shipcraft is not installed or not on PATH\nWhy: ",
+            me!(),
+            " reads the project's state through Shipcraft and could not start it\nNext: install Shipcraft or put it on PATH, then run again\n"
+        )
     );
     let w = c.root.join("project with spaces.orq/item-002");
     let w = w.display();
     assert_eq!(
         text(&out.stdout),
         format!(
-            "orq: worktree {w} created for item/002-rounds-and-sha from main\norq: worktree {w} removed and item/002-rounds-and-sha deleted: the run left no commit there; follow the refusal's Next on main, not on item/002-rounds-and-sha, then run orq run {p} 002 --worktree\n"
+            "{me}: worktree {w} created for item/002-rounds-and-sha from main\n{me}: worktree {w} removed and item/002-rounds-and-sha deleted: the run left no commit there; follow the refusal's Next on main, not on item/002-rounds-and-sha, then run {me} run {p} 002 --worktree\n",
+            me = me!()
         )
     );
     assert_eq!(index(&c), before, "git status changed the main index");
@@ -124,7 +135,12 @@ fn main_lane_refusal_before_the_branch_leaves_the_index_untouched() {
     assert!(out.stdout.is_empty(), "{out:?}");
     assert_eq!(
         text(&out.stderr),
-        "orq refused: the working tree has changes\nWhy: orq commits every change the RED session leaves, so the tree must be clean before it starts (1 changed path(s), the first notes.txt)\nNext: commit the changes (the item file included) or stash them on main, then run again\n"
+        concat!(
+            me!(),
+            " refused: the working tree has changes\nWhy: ",
+            me!(),
+            " commits every change the RED session leaves, so the tree must be clean before it starts (1 changed path(s), the first notes.txt)\nNext: commit the changes (the item file included) or stash them on main, then run again\n"
+        )
     );
     assert_eq!(c.git(&["branch", "--show-current"]), "main");
     assert!(!c.root.join("ran").exists());

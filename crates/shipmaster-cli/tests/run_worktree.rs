@@ -1,3 +1,5 @@
+include!("fixtures/me.rs");
+
 #[allow(dead_code)]
 #[path = "fixtures/run_support.rs"]
 mod support;
@@ -18,7 +20,7 @@ mod mechanical {
     use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
     use std::process::{Command, Output};
-    pub(super) const BIN: &str = env!("CARGO_BIN_EXE_orq");
+    pub(super) const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
     pub(super) const ITEM: &str = "docs/items/item-901-readme-word.md";
     pub(super) const BRANCH: &str = "item/901-readme-word";
     pub(super) const LOCK: &str = ".shipcraft/locks/66a3beb6a1da.json";
@@ -258,24 +260,28 @@ esac
     }
     pub(super) fn prefix() -> Vec<String> {
         vec![
-            format!("orq: item 901: {TITLE}"),
-            format!("orq: branch {BRANCH} created from main"),
-            "orq: mechanical lane: no RED and no lock; the green session makes the change".into(),
-            "orq: green started: claude".into(),
-            "orq: green ended: exit 0".into(),
+            format!("{me}: item 901: {TITLE}", me = me!()),
+            format!("{me}: branch {BRANCH} created from main", me = me!()),
+            concat!(
+                me!(),
+                ": mechanical lane: no RED and no lock; the green session makes the change"
+            )
+            .into(),
+            concat!(me!(), ": green started: claude").into(),
+            concat!(me!(), ": green ended: exit 0").into(),
         ]
     }
     pub(super) fn expected(_c: &Case, g: &str) -> Vec<String> {
         let mut p = prefix();
         p.extend([
-        "orq: green committed: mechanical change, no lock".into(),
-        format!("orq: shipcraft pr started: chore: item 901, {TITLE}"),
-        "orq: shipcraft pr ended: exit 0".into(),
-        format!("orq: pr #13 {U} at {g}"),
-        format!("orq: ci passed at {g}: on this machine: CI passed"),
-        format!("orq: review approved at {g}: on this machine: APPROVE, Blocking 0 (codex)"),
-        format!("orq: waiting for your merge of PR #13 (shipcraft merge 13, or the button on {U}); orq never merges"),
-        format!("orq: merged {M}"),"orq: done: item 901".into(),
+        concat!(me!(), ": green committed: mechanical change, no lock").into(),
+        format!("{me}: shipcraft pr started: chore: item 901, {TITLE}", me = me!()),
+        concat!(me!(), ": shipcraft pr ended: exit 0").into(),
+        format!("{me}: pr #13 {U} at {g}", me = me!()),
+        format!("{me}: ci passed at {g}: on this machine: CI passed", me = me!()),
+        format!("{me}: review approved at {g}: on this machine: APPROVE, Blocking 0 (codex)", me = me!()),
+        format!("{me}: waiting for your merge of PR #13 (shipcraft merge 13, or the button on {U}); {me} never merges", me = me!()),
+        format!("{me}: merged {M}", me = me!()),concat!(me!(), ": done: item 901").into(),
     ]);
         p
     }
@@ -318,9 +324,9 @@ impl<'a> Guard<'a> {
         }
     }
     fn running(&mut self, label: &str) {
-        if let Some(status) = self.child.try_wait().expect("try_wait orq") {
+        if let Some(status) = self.child.try_wait().expect(concat!("try_wait ", me!())) {
             self.reaped = true;
-            panic!("{label}: orq exited early: {status}");
+            panic!("{label}: {me} exited early: {status}", me = me!());
         }
     }
     fn ready(&mut self, name: &str) -> u32 {
@@ -347,11 +353,11 @@ impl<'a> Guard<'a> {
     fn finish(&mut self) -> Output {
         let deadline = Instant::now() + Duration::from_secs(15);
         let status = loop {
-            if let Some(status) = self.child.try_wait().expect("try_wait orq") {
+            if let Some(status) = self.child.try_wait().expect(concat!("try_wait ", me!())) {
                 self.reaped = true;
                 break status;
             }
-            assert!(Instant::now() < deadline, "orq exit deadline");
+            assert!(Instant::now() < deadline, "{me} exit deadline", me = me!());
             thread::sleep(Duration::from_millis(50));
         };
         Output {
@@ -479,17 +485,26 @@ fn removed(c: &Case) {
     );
 }
 fn created(c: &Case) -> String {
-    format!("orq: worktree {} created for {B} from main", w(c).display())
+    format!(
+        "{me}: worktree {} created for {B} from main",
+        w(c).display(),
+        me = me!()
+    )
 }
 fn removed_line(c: &Case) -> String {
-    format!("orq: worktree {} removed; {B} stays", w(c).display())
+    format!(
+        "{me}: worktree {} removed; {B} stays",
+        w(c).display(),
+        me = me!()
+    )
 }
 fn kept_line(c: &Case) -> String {
     let w = w(c);
     let w = w.display();
     let p = c.project.display();
     format!(
-        "orq: worktree {w} kept for {B}; run the Next line's commands in {w} (git switch main fails there), then go on with orq run {p} 901 --worktree; to start over, once no orq run or session uses it: git worktree remove {w} && git branch -D {B} (this drops every commit on {B})"
+        "{me}: worktree {w} kept for {B}; run the Next line's commands in {w} (git switch main fails there), then go on with {me} run {p} 901 --worktree; to start over, once no {me} run or session uses it: git worktree remove {w} && git branch -D {B} (this drops every commit on {B})",
+        me = me!()
     )
 }
 fn succeeded(out: &Output, want: &[String]) {
@@ -512,8 +527,8 @@ fn fresh_worktree_runs_all_tools_there_keeps_personal_work_and_removes_itself() 
     let g = c.git(&["rev-parse", B]);
     let mut want = vec![
         created(&c),
-        format!("orq: item 901: {TITLE}"),
-        format!("orq: resuming item 901 at green on {B}"),
+        format!("{me}: item 901: {TITLE}", me = me!()),
+        format!("{me}: resuming item 901 at green on {B}", me = me!()),
     ];
     want.extend(mechanical::expected(&c, &g)[2..].iter().cloned());
     want.push(removed_line(&c));
@@ -556,15 +571,19 @@ fn refusal_before_session_removes_new_worktree_and_branch_without_touching_proje
         mechanical::lines(&[
             created(&c),
             format!(
-                "orq: worktree {} removed and {B} deleted: the run left no commit there; follow the refusal's Next on main, not on {B}, then run orq run {} 901 --worktree",
+                "{me}: worktree {} removed and {B} deleted: the run left no commit there; follow the refusal's Next on main, not on {B}, then run {me} run {} 901 --worktree",
                 w(&c).display(),
-                c.project.display()
+                c.project.display(),
+                me = me!()
             )
         ])
     );
     assert_eq!(
         text(&out.stderr),
-        "orq refused: no green role in .shipcraft.toml [roles]\nWhy: the item's lane needs a green session, and nobody types a role\nNext: set green in .shipcraft.toml [roles], then run again\n"
+        concat!(
+            me!(),
+            " refused: no green role in .shipcraft.toml [roles]\nWhy: the item's lane needs a green session, and nobody types a role\nNext: set green in .shipcraft.toml [roles], then run again\n"
+        )
     );
     removed(&c);
     assert!(
@@ -612,7 +631,10 @@ fn refused_merge_keeps_commits_and_second_run_resumes_pr_in_same_worktree() {
     );
     let err = text(&out.stderr).lines().collect::<Vec<_>>();
     assert_eq!(err.len(), 3);
-    assert_eq!(err[0], "orq refused: PR #13 was closed without a merge");
+    assert_eq!(
+        err[0],
+        concat!(me!(), " refused: PR #13 was closed without a merge")
+    );
     assert!(w(&c).exists());
     assert_eq!(c.git_ok(&w(&c), &["branch", "--show-current"]), B);
     assert_eq!(
@@ -623,9 +645,13 @@ fn refused_merge_keeps_commits_and_second_run_resumes_pr_in_same_worktree() {
     let g = c.git(&["rev-parse", B]);
     let out = run_child(&c, command(&c), "second");
     let mut want = vec![
-        format!("orq: worktree {} reused for {B}", w(&c).display()),
-        format!("orq: item 901: {TITLE}"),
-        format!("orq: resuming item 901 at pr on {B}"),
+        format!(
+            "{me}: worktree {} reused for {B}",
+            w(&c).display(),
+            me = me!()
+        ),
+        format!("{me}: item 901: {TITLE}", me = me!()),
+        format!("{me}: resuming item 901 at pr on {B}", me = me!()),
     ];
     want.extend(mechanical::expected(&c, &g)[8..].iter().cloned());
     want.push(removed_line(&c));
@@ -651,11 +677,12 @@ fn flag_adopts_old_layout_without_making_or_removing_a_worktree() {
     let g = c.git(&["rev-parse", B]);
     let mut want = vec![
         format!(
-            "orq: {B} is checked out in {}; orq run goes on there, without a worktree",
-            c.project.display()
+            "{me}: {B} is checked out in {}; {me} run goes on there, without a worktree",
+            c.project.display(),
+            me = me!()
         ),
-        format!("orq: item 901: {TITLE}"),
-        format!("orq: resuming item 901 at green on {B}"),
+        format!("{me}: item 901: {TITLE}", me = me!()),
+        format!("{me}: resuming item 901 at green on {B}", me = me!()),
     ];
     want.extend(mechanical::expected(&c, &g)[2..].iter().cloned());
     succeeded(&out, &want);
@@ -684,8 +711,9 @@ fn deleted_registered_worktree_refuses_without_running_tools_or_deleting_branch(
     assert_eq!(
         text(&out.stderr),
         format!(
-            "orq refused: the worktree of {B} is gone: {w}\nWhy: its folder was deleted, and git still lists it, so git refuses to check {B} out anywhere else\nNext: run git worktree remove {w} (the folder is already gone; it drops only this record, and {B} and its commits stay), then run orq run {} 901 --worktree again\n",
-            c.project.display()
+            "{me} refused: the worktree of {B} is gone: {w}\nWhy: its folder was deleted, and git still lists it, so git refuses to check {B} out anywhere else\nNext: run git worktree remove {w} (the folder is already gone; it drops only this record, and {B} and its commits stay), then run {me} run {} 901 --worktree again\n",
+            c.project.display(),
+            me = me!()
         )
     );
     assert!(
@@ -729,7 +757,14 @@ fn nearby_worktrees_spelling_is_still_a_usage_error() {
     assert!(out.stdout.is_empty());
     assert_eq!(
         text(&out.stderr),
-        "orq: usage: orq run <project> <item> [--dry-run] | orq --version\n"
+        concat!(
+            me!(),
+            ": usage: ",
+            me!(),
+            " run <project> <item> [--dry-run] | ",
+            me!(),
+            " --version\n"
+        )
     );
     removed(&c);
 }
@@ -748,11 +783,12 @@ fn interrupt_names_worktree_and_preserves_personal_checkout() {
     assert_eq!(
         text(&out.stderr),
         format!(
-            "orq refused: orq run was interrupted\nWhy: orq got SIGINT during the green session (claude) and stopped that session's process group\n{}\n",
-            mechanical_recovery()
+            "{me} refused: {me} run was interrupted\nWhy: {me} got SIGINT during the green session (claude) and stopped that session's process group\n{}\n",
+            mechanical_recovery(),
+            me = me!()
         )
     );
-    assert_eq!(text(&out.stdout).lines().last(),Some(format!("orq: worktree {} kept for {B}; run the Next line's commands in {}, not in {} (there, git stash and git reset act on your own work), then go on with orq run {} 901 --worktree",w(&c).display(),w(&c).display(),c.project.display(),c.project.display()).as_str()));
+    assert_eq!(text(&out.stdout).lines().last(),Some(format!("{me}: worktree {} kept for {B}; run the Next line's commands in {}, not in {} (there, git stash and git reset act on your own work), then go on with {me} run {} 901 --worktree",w(&c).display(),w(&c).display(),c.project.display(),c.project.display(), me = me!()).as_str()));
     assert_eq!(c.git_ok(&w(&c), &["branch", "--show-current"]), B);
     untouched(&c, &base);
 }

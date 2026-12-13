@@ -1,4 +1,6 @@
 //! Item 063: failed stream writes preserve the command's exit code.
+include!("fixtures/me.rs");
+
 #[allow(dead_code)]
 #[path = "fixtures/write_set.rs"]
 mod write_set;
@@ -73,7 +75,7 @@ fn shipcraft_project(temp: &Temp) -> String {
     temp.path("p")
 }
 fn command(temp: &Temp, args: &[&str], env: &[(&str, &str)]) -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_orq"));
+    let mut cmd = Command::new(env!(concat!("CARGO_BIN_EXE_", me!())));
     cmd.args(args)
         .current_dir(&temp.root)
         .env("PATH", format!("{}:/usr/bin:/bin", temp.path("bin")))
@@ -275,11 +277,23 @@ fn open_streams_keep_texts() {
     for (args, usage) in [
         (
             vec!["report"],
-            "orq: usage: orq report <project> [<item>] [--json]\n",
+            concat!(
+                me!(),
+                ": usage: ",
+                me!(),
+                " report <project> [<item>] [--json]\n"
+            ),
         ),
         (
             vec![],
-            "orq: usage: orq run <project> <item> [--dry-run] | orq --version\n",
+            concat!(
+                me!(),
+                ": usage: ",
+                me!(),
+                " run <project> <item> [--dry-run] | ",
+                me!(),
+                " --version\n"
+            ),
         ),
     ] {
         let out = output(&temp, &args);
@@ -291,7 +305,7 @@ fn open_streams_keep_texts() {
     assert_eq!(version.status.code(), Some(0));
     assert!(version.stderr.is_empty());
     let text = std::str::from_utf8(&version.stdout).unwrap();
-    assert!(text.starts_with("orq ") && text.ends_with('\n'));
+    assert!(text.starts_with(concat!(me!(), " ")) && text.ends_with('\n'));
     assert_eq!(text.lines().count(), 1);
 
     let nofile = temp.path("nofile");
@@ -303,7 +317,10 @@ fn open_streams_keep_texts() {
     assert_eq!(text.lines().count(), 3);
     assert_eq!(
         text.lines().next().unwrap(),
-        format!("orq refused: queue file {nofile} cannot be read")
+        format!(
+            "{me} refused: queue file {nofile} cannot be read",
+            me = me!()
+        )
     );
 }
 #[test]

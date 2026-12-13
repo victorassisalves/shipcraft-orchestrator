@@ -2,6 +2,8 @@
 //! in `fixtures/json-v1/`. A v1 document only gains keys (ADR-012): a key is never renamed,
 //! removed or given another type. Only a behavior item's RED edits a golden file, by hand, for
 //! a key it adds or a value it changes (`fixtures/json-v1/README.md`).
+include!("fixtures/me.rs");
+
 #[path = "fixtures/run_support.rs"]
 #[allow(dead_code)]
 mod support;
@@ -13,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use support::{Case, quote, text};
 
-const BIN: &str = env!("CARGO_BIN_EXE_orq");
+const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
 const GOLDEN: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/json-v1");
 const T0: &str = "2026-01-05T10:00:00.000Z";
 const T1: &str = "2026-01-05T10:05:00.000Z";
@@ -177,8 +179,9 @@ fn check(name: &str, got: &str) {
         let seen = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}.seen.json"));
         fs::write(&seen, got).unwrap();
         panic!(
-            "{name} v1 changed; what orq printed is in {}; read tests/fixtures/json-v1/README.md",
-            seen.display()
+            "{name} v1 changed; what {me} printed is in {}; read tests/fixtures/json-v1/README.md",
+            seen.display(),
+            me = me!()
         );
     }
 }

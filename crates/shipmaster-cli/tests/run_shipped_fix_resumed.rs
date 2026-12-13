@@ -1,5 +1,7 @@
 //! Item 040 review: a resumed RED checks the release tag too. The journal outlives branches
 //! and worktrees, so an earlier RED attempt of the item says nothing about today's tag.
+include!("fixtures/me.rs");
+
 #[allow(dead_code)]
 #[path = "fixtures/run_support.rs"]
 mod support;
@@ -8,7 +10,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Output;
 use support::*;
-const BIN: &str = env!("CARGO_BIN_EXE_orq");
+const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
 const ITEM: &str = "docs/items/item-002-rounds-and-sha.md";
 const BRANCH: &str = "item/002-rounds-and-sha";
 
@@ -84,8 +86,9 @@ fn resumed_next(path: &str, branch: &str) -> String {
 
 fn resumed_refusal(tag: &str, path: &str, branch: &str) -> String {
     format!(
-        "orq refused: item 002 names release {tag} in its Fixes release: line, and this clone has no tag {tag}\nWhy: the lock records that release, and a release with no tag in this clone is a typo or a tag not fetched yet\n{}\n",
-        resumed_next(path, branch)
+        "{me} refused: item 002 names release {tag} in its Fixes release: line, and this clone has no tag {tag}\nWhy: the lock records that release, and a release with no tag in this clone is a typo or a tag not fetched yet\n{}\n",
+        resumed_next(path, branch),
+        me = me!()
     )
 }
 
@@ -117,7 +120,10 @@ fn worktree_run_after_a_failed_red_refuses_a_missing_tag_before_any_session() {
         resumed_refusal("v9.9.9", ITEM, BRANCH),
         "{o:?}"
     );
-    assert!(!text(&o.stdout).contains("orq: red started"), "{o:?}");
+    assert!(
+        !text(&o.stdout).contains(concat!(me!(), ": red started")),
+        "{o:?}"
+    );
     assert_eq!(calls(&c, "codex"), Some(after_one));
     assert_eq!(calls(&c, "claude"), None);
     assert!(!w.exists(), "{o:?}");
@@ -132,7 +138,10 @@ fn resumed_red_on_the_item_branch_refuses_a_missing_tag_with_the_resumed_next() 
     let o = invoke(&c, &["run", c.project.to_str().unwrap(), "002"]);
     assert_eq!(o.status.code(), Some(1), "{o:?}");
     assert_eq!(text(&o.stderr), resumed_refusal("v9.9.9", ITEM, BRANCH));
-    assert!(!text(&o.stdout).contains("orq: red started"), "{o:?}");
+    assert!(
+        !text(&o.stdout).contains(concat!(me!(), ": red started")),
+        "{o:?}"
+    );
     assert_eq!(calls(&c, "codex"), None);
     assert_eq!(calls(&c, "claude"), None);
     assert_eq!(c.git(&["branch", "--show-current"]), BRANCH);
@@ -147,7 +156,10 @@ fn resumed_red_on_the_item_branch_with_the_tag_starts_the_session() {
     c.git(&["switch", "-q", "-c", BRANCH]);
     let o = invoke(&c, &["run", c.project.to_str().unwrap(), "002"]);
     assert_eq!(o.status.code(), Some(1), "{o:?}");
-    assert!(text(&o.stdout).contains("orq: red started: codex"), "{o:?}");
+    assert!(
+        text(&o.stdout).contains(concat!(me!(), ": red started: codex")),
+        "{o:?}"
+    );
     assert!(!text(&o.stderr).contains("has no tag"), "{o:?}");
     assert!(calls(&c, "codex").is_some(), "{o:?}");
 }

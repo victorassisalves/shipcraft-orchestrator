@@ -1,4 +1,6 @@
 #![allow(dead_code)] // Helpers copied unchanged from run_item.rs.
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_core::*;
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -363,30 +365,34 @@ fn recovery() -> String {
 }
 fn lane_next() -> String {
     format!(
-        "set aside the session's files (git stash push --include-untracked), then git switch main && git branch -D {BRANCH}, move the item to the behavior lane (drop its Lane: mechanical line, add a ## Frozen interface section, commit it on main) and run orq run again"
+        "set aside the session's files (git stash push --include-untracked), then git switch main && git branch -D {BRANCH}, move the item to the behavior lane (drop its Lane: mechanical line, add a ## Frozen interface section, commit it on main) and run {me} run again",
+        me = me!()
     )
 }
 fn prefix() -> Vec<String> {
     paths(&[
-        "orq: item 901: Fix a word",
-        &format!("orq: branch {BRANCH} created from main"),
-        "orq: mechanical lane: no RED and no lock; the green session makes the change",
-        "orq: green started: claude",
-        "orq: green ended: exit 0",
-        "orq: green committed: mechanical change, no lock",
+        concat!(me!(), ": item 901: Fix a word"),
+        &format!("{me}: branch {BRANCH} created from main", me = me!()),
+        concat!(
+            me!(),
+            ": mechanical lane: no RED and no lock; the green session makes the change"
+        ),
+        concat!(me!(), ": green started: claude"),
+        concat!(me!(), ": green ended: exit 0"),
+        concat!(me!(), ": green committed: mechanical change, no lock"),
     ])
 }
 fn expected() -> Vec<String> {
     let mut p = prefix();
     p.extend(paths(&[
-        "orq: shipcraft pr started: chore: item 901, Fix a word",
-        "orq: shipcraft pr ended: exit 0",
-        &format!("orq: pr #13 {U} at {H}"),
-        &format!("orq: ci passed at {H}: on this machine: CI passed"),
-        &format!("orq: review approved at {H}: on this machine: APPROVE, Blocking 0 (codex)"),
-        &format!("orq: waiting for your merge of PR #13 (shipcraft merge 13, or the button on {U}); orq never merges"),
-        &format!("orq: merged {M}"),
-        "orq: done: item 901",
+        concat!(me!(), ": shipcraft pr started: chore: item 901, Fix a word"),
+        concat!(me!(), ": shipcraft pr ended: exit 0"),
+        &format!("{me}: pr #13 {U} at {H}", me = me!()),
+        &format!("{me}: ci passed at {H}: on this machine: CI passed", me = me!()),
+        &format!("{me}: review approved at {H}: on this machine: APPROVE, Blocking 0 (codex)", me = me!()),
+        &format!("{me}: waiting for your merge of PR #13 (shipcraft merge 13, or the button on {U}); {me} never merges", me = me!()),
+        &format!("{me}: merged {M}", me = me!()),
+        concat!(me!(), ": done: item 901"),
     ]));
     p
 }
@@ -394,7 +400,7 @@ fn err(f: &Fake, what: &str, why: &str, next: &str, label: &str) -> Vec<String> 
     let (r, p) = f.item_run();
     assert_eq!(
         r.unwrap_err(),
-        Refusal::new("orq", what, why, next),
+        Refusal::new(me!(), what, why, next),
         "{label}"
     );
     p
@@ -730,7 +736,10 @@ fn interrupted(row: &JournalRow, n: u64) -> JournalRow {
     JournalRow::End(AttemptEnd::interrupted(start, t(n)))
 }
 fn notice(phase: &str, n: u32, id: &str) -> String {
-    format!("orq: journal: {phase} attempt {n} of item {id} was left open; recorded as interrupted")
+    format!(
+        "{me}: journal: {phase} attempt {n} of item {id} was left open; recorded as interrupted",
+        me = me!()
+    )
 }
 fn only_old(calls: Vec<String>) -> Vec<String> {
     calls
@@ -989,7 +998,8 @@ fn baseline_rows(id: &str) -> Vec<JournalRow> {
 }
 fn next(head: &str, b: &str) -> String {
     format!(
-        "check git status and git diff --name-only {head} HEAD on {b} for test files, .shipcraft.toml and .shipcraft/ before you keep anything (orq pushed nothing after PR #13's head); finish the fix by hand on {b} (to drop the fix: git stash push --include-untracked, then git reset --keep {head}), then run shipcraft pr on {b} and merge it yourself with shipcraft merge 13; orq run starts no second fix session at {head}"
+        "check git status and git diff --name-only {head} HEAD on {b} for test files, .shipcraft.toml and .shipcraft/ before you keep anything ({me} pushed nothing after PR #13's head); finish the fix by hand on {b} (to drop the fix: git stash push --include-untracked, then git reset --keep {head}), then run shipcraft pr on {b} and merge it yourself with shipcraft merge 13; {me} run starts no second fix session at {head}",
+        me = me!()
     )
 }
 fn pr_next() -> String {
@@ -1000,10 +1010,11 @@ fn pr_next() -> String {
 fn cap(reason: FixReason, head: &str) -> Refusal {
     if reason == FixReason::Ci {
         Refusal::new(
-            "orq",
+            me!(),
             "item 002 reached its CI round cap on PR #13 (2 failures in a row)",
             &format!(
-                "shipcraft/ci is failure at {head}: {CI_DESC}; orq starts no fix session past the cap, and the item waits for a person"
+                "shipcraft/ci is failure at {head}: {CI_DESC}; {me} starts no fix session past the cap, and the item waits for a person",
+                me = me!()
             ),
             &format!(
                 "read Shipcraft's CI log (shipcraft/output/ci.log in this checkout's git dir) and fix the failure on {B} as AGENTS.md says, then run shipcraft pr on {B} and merge it yourself with shipcraft merge 13"
@@ -1011,10 +1022,11 @@ fn cap(reason: FixReason, head: &str) -> Refusal {
         )
     } else {
         Refusal::new(
-            "orq",
+            me!(),
             "item 002 reached its review round cap on PR #13 (2 reviews with Blocking findings)",
             &format!(
-                "shipcraft/review is failure at {head}: {REVIEW_DESC}; orq starts no fix session past the cap, and the item waits for a person"
+                "shipcraft/review is failure at {head}: {REVIEW_DESC}; {me} starts no fix session past the cap, and the item waits for a person",
+                me = me!()
             ),
             &format!(
                 "read the review on {U} and start a review round on {B} as AGENTS.md says (a new RED, then a GREEN), then run shipcraft pr on {B} and merge it yourself with shipcraft merge 13"
@@ -1024,23 +1036,25 @@ fn cap(reason: FixReason, head: &str) -> Refusal {
 }
 fn protected_refusal(paths: &[&str], where_: &str) -> Refusal {
     Refusal::new(
-        "orq",
+        me!(),
         &format!(
             "the fix session changed protected paths on {B}: {}",
             paths.join(", ")
         ),
         &format!(
-            "a fix changes no test file (the test globs of .shipcraft.toml), no file its test_command or check names, no .shipcraft.toml and nothing under .shipcraft/; with no open lock, Shipcraft's hook allows it, so orq checks it ({where_})"
+            "a fix changes no test file (the test globs of .shipcraft.toml), no file its test_command or check names, no .shipcraft.toml and nothing under .shipcraft/; with no open lock, Shipcraft's hook allows it, so {me} checks it ({where_})",
+            me = me!()
         ),
         &format!(
-            "set the fix aside (git stash push --include-untracked, then git reset --keep {H} on {B}; orq pushed nothing after PR #13's head) or undo its changes to those paths in a new commit; never run shipcraft pr while they are on {B}; then finish the fix by hand, run shipcraft pr on {B} and merge it yourself with shipcraft merge 13"
+            "set the fix aside (git stash push --include-untracked, then git reset --keep {H} on {B}; {me} pushed nothing after PR #13's head) or undo its changes to those paths in a new commit; never run shipcraft pr while they are on {B}; then finish the fix by hand, run shipcraft pr on {B} and merge it yourself with shipcraft merge 13",
+            me = me!()
         ),
     )
 }
 fn without_progress(f: &Fake) -> Vec<String> {
     f.calls()
         .into_iter()
-        .filter(|s| !s.starts_with("orq: "))
+        .filter(|s| !s.starts_with(concat!(me!(), ": ")))
         .collect()
 }
 fn no_fix_rows(j: &JournalFake<'_>) {
@@ -1058,9 +1072,9 @@ fn missing() -> ToolError {
 }
 fn missing_refusal(head: &str) -> Refusal {
     Refusal::new(
-        "orq",
+        me!(),
         "claude is not installed or not on PATH",
-        "orq run starts claude and could not find it",
+        concat!(me!(), " run starts claude and could not find it"),
         &next(head, B),
     )
 }
@@ -1110,25 +1124,28 @@ fn successful_round(reason: FixReason) {
     let (_, pp) = resume(&old_j, Ok(None));
     let at_pr = pp
         .iter()
-        .position(|s| s == &format!("orq: pr #13 {U} at {H}"))
+        .position(|s| s == &format!("{me}: pr #13 {U} at {H}", me = me!()))
         .unwrap();
     let mut want = pp[..=at_pr].to_vec();
     if reason == FixReason::Review {
         let end = want
             .iter_mut()
-            .find(|s| s.as_str() == "orq: shipcraft pr ended: exit 0")
+            .find(|s| s.as_str() == concat!(me!(), ": shipcraft pr ended: exit 0"))
             .unwrap();
-        *end = "orq: shipcraft pr ended: refused".into();
-        want.push(format!("orq: ci passed at {H}: on this machine: CI passed"));
-        want.push("orq: shipcraft pr refused:".into());
-        want.extend(C.lines().map(|s| format!("orq: > {s}")));
+        *end = concat!(me!(), ": shipcraft pr ended: refused").into();
+        want.push(format!(
+            "{me}: ci passed at {H}: on this machine: CI passed",
+            me = me!()
+        ));
+        want.push(concat!(me!(), ": shipcraft pr refused:").into());
+        want.extend(C.lines().map(|s| format!("{me}: > {s}", me = me!())));
     }
     want.extend([
-        format!("orq: {} at {H}: {} (round 1 of 2)", if reason == FixReason::Ci { "ci failed" } else { "review requested changes" }, if reason == FixReason::Ci { CI_DESC } else { REVIEW_DESC }),
-        format!("orq: fix started: claude ({} round 1 of 2) at {H}", reason.name()), "orq: fix ended: exit 0".into(), format!("orq: fix committed at {F1}"),
-        "orq: shipcraft pr started: feat: item 002, A title".into(), "orq: shipcraft pr ended: exit 0".into(), format!("orq: pr #13 {U} at {F1}"),
-        format!("orq: ci passed at {F1}: on this machine: CI passed"), format!("orq: review approved at {F1}: on this machine: APPROVE, Blocking 0 (codex)"),
-        format!("orq: waiting for your merge of PR #13 (shipcraft merge 13, or the button on {U}); orq never merges"), format!("orq: merged {M}"), "orq: done: item 002".into()
+        format!("{me}: {} at {H}: {} (round 1 of 2)", if reason == FixReason::Ci { "ci failed" } else { "review requested changes" }, if reason == FixReason::Ci { CI_DESC } else { REVIEW_DESC }, me = me!()),
+        format!("{me}: fix started: claude ({} round 1 of 2) at {H}", reason.name(), me = me!()), concat!(me!(), ": fix ended: exit 0").into(), format!("{me}: fix committed at {F1}", me = me!()),
+        concat!(me!(), ": shipcraft pr started: feat: item 002, A title").into(), concat!(me!(), ": shipcraft pr ended: exit 0").into(), format!("{me}: pr #13 {U} at {F1}", me = me!()),
+        format!("{me}: ci passed at {F1}: on this machine: CI passed", me = me!()), format!("{me}: review approved at {F1}: on this machine: APPROVE, Blocking 0 (codex)", me = me!()),
+        format!("{me}: waiting for your merge of PR #13 (shipcraft merge 13, or the button on {U}); {me} never merges", me = me!()), format!("{me}: merged {M}", me = me!()), concat!(me!(), ": done: item 002").into()
     ]);
     assert_eq!(p, want);
     let calls = without_progress(&f);
@@ -1318,24 +1335,30 @@ fn caps_count_failures_reset_ci_and_preserve_error_refusals() {
                 assert_eq!(
                     p.last(),
                     Some(&format!(
-                        "orq: {} at {}: {} (round 2 of 2)",
+                        "{me}: {} at {}: {} (round 2 of 2)",
                         if n == 0 {
                             "ci failed"
                         } else {
                             "review requested changes"
                         },
                         if n == 0 { F1 } else { F2 },
-                        if n == 0 { CI_DESC } else { REVIEW_DESC }
+                        if n == 0 { CI_DESC } else { REVIEW_DESC },
+                        me = me!()
                     ))
                 );
                 if n == 1 {
                     let lines = [
                         format!(
-                            "orq: review requested changes at {H}: {REVIEW_DESC} (round 1 of 2)"
+                            "{me}: review requested changes at {H}: {REVIEW_DESC} (round 1 of 2)",
+                            me = me!()
                         ),
-                        format!("orq: ci failed at {F1}: {CI_DESC} (round 1 of 2)"),
                         format!(
-                            "orq: review requested changes at {F2}: {REVIEW_DESC} (round 2 of 2)"
+                            "{me}: ci failed at {F1}: {CI_DESC} (round 1 of 2)",
+                            me = me!()
+                        ),
+                        format!(
+                            "{me}: review requested changes at {F2}: {REVIEW_DESC} (round 2 of 2)",
+                            me = me!()
                         ),
                     ];
                     assert!(at(&p, &lines[0], 0) < at(&p, &lines[1], 0));
@@ -1345,7 +1368,7 @@ fn caps_count_failures_reset_ci_and_preserve_error_refusals() {
             }
             2 => {
                 assert!(r.is_ok());
-                assert!(p.contains(&format!("orq: ci failed at {H}: on this machine: CI refused (shipcraft pr output says why) (round 1 of 2)")));
+                assert!(p.contains(&format!("{me}: ci failed at {H}: on this machine: CI refused (shipcraft pr output says why) (round 1 of 2)", me = me!())));
             }
             _ => {
                 let mut old = behavior(0);
@@ -1372,7 +1395,10 @@ fn caps_count_failures_reset_ci_and_preserve_error_refusals() {
                 );
                 assert_eq!(f.count("run"), 2);
                 no_fix_rows(&j);
-                assert!(!p.iter().any(|s| s.starts_with("orq: ci failed")));
+                assert!(
+                    !p.iter()
+                        .any(|s| s.starts_with(concat!(me!(), ": ci failed")))
+                );
                 assert!(!f.calls().iter().any(|s| s.starts_with("review:")));
             }
         }
@@ -1412,7 +1438,7 @@ fn missing_evidence_bad_record_brief_and_config_refuse_before_fix_row() {
         }
         let want = match n {
             0 => Refusal::new(
-                "orq",
+                me!(),
                 &format!("no CI record of Shipcraft at {H}"),
                 &format!(
                     "shipcraft/ci is failure at {H}: {CI_DESC}, but Shipcraft's last CI run record on {B} is not a failed run at {H}, or {GIT_DIR}/shipcraft/output/ci.log is missing"
@@ -1422,7 +1448,7 @@ fn missing_evidence_bad_record_brief_and_config_refuse_before_fix_row() {
                 ),
             ),
             1 => Refusal::new(
-                "orq",
+                me!(),
                 &format!("Shipcraft's CI refused at {H} (no-report)"),
                 "suite . did not write the JUnit report",
                 &format!(
@@ -1430,7 +1456,7 @@ fn missing_evidence_bad_record_brief_and_config_refuse_before_fix_row() {
                 ),
             ),
             2 => Refusal::new(
-                "orq",
+                me!(),
                 &format!("no review comment for {H} on PR #13"),
                 &format!(
                     "shipcraft/review is failure at {H}: {REVIEW_DESC}, and no comment this account posted says CHANGES REQUESTED at {H}"
@@ -1440,19 +1466,19 @@ fn missing_evidence_bad_record_brief_and_config_refuse_before_fix_row() {
                 ),
             ),
             3 => Refusal::new(
-                "orq",
+                me!(),
                 "shipcraft runs failed",
                 "cannot read X: boom",
                 &pr_next(),
             ),
             4 => Refusal::new(
-                "orq",
+                me!(),
                 "no GREEN brief for the fix session",
                 ".shipcraft/briefs/green.md does not exist, and the fix session of a behavior item follows it",
                 &pr_next(),
             ),
             _ => Refusal::new(
-                "orq",
+                me!(),
                 "shipcraft config failed",
                 "no test_globs",
                 &pr_next(),
@@ -1466,7 +1492,7 @@ fn missing_evidence_bad_record_brief_and_config_refuse_before_fix_row() {
 }
 fn nothing_refusal() -> Refusal {
     Refusal::new(
-        "orq",
+        me!(),
         "the fix session changed nothing (claude, exit 0)",
         &format!("no commit on {B} after {H} and no change in the working tree"),
         &format!(
@@ -1498,9 +1524,12 @@ fn bad_session_ends_fail_and_unchanged_fix_refuses_with_final_message() {
         };
         let want = if n < 2 {
             Refusal::new(
-                "orq",
+                me!(),
                 &format!("the fix session did not end cleanly (claude, {how})"),
-                "orq judges a fix only after a session that exited 0 within its time",
+                concat!(
+                    me!(),
+                    " judges a fix only after a session that exited 0 within its time"
+                ),
                 &next(H, B),
             )
         } else if n == 2 {
@@ -1511,14 +1540,17 @@ fn bad_session_ends_fail_and_unchanged_fix_refuses_with_final_message() {
         assert_eq!(r.unwrap_err(), want, "subcase {n}");
         if n == 0 {
             assert!(p.ends_with(&paths(&[
-                "orq: fix ended: exit 1",
-                "orq: fix final message:",
-                "orq: > cannot",
-                "orq: > fix"
+                concat!(me!(), ": fix ended: exit 1"),
+                concat!(me!(), ": fix final message:"),
+                concat!(me!(), ": > cannot"),
+                concat!(me!(), ": > fix")
             ])));
         }
         if n == 2 {
-            assert!(!p.iter().any(|s| s.starts_with("orq: fix ended:")));
+            assert!(
+                !p.iter()
+                    .any(|s| s.starts_with(concat!(me!(), ": fix ended:")))
+            );
         }
         let last = j.rows.borrow().last().unwrap().clone();
         let JournalRow::End(e) = last else {
@@ -1587,8 +1619,11 @@ fn files_left_are_committed_only_when_unmoved_and_unprotected() {
                 ])
             );
             assert!(
-                at(&p, "orq: commit: fix: ci round 1 for item 002", 0)
-                    < at(&p, &format!("orq: fix committed at {F1}"), 0)
+                at(
+                    &p,
+                    concat!(me!(), ": commit: fix: ci round 1 for item 002"),
+                    0
+                ) < at(&p, &format!("{me}: fix committed at {F1}", me = me!()), 0)
             );
         } else {
             let want = if n < 3 {
@@ -1602,10 +1637,11 @@ fn files_left_are_committed_only_when_unmoved_and_unprotected() {
                 )
             } else {
                 Refusal::new(
-                    "orq",
+                    me!(),
                     "the fix session left a partial fix (claude, exit 0)",
                     &format!(
-                        "it committed after {H} and left 1 changed path(s) uncommitted, and orq cannot tell which belong with its commits"
+                        "it committed after {H} and left 1 changed path(s) uncommitted, and {me} cannot tell which belong with its commits",
+                        me = me!()
                     ),
                     &next(H, B),
                 )
@@ -1650,21 +1686,22 @@ fn commits_cannot_touch_protected_paths_rewrite_switch_or_undo() {
                 &format!("committed after {H}"),
             ),
             2 => Refusal::new(
-                "orq",
+                me!(),
                 &format!("the fix session rewrote {B}"),
                 &format!(
-                    "{H}, the PR head CI and review judged, is no longer an ancestor of HEAD {F1}; orq judges only commits on top of it"
+                    "{H}, the PR head CI and review judged, is no longer an ancestor of HEAD {F1}; {me} judges only commits on top of it",
+                    me = me!()
                 ),
                 &next(H, B),
             ),
             3 => Refusal::new(
-                "orq",
+                me!(),
                 &format!("the fix session left {B}: other is checked out"),
-                "orq reads a fix's facts only on the item's branch",
+                concat!(me!(), " reads a fix's facts only on the item's branch"),
                 &next(H, B),
             ),
             _ => Refusal::new(
-                "orq",
+                me!(),
                 &format!("the fix session's commits change nothing against {H}"),
                 "its commits undo each other, so CI and review would judge the same tree again",
                 &next(H, B),
@@ -1806,7 +1843,10 @@ fn journal_replay_counts_rounds_since_last_green_and_open_attempt_repeats() {
             }
         } else {
             assert_eq!(r.unwrap_err(), missing_refusal(H), "subcase {n}");
-            assert!(p.contains(&format!("orq: ci failed at {H}: {CI_DESC} (round 1 of 2)")));
+            assert!(p.contains(&format!(
+                "{me}: ci failed at {H}: {CI_DESC} (round 1 of 2)",
+                me = me!()
+            )));
             let attempt = if n == 1 || n == 3 || fresh { 2 } else { 1 };
             let appended = j.rows.borrow();
             let i = appended
@@ -1856,12 +1896,15 @@ fn same_head_refused_or_failed_attempt_stops_before_evidence_or_session() {
         assert_eq!(
             fixing(&j, &FixFake::new(&f)).0.unwrap_err(),
             Refusal::new(
-                "orq",
+                me!(),
                 &format!(
                     "fix attempt 1 of item 002 already ended {} at {H}",
                     result.name()
                 ),
-                "orq starts another fix session for the same failure only after a person changed something",
+                concat!(
+                    me!(),
+                    " starts another fix session for the same failure only after a person changed something"
+                ),
                 &format!(
                     "fix it by hand on {B}, or start a review round as AGENTS.md says (a new RED, then a GREEN), then run shipcraft pr on {B} and merge it yourself with shipcraft merge 13"
                 )
@@ -1963,24 +2006,31 @@ fn resume_after_fix_uses_successful_commit_preserves_dirty_and_open_lock_rules()
             if n == 4 {
                 assert_eq!(r.unwrap_err(), missing_refusal(F1));
                 assert_eq!(p[0], notice("fix", 2, "002"));
-                assert!(p.contains(&format!("orq: ci failed at {F1}: {CI_DESC} (round 1 of 2)")));
+                assert!(p.contains(&format!(
+                    "{me}: ci failed at {F1}: {CI_DESC} (round 1 of 2)",
+                    me = me!()
+                )));
                 let rows = j.rows.borrow();
                 assert!(rows.iter().any(|r| matches!(r, JournalRow::Start(s) if s.key() == &AttemptKey::new("002", Phase::Fix, 3))));
             } else {
                 let out = r.expect("resume at pr after recorded fix");
                 assert_eq!(out.lock(), if mechanical_lane { None } else { Some(LOCK) });
-                assert_eq!(p.last(), Some(&format!("orq: done: item {id}")));
+                assert_eq!(
+                    p.last(),
+                    Some(&format!("{me}: done: item {id}", me = me!()))
+                );
                 assert_eq!(f.count("pr"), usize::from(n == 0 || mechanical_lane));
                 let offset = 2;
                 assert_eq!(
                     p[offset],
                     if n == 1 || n == 3 {
-                        format!("orq: pr #13 {U} at {F1}")
+                        format!("{me}: pr #13 {U} at {F1}", me = me!())
                     } else {
                         format!(
-                            "orq: shipcraft pr started: {}: item {id}, {}",
+                            "{me}: shipcraft pr started: {}: item {id}, {}",
                             if mechanical_lane { "chore" } else { "feat" },
-                            f.spec.title()
+                            f.spec.title(),
+                            me = me!()
                         )
                     }
                 );
@@ -1992,7 +2042,14 @@ fn resume_after_fix_uses_successful_commit_preserves_dirty_and_open_lock_rules()
                 at(&calls, "changed_by_head", 0)
             };
             assert_eq!(calls[fact + 1], "head");
-            assert!(fact + 1 < at(&calls, &format!("orq: item {id}: {}", f.spec.title()), 0));
+            assert!(
+                fact + 1
+                    < at(
+                        &calls,
+                        &format!("{me}: item {id}: {}", f.spec.title(), me = me!()),
+                        0
+                    )
+            );
         }
         j.released();
     }

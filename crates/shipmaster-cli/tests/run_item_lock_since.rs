@@ -1,4 +1,6 @@
 //! Item 071: a queue run records the time of the try that takes its item lock.
+include!("fixtures/me.rs");
+
 #[allow(dead_code)]
 #[path = "fixtures/run_support.rs"]
 mod support;
@@ -11,7 +13,7 @@ use std::process::{Child, Stdio};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use support::*;
-const BIN: &str = env!("CARGO_BIN_EXE_orq");
+const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
 
 struct Run {
     child: Child,
@@ -130,7 +132,7 @@ fn a_queue_run_that_waits_for_its_item_lock_records_the_time_it_took_it() {
             run.reaped = true;
             break status;
         }
-        assert!(Instant::now() < deadline, "orq exit deadline");
+        assert!(Instant::now() < deadline, "{me} exit deadline", me = me!());
         thread::sleep(Duration::from_millis(50));
     };
     use std::io::Read;
@@ -153,7 +155,10 @@ fn a_queue_run_that_waits_for_its_item_lock_records_the_time_it_took_it() {
     assert!(stdout.is_empty(), "{stdout}");
     assert_eq!(
         stderr.lines().next(),
-        Some("orq refused: item file docs/items/item-901-readme-word.md cannot be read")
+        Some(concat!(
+            me!(),
+            " refused: item file docs/items/item-901-readme-word.md cannot be read"
+        ))
     );
     let holder: Value = serde_json::from_slice(&fs::read(&lock).unwrap()).unwrap();
     assert_eq!(holder["pid"], pid);

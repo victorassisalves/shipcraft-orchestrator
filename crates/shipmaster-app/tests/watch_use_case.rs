@@ -1,5 +1,7 @@
 //! Item 117: the real item 116 writer and the read use case agree on their line shape.
 #![cfg(unix)]
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use serde_json::{Value, json};
 use shipmaster_adapter_agent::{AgentCli, events::ItemEvents};
 use shipmaster_app::{
@@ -185,5 +187,8 @@ fn a_session_the_writer_streamed_reads_back_through_watch() {
     })
     .unwrap();
     assert_eq!(emitted, page.events[..1]);
-    assert!(watch::watch_text(&q, "p1", "901", &page).starts_with("orq watch p1 901: not live\n"));
+    assert!(
+        watch::watch_text(&q, "p1", "901", &page)
+            .starts_with(concat!(me!(), " watch p1 901: not live\n"))
+    );
 }

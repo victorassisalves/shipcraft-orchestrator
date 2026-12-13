@@ -318,9 +318,10 @@ impl Snap {
             .unwrap();
         assert!(
             unexpected.is_empty(),
-            "write set: orq {} wrote outside spec-04's list: {}",
+            "write set: {me} {} wrote outside spec-04's list: {}",
             self.args.join(" "),
-            unexpected.join(", ")
+            unexpected.join(", "),
+            me = me!()
         );
     }
 }

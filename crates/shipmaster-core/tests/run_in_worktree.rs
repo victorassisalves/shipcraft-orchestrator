@@ -1,4 +1,6 @@
 //! Item 017: the outer run's ordered port contract, independent of adapters.
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_core::*;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -31,7 +33,7 @@ fn done() -> ItemRun {
     )
 }
 fn refusal() -> Refusal {
-    Refusal::new("orq", "inner", "inner why", "inner next")
+    Refusal::new(me!(), "inner", "inner why", "inner next")
 }
 fn fail(what: &str, detail: &str) -> ToolError {
     ToolError::Failed {
@@ -201,7 +203,7 @@ impl ItemCheckout for Fake {
             r.base(),
             r.isolated()
         ));
-        progress("orq: inner");
+        progress(concat!(me!(), ": inner"));
         pop(&self.runs)
     }
 }
@@ -219,8 +221,9 @@ fn made(existing: bool) -> Vec<String> {
         format!("holds:{}:{IP}", if existing { B } else { "main" }),
         format!("add:{W}:{B}:{}", if existing { "-" } else { "main" }),
         format!(
-            "say:orq: worktree {W} created for {B}{}",
-            if existing { "" } else { " from main" }
+            "say:{me}: worktree {W} created for {B}{}",
+            if existing { "" } else { " from main" },
+            me = me!()
         ),
         "list".into(),
     ]);
@@ -228,11 +231,14 @@ fn made(existing: bool) -> Vec<String> {
     v
 }
 fn inner() -> Vec<String> {
-    vec![format!("run:{W}:002:main:true"), "say:orq: inner".into()]
+    vec![
+        format!("run:{W}:002:main:true"),
+        concat!("say:", me!(), ": inner").into(),
+    ]
 }
 fn reused() -> Vec<String> {
     let mut v = start();
-    v.push(format!("say:orq: worktree {W} reused for {B}"));
+    v.push(format!("say:{me}: worktree {W} reused for {B}", me = me!()));
     v.extend(inner());
     v
 }
@@ -251,12 +257,13 @@ fn gone() -> Vec<String> {
         "list".into(),
         format!("remove:{W}"),
         "release".into(),
-        format!("say:orq: worktree {W} removed; {B} stays"),
+        format!("say:{me}: worktree {W} removed; {B} stays", me = me!()),
     ]
 }
 fn kept() -> String {
     format!(
-        "say:orq: worktree {W} kept for {B}; run the Next line's commands in {W} (git switch main fails there), then go on with orq run {P} 002 --worktree; to start over, once no orq run or session uses it: git worktree remove {W} && git branch -D {B} (this drops every commit on {B})"
+        "say:{me}: worktree {W} kept for {B}; run the Next line's commands in {W} (git switch main fails there), then go on with {me} run {P} 002 --worktree; to start over, once no {me} run or session uses it: git worktree remove {W} && git branch -D {B} (this drops every commit on {B})",
+        me = me!()
     )
 }
 fn join(parts: Vec<Vec<String>>) -> Vec<String> {
@@ -324,7 +331,7 @@ fn old_layout_adopts_only_root_and_preserves_project_argument_and_base() {
         f.lists = q(vec![Ok(vec![entry(P, B, C)])]);
         let result = if ok { Ok(done()) } else { Err(refusal()) };
         f.runs = q(vec![result.clone()]);
-        f.check(result,join(vec![start(),vec![format!("say:orq: {B} is checked out in {P}; orq run goes on there, without a worktree"),format!("run:{P}:002:main:false"),"say:orq: inner".into()]]));
+        f.check(result,join(vec![start(),vec![format!("say:{me}: {B} is checked out in {P}; {me} run goes on there, without a worktree", me = me!()),format!("run:{P}:002:main:false"),concat!("say:", me!(), ": inner").into()]]));
     }
     let mut f = Fake::fresh();
     f.root = Ok("/work/other".into());
@@ -336,16 +343,17 @@ fn old_layout_adopts_only_root_and_preserves_project_argument_and_base() {
             start(),
             vec![
                 format!(
-                    "say:orq: {B} is checked out in /work/other; orq run goes on there, without a worktree"
+                    "say:{me}: {B} is checked out in /work/other; {me} run goes on there, without a worktree",
+                    me = me!()
                 ),
                 "run:/work/other-link:002:trunk:false".into(),
-                "say:orq: inner".into()
+                concat!("say:", me!(), ": inner").into()
             ]
         ])
     );
 }
 fn refuse_before(f: &Fake, what: &str, why: &str, next: &str) {
-    f.check(Err(Refusal::new("orq", what, why, next)), start());
+    f.check(Err(Refusal::new(me!(), what, why, next)), start());
 }
 #[test] // 6
 fn third_checkout_is_refused() {
@@ -355,10 +363,12 @@ fn third_checkout_is_refused() {
         &f,
         &format!("{B} is checked out in /work/other"),
         &format!(
-            "orq run --worktree runs an item in the project checkout given or in its own worktree {W}, never in another checkout"
+            "{me} run --worktree runs an item in the project checkout given or in its own worktree {W}, never in another checkout",
+            me = me!()
         ),
         &format!(
-            "run orq run /work/other 002 --worktree to go on there, or switch /work/other to another branch, then run orq run {P} 002 --worktree again"
+            "run {me} run /work/other 002 --worktree to go on there, or switch /work/other to another branch, then run {me} run {P} 002 --worktree again",
+            me = me!()
         ),
     );
 }
@@ -374,7 +384,8 @@ fn prunable_item_branch_is_refused_at_either_path() {
                 "its folder was deleted, and git still lists it, so git refuses to check {B} out anywhere else"
             ),
             &format!(
-                "run git worktree remove {p} (the folder is already gone; it drops only this record, and {B} and its commits stay), then run orq run {P} 002 --worktree again"
+                "run git worktree remove {p} (the folder is already gone; it drops only this record, and {B} and its commits stay), then run {me} run {P} 002 --worktree again",
+                me = me!()
             ),
         );
     }
@@ -397,7 +408,8 @@ fn locked_record_is_refused_before_reuse() {
             &format!("the worktree of {B} is locked ({shown}): {W}"),
             "git refuses to remove or reuse a locked worktree, and the reason initializing means a git worktree add was cut short",
             &format!(
-                "if the reason is initializing, run git worktree unlock {W} && git worktree remove --force {W} ({B} and its commits stay), then run orq run {P} 002 --worktree again; otherwise ask whoever locked it"
+                "if the reason is initializing, run git worktree unlock {W} && git worktree remove --force {W} ({B} and its commits stay), then run {me} run {P} 002 --worktree again; otherwise ask whoever locked it",
+                me = me!()
             ),
         );
     }
@@ -419,10 +431,12 @@ fn own_path_with_wrong_branch_or_detached_prunable_head_is_refused() {
             &f,
             &format!("{W} is a worktree of {name}, not of {B}"),
             &format!(
-                "orq makes item 002's worktree at {W}, and git keeps that folder for another checkout"
+                "{me} makes item 002's worktree at {W}, and git keeps that folder for another checkout",
+                me = me!()
             ),
             &format!(
-                "keep or move any work in {W} (git -C {W} status, git -C {W} log), then run git worktree remove {W} and orq run {P} 002 --worktree again"
+                "keep or move any work in {W} (git -C {W} status, git -C {W} log), then run git worktree remove {W} and {me} run {P} 002 --worktree again",
+                me = me!()
             ),
         );
     }
@@ -438,7 +452,10 @@ fn merge_cleanup_keeps_result_and_reports_head_lock_and_tool_failures() {
                 tail.extend([
                     "list".into(),
                     "release".into(),
-                    format!("say:orq: worktree {W} kept: it is not on {B} at the merged head {H}"),
+                    format!(
+                        "say:{me}: worktree {W} kept: it is not on {B} at the merged head {H}",
+                        me = me!()
+                    ),
                 ]);
             }
             1 => {
@@ -446,7 +463,8 @@ fn merge_cleanup_keeps_result_and_reports_head_lock_and_tool_failures() {
                     RunHolder::new(&format!("{G}/orq/run.lock")).with_pid(4242),
                 ))]);
                 tail.push(format!(
-                    "say:orq: worktree {W} kept: another orq run holds it ({G}/orq/run.lock)"
+                    "say:{me}: worktree {W} kept: another {me} run holds it ({G}/orq/run.lock)",
+                    me = me!()
                 ));
             }
             2 => {
@@ -458,7 +476,10 @@ fn merge_cleanup_keeps_result_and_reports_head_lock_and_tool_failures() {
                     "list".into(),
                     format!("remove:{W}"),
                     "release".into(),
-                    format!("say:orq: worktree {W} kept: git worktree remove failed: {d}"),
+                    format!(
+                        "say:{me}: worktree {W} kept: git worktree remove failed: {d}",
+                        me = me!()
+                    ),
                 ]);
             }
             3 => {
@@ -467,7 +488,10 @@ fn merge_cleanup_keeps_result_and_reports_head_lock_and_tool_failures() {
                 })]);
                 tail = vec![
                     format!("git_dir:{W}"),
-                    format!("say:orq: worktree {W} kept: git is not installed or not on PATH"),
+                    format!(
+                        "say:{me}: worktree {W} kept: git is not installed or not on PATH",
+                        me = me!()
+                    ),
                 ];
             }
             4 => {
@@ -481,7 +505,7 @@ fn merge_cleanup_keeps_result_and_reports_head_lock_and_tool_failures() {
                     "list".into(),
                     format!("remove:{W}"),
                     "release".into(),
-                    format!("say:orq: worktree {W} kept: w is locked"),
+                    format!("say:{me}: worktree {W} kept: w is locked", me = me!()),
                 ]);
             }
             _ => unreachable!(),
@@ -503,16 +527,21 @@ fn refusal_without_commit_removes_only_created_resources_and_compare_deletes_bra
         }
         let message = match case {
             0 => format!(
-                "orq: worktree {W} removed and {B} deleted: the run left no commit there; follow the refusal's Next on main, not on {B}, then run orq run {P} 002 --worktree"
+                "{me}: worktree {W} removed and {B} deleted: the run left no commit there; follow the refusal's Next on main, not on {B}, then run {me} run {P} 002 --worktree",
+                me = me!()
             ),
-            1 => format!("orq: worktree {W} removed: the run left no commit there; {B} stays"),
+            1 => format!(
+                "{me}: worktree {W} removed: the run left no commit there; {B} stays",
+                me = me!()
+            ),
             _ => {
                 f.deletes = q(vec![Err(fail(
                     "git update-ref",
                     "exit 1: error: cannot lock ref",
                 ))]);
                 format!(
-                    "orq: worktree {W} removed; {B} kept: git update-ref failed: exit 1: error: cannot lock ref"
+                    "{me}: worktree {W} removed; {B} kept: git update-ref failed: exit 1: error: cannot lock ref",
+                    me = me!()
                 )
             }
         };
@@ -537,7 +566,8 @@ fn refusal_keeps_commits_reused_or_unknown_worktrees_and_never_masks_inner_refus
             2 => {
                 f.locks = q(vec![Ok(Some(RunHolder::new(&format!("{G}/orq/run.lock"))))]);
                 tail = vec![format!(
-                    "say:orq: worktree {W} kept: another orq run holds it ({G}/orq/run.lock)"
+                    "say:{me}: worktree {W} kept: another {me} run holds it ({G}/orq/run.lock)",
+                    me = me!()
                 )];
             }
             3 => {
@@ -630,13 +660,14 @@ fn early_errors_stop_at_the_failed_port_without_progress_or_run() {
                     "git worktree add failed".into(),
                     format!("{W} already exists"),
                     format!(
-                        "fix what git worktree add reported (move or delete {W} if nothing in it is yours), then run orq run {P} 002 --worktree again"
+                        "fix what git worktree add reported (move or delete {W} if nothing in it is yours), then run {me} run {P} 002 --worktree again",
+                        me = me!()
                     ),
                 )
             }
         };
         let (what, why, next): (String, String, String) = (what, why, next);
-        f.check(Err(Refusal::new("orq", &what, &why, &next)), log);
+        f.check(Err(Refusal::new(me!(), &what, &why, &next)), log);
     }
 }
 #[test] // 14 a-c
@@ -650,18 +681,21 @@ fn item_changes_and_missing_base_copy_refuse_but_unrelated_personal_work_is_allo
         }
         let (what, why) = if case == 0 {
             f.changed = Ok(vec!["README.md".into(), IP.into()]);
-            (format!("item file {IP} has changes in {P}"),"orq makes the item's worktree from main's commit, so the sessions would read the committed item file, not these changes".into())
+            (format!("item file {IP} has changes in {P}"),concat!(me!(), " makes the item's worktree from main's commit, so the sessions would read the committed item file, not these changes").into())
         } else {
             f.holds = q(vec![Ok(false)]);
-            (format!("item file {IP} is not committed on main"),"orq makes the item's worktree from main, and the sessions read the item file there".into())
+            (format!("item file {IP} is not committed on main"),concat!(me!(), " makes the item's worktree from main, and the sessions read the item file there").into())
         };
         let (what, why): (String, String) = (what, why);
         f.check(
             Err(Refusal::new(
-                "orq",
+                me!(),
                 &what,
                 &why,
-                &format!("commit {IP} on main, then run orq run {P} 002 --worktree again"),
+                &format!(
+                    "commit {IP} on main, then run {me} run {P} 002 --worktree again",
+                    me = me!()
+                ),
             )),
             made(false)[..if case == 0 { 5 } else { 6 }].to_vec(),
         );

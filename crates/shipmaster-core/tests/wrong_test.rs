@@ -1,3 +1,5 @@
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_core::*;
 const RED: &str = include_str!("fixtures/brief-red.md");
 const GREEN: &str = include_str!("fixtures/brief-green.md");
@@ -17,7 +19,10 @@ fn rep() -> WrongTestReport {
 const LINES: &str = concat!(
     "If a locked test looks wrong, do not work around it: write the file orq-wrong-test.json at the top of the checkout, holding one JSON object {\"test\": \"<the case as the open lock lists it>\", \"reason\": \"<why the item file says it is wrong>\"}, quote no code in it, commit nothing even though the brief says Commit, and stop.\n",
     "If the frozen interface itself looks wrong, report it the same way, with a test that shows it.\n",
-    "orq then sets your work aside, has a new RED session repair the test with shipcraft red --redo, restores your work and starts a new GREEN session.\n\n"
+    concat!(
+        me!(),
+        " then sets your work aside, has a new RED session repair the test with shipcraft red --redo, restores your work and starts a new GREEN session.\n\n"
+    )
 );
 #[test] // criterion 1
 fn report_filters_and_caps_utf8_and_only_green_gains_reporting_lines() {
@@ -101,7 +106,7 @@ fn expected_prompt(interface: bool, commit: Option<&str>, report: &WrongTestRepo
         "----- end of the GREEN's report -----".into(), "".into(),
         format!("Lock {LOCK} is open, and the RED commit {} holds its tests. Repair the test the report names, from the item file. The GREEN's work is set aside: never look for it.",commit.unwrap_or("at HEAD")),
         "Keep every case the lock lists, under its name, and change only test files: shipcraft red --redo refuses a repair that drops or renames a case, and its commit takes no stub, product code or config.".into(),
-        "Never run shipcraft red, shipcraft red --replace or git stash. If you leave the repaired tests uncommitted, orq runs shipcraft red --redo and commits them with the lock.".into(),
+        concat!("Never run shipcraft red, shipcraft red --replace or git stash. If you leave the repaired tests uncommitted, ", me!(), " runs shipcraft red --redo and commits them with the lock.").into(),
         "If the repair needs a renamed or dropped case, a changed stub, or a different interface, change nothing and say so in your final message: that needs a person.".into(),
         "".into(), "Environment variables (names only): none".into(), "Do this phase only, and start no other session.".into(),
     ]);

@@ -1,4 +1,6 @@
 #![allow(dead_code)]
+include!("fixtures/me.rs");
+
 #[allow(dead_code)]
 #[path = "fixtures/run_support.rs"]
 mod support;
@@ -6,7 +8,7 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 use support::*;
-const BIN: &str = env!("CARGO_BIN_EXE_orq");
+const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
 const ITEM: &str = "docs/items/item-002-rounds-and-sha.md";
 const BRANCH: &str = "item/002-rounds-and-sha";
 const LOCK: &str = ".shipcraft/locks/66a3beb6a1da.json";
@@ -233,32 +235,42 @@ fn command(c: &Case, item: &str) -> Command {
 }
 fn base_lines() -> Vec<String> {
     vec![
-        format!("orq: item 002: {TITLE}"),
-        format!("orq: branch {BRANCH} created from main"),
-        "orq: red started: codex (gpt-6.1-sol, effort medium)".into(),
-        "orq: red ended: exit 0".into(),
-        format!("orq: shipcraft red: locked {LOCK}"),
-        "orq: commit: test: RED for item 002".into(),
-        format!("orq: red committed: lock {LOCK}"),
-        "orq: green started: claude".into(),
-        "orq: green ended: exit 0".into(),
-        format!("orq: green committed: lock {LOCK} closed"),
-        format!("orq: shipcraft pr started: feat: item 002, {TITLE}"),
+        format!("{me}: item 002: {TITLE}", me = me!()),
+        format!("{me}: branch {BRANCH} created from main", me = me!()),
+        concat!(me!(), ": red started: codex (gpt-6.1-sol, effort medium)").into(),
+        concat!(me!(), ": red ended: exit 0").into(),
+        format!("{me}: shipcraft red: locked {LOCK}", me = me!()),
+        concat!(me!(), ": commit: test: RED for item 002").into(),
+        format!("{me}: red committed: lock {LOCK}", me = me!()),
+        concat!(me!(), ": green started: claude").into(),
+        concat!(me!(), ": green ended: exit 0").into(),
+        format!("{me}: green committed: lock {LOCK} closed", me = me!()),
+        format!(
+            "{me}: shipcraft pr started: feat: item 002, {TITLE}",
+            me = me!()
+        ),
     ]
 }
 fn waiting() -> String {
     format!(
-        "orq: waiting for your merge of PR #13 (shipcraft merge 13, or the button on {U}); orq never merges"
+        "{me}: waiting for your merge of PR #13 (shipcraft merge 13, or the button on {U}); {me} never merges",
+        me = me!()
     )
 }
 fn approved(c: &Case) -> Vec<String> {
     let g = c.git(&["rev-parse", "HEAD"]);
     let mut p = base_lines();
     p.extend([
-        "orq: shipcraft pr ended: exit 0".into(),
-        format!("orq: pr #13 {U} at {g}"),
-        format!("orq: ci passed at {g}: on this machine: CI passed"),
-        format!("orq: review approved at {g}: on this machine: APPROVE, Blocking 0 (codex)"),
+        concat!(me!(), ": shipcraft pr ended: exit 0").into(),
+        format!("{me}: pr #13 {U} at {g}", me = me!()),
+        format!(
+            "{me}: ci passed at {g}: on this machine: CI passed",
+            me = me!()
+        ),
+        format!(
+            "{me}: review approved at {g}: on this machine: APPROVE, Blocking 0 (codex)",
+            me = me!()
+        ),
         waiting(),
     ]);
     p

@@ -1,4 +1,6 @@
 #![allow(dead_code)] // Helpers copied unchanged from run_item.rs.
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_core::*;
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -368,30 +370,34 @@ fn recovery() -> String {
 }
 fn lane_next() -> String {
     format!(
-        "set aside the session's files (git stash push --include-untracked), then git switch main && git branch -D {BRANCH}, move the item to the behavior lane (drop its Lane: mechanical line, add a ## Frozen interface section, commit it on main) and run orq run again"
+        "set aside the session's files (git stash push --include-untracked), then git switch main && git branch -D {BRANCH}, move the item to the behavior lane (drop its Lane: mechanical line, add a ## Frozen interface section, commit it on main) and run {me} run again",
+        me = me!()
     )
 }
 fn prefix() -> Vec<String> {
     paths(&[
-        "orq: item 901: Fix a word",
-        &format!("orq: branch {BRANCH} created from main"),
-        "orq: mechanical lane: no RED and no lock; the green session makes the change",
-        "orq: green started: claude",
-        "orq: green ended: exit 0",
-        "orq: green committed: mechanical change, no lock",
+        concat!(me!(), ": item 901: Fix a word"),
+        &format!("{me}: branch {BRANCH} created from main", me = me!()),
+        concat!(
+            me!(),
+            ": mechanical lane: no RED and no lock; the green session makes the change"
+        ),
+        concat!(me!(), ": green started: claude"),
+        concat!(me!(), ": green ended: exit 0"),
+        concat!(me!(), ": green committed: mechanical change, no lock"),
     ])
 }
 fn expected() -> Vec<String> {
     let mut p = prefix();
     p.extend(paths(&[
-        "orq: shipcraft pr started: chore: item 901, Fix a word",
-        "orq: shipcraft pr ended: exit 0",
-        &format!("orq: pr #13 {U} at {H}"),
-        &format!("orq: ci passed at {H}: on this machine: CI passed"),
-        &format!("orq: review approved at {H}: on this machine: APPROVE, Blocking 0 (codex)"),
-        &format!("orq: waiting for your merge of PR #13 (shipcraft merge 13, or the button on {U}); orq never merges"),
-        &format!("orq: merged {M}"),
-        "orq: done: item 901",
+        concat!(me!(), ": shipcraft pr started: chore: item 901, Fix a word"),
+        concat!(me!(), ": shipcraft pr ended: exit 0"),
+        &format!("{me}: pr #13 {U} at {H}", me = me!()),
+        &format!("{me}: ci passed at {H}: on this machine: CI passed", me = me!()),
+        &format!("{me}: review approved at {H}: on this machine: APPROVE, Blocking 0 (codex)", me = me!()),
+        &format!("{me}: waiting for your merge of PR #13 (shipcraft merge 13, or the button on {U}); {me} never merges", me = me!()),
+        &format!("{me}: merged {M}", me = me!()),
+        concat!(me!(), ": done: item 901"),
     ]));
     p
 }
@@ -399,7 +405,7 @@ fn err(f: &Fake, what: &str, why: &str, next: &str, label: &str) -> Vec<String> 
     let (r, p) = f.item_run();
     assert_eq!(
         r.unwrap_err(),
-        Refusal::new("orq", what, why, next),
+        Refusal::new(me!(), what, why, next),
         "{label}"
     );
     p
@@ -735,7 +741,10 @@ fn interrupted(row: &JournalRow, n: u64) -> JournalRow {
     JournalRow::End(AttemptEnd::interrupted(start, t(n)))
 }
 fn notice(phase: &str, n: u32, id: &str) -> String {
-    format!("orq: journal: {phase} attempt {n} of item {id} was left open; recorded as interrupted")
+    format!(
+        "{me}: journal: {phase} attempt {n} of item {id} was left open; recorded as interrupted",
+        me = me!()
+    )
 }
 fn only_old(calls: Vec<String>) -> Vec<String> {
     calls
@@ -994,7 +1003,8 @@ fn baseline_rows(id: &str) -> Vec<JournalRow> {
 }
 fn next(head: &str, b: &str) -> String {
     format!(
-        "check git status and git diff --name-only {head} HEAD on {b} for test files, .shipcraft.toml and .shipcraft/ before you keep anything (orq pushed nothing after PR #13's head); finish the fix by hand on {b} (to drop the fix: git stash push --include-untracked, then git reset --keep {head}), then run shipcraft pr on {b} and merge it yourself with shipcraft merge 13; orq run starts no second fix session at {head}"
+        "check git status and git diff --name-only {head} HEAD on {b} for test files, .shipcraft.toml and .shipcraft/ before you keep anything ({me} pushed nothing after PR #13's head); finish the fix by hand on {b} (to drop the fix: git stash push --include-untracked, then git reset --keep {head}), then run shipcraft pr on {b} and merge it yourself with shipcraft merge 13; {me} run starts no second fix session at {head}",
+        me = me!()
     )
 }
 fn pr_next() -> String {
@@ -1005,10 +1015,11 @@ fn pr_next() -> String {
 fn cap(reason: FixReason, head: &str) -> Refusal {
     if reason == FixReason::Ci {
         Refusal::new(
-            "orq",
+            me!(),
             "item 002 reached its CI round cap on PR #13 (2 failures in a row)",
             &format!(
-                "shipcraft/ci is failure at {head}: {CI_DESC}; orq starts no fix session past the cap, and the item waits for a person"
+                "shipcraft/ci is failure at {head}: {CI_DESC}; {me} starts no fix session past the cap, and the item waits for a person",
+                me = me!()
             ),
             &format!(
                 "read Shipcraft's CI log (shipcraft/output/ci.log in this checkout's git dir) and fix the failure on {B} as AGENTS.md says, then run shipcraft pr on {B} and merge it yourself with shipcraft merge 13"
@@ -1016,10 +1027,11 @@ fn cap(reason: FixReason, head: &str) -> Refusal {
         )
     } else {
         Refusal::new(
-            "orq",
+            me!(),
             "item 002 reached its review round cap on PR #13 (2 reviews with Blocking findings)",
             &format!(
-                "shipcraft/review is failure at {head}: {REVIEW_DESC}; orq starts no fix session past the cap, and the item waits for a person"
+                "shipcraft/review is failure at {head}: {REVIEW_DESC}; {me} starts no fix session past the cap, and the item waits for a person",
+                me = me!()
             ),
             &format!(
                 "read the review on {U} and start a review round on {B} as AGENTS.md says (a new RED, then a GREEN), then run shipcraft pr on {B} and merge it yourself with shipcraft merge 13"
@@ -1029,23 +1041,25 @@ fn cap(reason: FixReason, head: &str) -> Refusal {
 }
 fn protected_refusal(paths: &[&str], where_: &str) -> Refusal {
     Refusal::new(
-        "orq",
+        me!(),
         &format!(
             "the fix session changed protected paths on {B}: {}",
             paths.join(", ")
         ),
         &format!(
-            "a fix changes no test file (the test globs of .shipcraft.toml), no file its test_command or check names, no .shipcraft.toml and nothing under .shipcraft/; with no open lock, Shipcraft's hook allows it, so orq checks it ({where_})"
+            "a fix changes no test file (the test globs of .shipcraft.toml), no file its test_command or check names, no .shipcraft.toml and nothing under .shipcraft/; with no open lock, Shipcraft's hook allows it, so {me} checks it ({where_})",
+            me = me!()
         ),
         &format!(
-            "set the fix aside (git stash push --include-untracked, then git reset --keep {H} on {B}; orq pushed nothing after PR #13's head) or undo its changes to those paths in a new commit; never run shipcraft pr while they are on {B}; then finish the fix by hand, run shipcraft pr on {B} and merge it yourself with shipcraft merge 13"
+            "set the fix aside (git stash push --include-untracked, then git reset --keep {H} on {B}; {me} pushed nothing after PR #13's head) or undo its changes to those paths in a new commit; never run shipcraft pr while they are on {B}; then finish the fix by hand, run shipcraft pr on {B} and merge it yourself with shipcraft merge 13",
+            me = me!()
         ),
     )
 }
 fn without_progress(f: &Fake) -> Vec<String> {
     f.calls()
         .into_iter()
-        .filter(|s| !s.starts_with("orq: "))
+        .filter(|s| !s.starts_with(concat!(me!(), ": ")))
         .collect()
 }
 fn no_fix_rows(j: &JournalFake<'_>) {
@@ -1063,17 +1077,23 @@ fn missing() -> ToolError {
 }
 fn missing_refusal(head: &str) -> Refusal {
     Refusal::new(
-        "orq",
+        me!(),
         "claude is not installed or not on PATH",
-        "orq run starts claude and could not find it",
+        concat!(me!(), " run starts claude and could not find it"),
         &next(head, B),
     )
 }
 const S: &str = "5555555555555555555555555555555555555555";
 const KEPT: &str = "/work/project/.git/orq/items/002/wrong-test/green-1.json";
-const MSG: &str = "orq: item 002 green 1 set aside for a wrong-test repair";
-const SUB: &str =
-    "On item/002-rounds-and-sha: orq: item 002 green 1 set aside for a wrong-test repair";
+const MSG: &str = concat!(
+    me!(),
+    ": item 002 green 1 set aside for a wrong-test repair"
+);
+const SUB: &str = concat!(
+    "On item/002-rounds-and-sha: ",
+    me!(),
+    ": item 002 green 1 set aside for a wrong-test repair"
+);
 const GREEN_PATH: &str = "crates/demo/src/green.rs";
 const OTHER: &str = ".shipcraft/locks/other.json";
 fn rep() -> WrongTestReport {
@@ -1315,7 +1335,8 @@ fn kept(k: u8, p: &str) -> String {
             "the GREEN's work is in stash {S} (\"{SUB}\" in git stash list), and its report in {p}"
         ),
         2 => format!(
-            "orq recorded no stash of the GREEN's work (if git stash list shows \"{SUB}\", that entry is it), and its report is in {p}"
+            "{me} recorded no stash of the GREEN's work (if git stash list shows \"{SUB}\", that entry is it), and its report is in {p}",
+            me = me!()
         ),
         3 => format!(
             "the GREEN's work is still in the working tree, and its report is in {p}; set the work aside with git stash push --include-untracked before you repair"
@@ -1331,8 +1352,8 @@ fn kept(k: u8, p: &str) -> String {
 }
 fn then(k: u8) -> String {
     match k{
- 1|5=>format!("then either git stash apply {S}{} (it works wherever the entry is in git stash list), {} and finish the GREEN by hand (its commit closes the lock) and open the PR with shipcraft pr, or run orq run again: it restores {S} and starts a new GREEN from the repair commit",if k==5{" and the stash you made"}else{""},if k==5{"drop both"}else{"git stash drop that entry"}),
- 2|4=>format!("then, if git stash list shows \"{SUB}\", git stash apply that entry, drop it and finish the GREEN by hand (its commit closes the lock) and open the PR with shipcraft pr; otherwise run orq run again for a new GREEN from the repair commit"),
+ 1|5=>format!("then either git stash apply {S}{} (it works wherever the entry is in git stash list), {} and finish the GREEN by hand (its commit closes the lock) and open the PR with shipcraft pr, or run {me} run again: it restores {S} and starts a new GREEN from the repair commit",if k==5{" and the stash you made"}else{""},if k==5{"drop both"}else{"git stash drop that entry"}, me = me!()),
+ 2|4=>format!("then, if git stash list shows \"{SUB}\", git stash apply that entry, drop it and finish the GREEN by hand (its commit closes the lock) and open the PR with shipcraft pr; otherwise run {me} run again for a new GREEN from the repair commit", me = me!()),
  3=>"then git stash apply the stash you made, drop it and finish the GREEN by hand (its commit closes the lock) and open the PR with shipcraft pr".into(),_=>panic!()}
 }
 fn rn(k: u8, p: &str) -> String {
@@ -1348,7 +1369,7 @@ fn nextc(k: u8) -> String {
 fn refusal(result: Result<ItemRun, Refusal>, what: &str, why: &str, next: &str) {
     assert_eq!(
         result.unwrap_err().text(),
-        format!("orq refused: {what}\nWhy: {why}\nNext: {next}")
+        format!("{me} refused: {what}\nWhy: {why}\nNext: {next}", me = me!())
     );
 }
 fn redo_refusal() -> Refusal {
@@ -1358,12 +1379,14 @@ fn redo_refusal() -> Refusal {
 }
 fn restore_next() -> String {
     format!(
-        "the repair commit {F1} is on {B}; what the apply restored, if anything, is in the working tree, and git keeps \"{SUB}\" in git stash list after a failed apply; resolve it (git status), drop that entry once its changes are in the tree (git stash drop stash@{{<n>}} with the n git stash list shows for it), finish the GREEN by hand (its commit closes the lock), then open the PR by hand with shipcraft pr (orq run refuses an item whose GREEN reported a wrong test once its lock closed)"
+        "the repair commit {F1} is on {B}; what the apply restored, if anything, is in the working tree, and git keeps \"{SUB}\" in git stash list after a failed apply; resolve it (git status), drop that entry once its changes are in the tree (git stash drop stash@{{<n>}} with the n git stash list shows for it), finish the GREEN by hand (its commit closes the lock), then open the PR by hand with shipcraft pr ({me} run refuses an item whose GREEN reported a wrong test once its lock closed)",
+        me = me!()
     )
 }
 fn restore_next_recorded() -> String {
     format!(
-        "the repair commit {F1} is on {B}; what the apply restored, if anything, is in the working tree, and git keeps \"{SUB}\" in git stash list after a failed apply; resolve it (git status), drop that entry once its changes are in the tree (git stash drop stash@{{<n>}} with the n git stash list shows for it), finish the GREEN by hand (its commit closes the lock), then run orq run again, which opens the PR once that entry is gone from git stash list, or open the PR by hand with shipcraft pr"
+        "the repair commit {F1} is on {B}; what the apply restored, if anything, is in the working tree, and git keeps \"{SUB}\" in git stash list after a failed apply; resolve it (git status), drop that entry once its changes are in the tree (git stash drop stash@{{<n>}} with the n git stash list shows for it), finish the GREEN by hand (its commit closes the lock), then run {me} run again, which opens the PR once that entry is gone from git stash list, or open the PR by hand with shipcraft pr",
+        me = me!()
     )
 }
 #[test] // criterion 9
@@ -1380,21 +1403,28 @@ fn reporting_green_is_set_aside_repaired_restored_and_restarted_with_durable_row
     same_result(result, or);
     let split = op
         .iter()
-        .position(|s| s == "orq: green ended: exit 0")
+        .position(|s| s == concat!(me!(), ": green ended: exit 0"))
         .unwrap()
         + 1;
     let mut expected = op[..split].to_vec();
     expected.extend([
-        "orq: green reported a wrong test: t::b".into(),
-        format!("orq: set aside: stash {S}; report kept at {KEPT}"),
-        "orq: repair red started: codex (gpt-6.1-sol, effort medium)".into(),
-        "orq: repair red ended: exit 0".into(),
-        format!("orq: shipcraft red --redo: redone {LOCK}"),
-        "orq: commit: test: repair the RED for item 002".into(),
-        format!("orq: red repaired: lock {LOCK} at {F1}"),
-        format!("orq: restored: stash {S}"),
-        "orq: green started: claude".into(),
-        "orq: green ended: exit 0".into(),
+        concat!(me!(), ": green reported a wrong test: t::b").into(),
+        format!(
+            "{me}: set aside: stash {S}; report kept at {KEPT}",
+            me = me!()
+        ),
+        concat!(
+            me!(),
+            ": repair red started: codex (gpt-6.1-sol, effort medium)"
+        )
+        .into(),
+        concat!(me!(), ": repair red ended: exit 0").into(),
+        format!("{me}: shipcraft red --redo: redone {LOCK}", me = me!()),
+        concat!(me!(), ": commit: test: repair the RED for item 002").into(),
+        format!("{me}: red repaired: lock {LOCK} at {F1}", me = me!()),
+        format!("{me}: restored: stash {S}", me = me!()),
+        concat!(me!(), ": green started: claude").into(),
+        concat!(me!(), ": green ended: exit 0").into(),
     ]);
     expected.extend_from_slice(&op[split..]);
     assert_eq!(p, expected);
@@ -1469,7 +1499,7 @@ fn reporting_green_is_set_aside_repaired_restored_and_restarted_with_durable_row
         assert_eq!(
             calls[left + 1..right]
                 .iter()
-                .filter(|s| !s.starts_with("journal:") && !s.starts_with("orq:"))
+                .filter(|s| !s.starts_with("journal:") && !s.starts_with(concat!(me!(), ":")))
                 .map(String::as_str)
                 .collect::<Vec<_>>(),
             middle
@@ -1595,7 +1625,8 @@ fn repair_boundaries_distinguish_own_entry_no_save_session_commit_and_ignored_re
         assert!(result.is_ok(), "case {case}: {result:?}");
         if case == 0 || case == 2 {
             assert!(p.contains(&format!(
-                "orq: set aside: nothing to stash; report kept at {KEPT}"
+                "{me}: set aside: nothing to stash; report kept at {KEPT}",
+                me = me!()
             )));
             assert_eq!(f.count("stash:entries"), 2);
             assert!(!f.calls().iter().any(|s| s.starts_with("stash:restore:")));
@@ -1603,7 +1634,7 @@ fn repair_boundaries_distinguish_own_entry_no_save_session_commit_and_ignored_re
                 matches!(&j.rows.borrow()[4],JournalRow::Start(s) if s.is_repair() && s.stash().is_none())
             );
         } else {
-            assert!(p.contains(&format!("orq: restored: stash {S}")));
+            assert!(p.contains(&format!("{me}: restored: stash {S}", me = me!())));
         }
         if case == 3 {
             assert_eq!(f.count("redo"), 0);
@@ -1686,18 +1717,20 @@ fn committed_unreadable_stale_and_pack_reports_never_stage_the_reporting_green()
                     result,
                     "the green session reported a wrong test and committed after the RED commit (claude, exit 0)",
                     &format!(
-                        "a repair starts from the RED commit {R}, and the GREEN's commits cannot be set aside without rewriting {B}, which orq never does"
+                        "a repair starts from the RED commit {R}, and the GREEN's commits cannot be set aside without rewriting {B}, which {me} never does",
+                        me = me!()
                     ),
                     &format!(
-                        "read the report in {KEPT}; as AGENTS.md says after a GREEN commit, repair the test with shipcraft red --redo on {B} by hand, or open the new RED on a new branch; orq never rewrites {B}"
+                        "read the report in {KEPT}; as AGENTS.md says after a GREEN commit, repair the test with shipcraft red --redo on {B} by hand, or open the new RED on a new branch; {me} never rewrites {B}",
+                        me = me!()
                     ),
                 );
                 assert_eq!(
                     &p[p.len() - 3..],
                     paths(&[
-                        "orq: green reported a wrong test: t::b",
-                        "orq: green final message:",
-                        "orq: > x"
+                        concat!(me!(), ": green reported a wrong test: t::b"),
+                        concat!(me!(), ": green final message:"),
+                        concat!(me!(), ": > x")
                     ])
                 );
                 last_end(&j, Phase::Green, 1, AttemptResult::WrongTest);
@@ -1705,13 +1738,23 @@ fn committed_unreadable_stale_and_pack_reports_never_stage_the_reporting_green()
             1 => {
                 refusal(
                     result,
-                    "the green session left orq-wrong-test.json, and orq cannot read it (claude, exit 0)",
-                    &format!("{detail}; orq commits no GREEN that left a report"),
+                    concat!(
+                        "the green session left orq-wrong-test.json, and ",
+                        me!(),
+                        " cannot read it (claude, exit 0)"
+                    ),
+                    &format!(
+                        "{detail}; {me} commits no GREEN that left a report",
+                        me = me!()
+                    ),
                     &format!(
                         "read the file and the session's final message above; repair the test as AGENTS.md says, or remove the file and start the GREEN again by hand on {B}"
                     ),
                 );
-                assert!(!p.iter().any(|s| s.starts_with("orq: green reported")));
+                assert!(
+                    !p.iter()
+                        .any(|s| s.starts_with(concat!(me!(), ": green reported")))
+                );
                 last_end(&j, Phase::Green, 1, AttemptResult::Refused);
             }
             2 | 3 => {
@@ -1719,12 +1762,17 @@ fn committed_unreadable_stale_and_pack_reports_never_stage_the_reporting_green()
                     result,
                     "orq-wrong-test.json is already at the top of /work/project before the green session starts",
                     &format!(
-                        "orq reads that file only as the report of the GREEN that runs next{}",
-                        if case == 3 { "; d" } else { "" }
+                        "{me} reads that file only as the report of the GREEN that runs next{}",
+                        if case == 3 { "; d" } else { "" },
+                        me = me!()
                     ),
-                    "move it away (the report of an earlier session), then run orq run again",
+                    concat!(
+                        "move it away (the report of an earlier session), then run ",
+                        me!(),
+                        " run again"
+                    ),
                 );
-                assert_eq!(p.last().unwrap(), "orq: green started: claude");
+                assert_eq!(p.last().unwrap(), concat!(me!(), ": green started: claude"));
                 assert_eq!(f.count("run"), 1);
                 last_end(&j, Phase::Red, 1, AttemptResult::Ok);
             }
@@ -1800,16 +1848,24 @@ fn repair_cap_counts_across_runs_and_within_one_run() {
         let path = format!("{COMMON}/orq/items/002/wrong-test/green-{n}.json");
         refusal(
             result,
-            "the green session reported a wrong test after orq's repair: t::b",
+            concat!(
+                "the green session reported a wrong test after ",
+                me!(),
+                "'s repair: t::b"
+            ),
             &format!(
-                "orq ran 1 repair(s) since the RED of lock {LOCK}, and it runs one per RED; this one needs a person"
+                "{me} ran 1 repair(s) since the RED of lock {LOCK}, and it runs one per RED; this one needs a person",
+                me = me!()
             ),
             &format!(
                 "read the report in {path} and the item file; repair the test by hand as AGENTS.md says, or fix the item file on main and start over with git switch main && git branch -D {B}"
             ),
         );
         last_end(&j, Phase::Green, n, AttemptResult::WrongTest);
-        assert_eq!(p.last().unwrap(), "orq: green reported a wrong test: t::b");
+        assert_eq!(
+            p.last().unwrap(),
+            concat!(me!(), ": green reported a wrong test: t::b")
+        );
         assert_eq!(f.count(&format!("stash:push:{MSG}")), usize::from(!resumed));
         no_after(&f, if resumed { 0 } else { 3 }, &["stage_all", "commit:"]);
     }
@@ -1883,7 +1939,7 @@ fn set_aside_failures_record_saved_identity_and_keep_work_report_and_recovery() 
             4 => refusal(
                 result,
                 "git is not installed or not on PATH",
-                "orq run starts git for the wrong-test repair",
+                concat!(me!(), " run starts git for the wrong-test repair"),
                 &rn(3, KEPT),
             ),
             _ => unreachable!(),
@@ -1925,15 +1981,53 @@ fn repair_session_facts_refuse_partial_rewritten_missing_brief_or_missing_stash(
             );
             continue;
         }
-        let (what,why,k)=match case {
-   0=>("the repair red session changed nothing (codex, exit 0)".into(),format!("no commit after {R} and no change in the working tree; its final message above may say why"),1),
-   1=>("the repair red session left a partial repair (codex, exit 0)".into(),format!("it committed after {R} and left 1 changed path(s) uncommitted"),1),
-   2=>(format!("the repair red session left {B}: main is checked out"),"orq commits a repair only on the item's branch".into(),1),
-   3=>(format!("the repair red session rewrote {B}: {R} is no longer on it"),format!("a repair adds commits after {R} and never rewrites it"),1),
-   4=>("no RED brief (.shipcraft/briefs/red.md)".into(),"the repair RED's prompt starts with Shipcraft's RED brief".into(),1),
-   5=>(format!("the repair red session changed git's stash: stash {S} is no longer in git stash list"),"the GREEN's work may now be in the working tree, and orq commits only the repaired tests".into(),4),
-   6=>(format!("the repair left no redo commit of lock {LOCK} on {B}"),format!("the repair left {OTHER}; a repair rewrites only {LOCK} and the tests"),1),_=>unreachable!()
-  };
+        let (what, why, k) = match case {
+            0 => (
+                "the repair red session changed nothing (codex, exit 0)".into(),
+                format!(
+                    "no commit after {R} and no change in the working tree; its final message above may say why"
+                ),
+                1,
+            ),
+            1 => (
+                "the repair red session left a partial repair (codex, exit 0)".into(),
+                format!("it committed after {R} and left 1 changed path(s) uncommitted"),
+                1,
+            ),
+            2 => (
+                format!("the repair red session left {B}: main is checked out"),
+                concat!(me!(), " commits a repair only on the item's branch").into(),
+                1,
+            ),
+            3 => (
+                format!("the repair red session rewrote {B}: {R} is no longer on it"),
+                format!("a repair adds commits after {R} and never rewrites it"),
+                1,
+            ),
+            4 => (
+                "no RED brief (.shipcraft/briefs/red.md)".into(),
+                "the repair RED's prompt starts with Shipcraft's RED brief".into(),
+                1,
+            ),
+            5 => (
+                format!(
+                    "the repair red session changed git's stash: stash {S} is no longer in git stash list"
+                ),
+                concat!(
+                    "the GREEN's work may now be in the working tree, and ",
+                    me!(),
+                    " commits only the repaired tests"
+                )
+                .into(),
+                4,
+            ),
+            6 => (
+                format!("the repair left no redo commit of lock {LOCK} on {B}"),
+                format!("the repair left {OTHER}; a repair rewrites only {LOCK} and the tests"),
+                1,
+            ),
+            _ => unreachable!(),
+        };
         refusal(result, &what, &why, &rn(k, KEPT));
         last_end(
             &j,
@@ -1968,9 +2062,10 @@ fn redo_hook_and_fact_refusals_keep_stash_and_never_restore_or_stage_wrong_lock(
             f.head_paths = paths(&[TEST]);
         }
         if case == 7 {
-            f.status.borrow_mut()[2] = Err(ToolError::Refused(parse_refusal(
-                "orq refused: a\nWhy: b\nNext: c",
-            )));
+            f.status.borrow_mut()[2] = Err(ToolError::Refused(parse_refusal(concat!(
+                me!(),
+                " refused: a\nWhy: b\nNext: c"
+            ))));
         }
         let j = JournalFake::new(&f);
         let x = FixFake::new(&f);
@@ -1987,8 +2082,9 @@ fn redo_hook_and_fact_refusals_keep_stash_and_never_restore_or_stage_wrong_lock(
         let (result, p) = repairing(&j, &x, &r);
         let next = if case >= 4 {
             format!(
-                "a commit after {R} is on {B}, and orq never rewrites it; {}",
-                rn(1, KEPT)
+                "a commit after {R} is on {B}, and {me} never rewrites it; {}",
+                rn(1, KEPT),
+                me = me!()
             )
         } else {
             rn(1, KEPT)
@@ -2041,14 +2137,14 @@ fn redo_hook_and_fact_refusals_keep_stash_and_never_restore_or_stage_wrong_lock(
         }
         if case == 0 || case == 1 || case == 7 {
             let marker = if case == 7 {
-                "orq: the wrong-test repair stopped on this refusal:"
+                concat!(me!(), ": the wrong-test repair stopped on this refusal:")
             } else {
-                "orq: shipcraft refused the repair:"
+                concat!(me!(), ": shipcraft refused the repair:")
             };
             let i = p.iter().position(|s| s == marker).unwrap();
-            assert!(p[i + 1].starts_with("orq: > "));
-            assert!(p[i + 2].starts_with("orq: > Why: "));
-            assert!(p[i + 3].starts_with("orq: > Next: "));
+            assert!(p[i + 1].starts_with(concat!(me!(), ": > ")));
+            assert!(p[i + 2].starts_with(concat!(me!(), ": > Why: ")));
+            assert!(p[i + 3].starts_with(concat!(me!(), ": > Next: ")));
         }
     }
 }
@@ -2071,7 +2167,7 @@ fn missing_stash_and_conflicting_restore_stop_after_redo_without_new_green() {
         if conflict {
             refusal(
                 result,
-                &format!("orq could not restore stash {S}"),
+                &format!("{me} could not restore stash {S}", me = me!()),
                 "git stash apply: exit 1: no changes added to commit",
                 &restore_next_recorded(),
             );
@@ -2079,7 +2175,10 @@ fn missing_stash_and_conflicting_restore_stop_after_redo_without_new_green() {
             refusal(
                 result,
                 &format!("stash {S} is no longer in git stash list"),
-                "orq restores only its own entry, by id, after it checks the list",
+                concat!(
+                    me!(),
+                    " restores only its own entry, by id, after it checks the list"
+                ),
                 &nextc(4),
             );
             assert_eq!(f.count(&format!("stash:restore:{S}")), 0);
@@ -2118,16 +2217,19 @@ fn resume_guard_refuses_before_redo_changed_lock_and_closed_lock_even_with_packs
             )
         } else if case == 4 {
             format!(
-                "green attempt 1 reported t::b as a wrong test, and lock {LOCK} closed after it; orq opens no PR for a GREEN that reported a wrong test"
+                "green attempt 1 reported t::b as a wrong test, and lock {LOCK} closed after it; {me} opens no PR for a GREEN that reported a wrong test",
+                me = me!()
             )
         } else {
             format!(
-                "green attempt 1 reported t::b as a wrong test, and no redo commit followed {R}; orq does not resume a repair before its redo commit"
+                "green attempt 1 reported t::b as a wrong test, and no redo commit followed {R}; {me} does not resume a repair before its redo commit",
+                me = me!()
             )
         };
         let next = if case == 4 {
             format!(
-                "read the report in {KEPT}; if a redo commit of {LOCK} on {B} came before the GREEN that closed it, the repair is done: open the PR by hand with shipcraft pr; otherwise, as AGENTS.md says after a GREEN commit, repair the test by hand on {B}, or open the new RED on a new branch; orq never rewrites {B}"
+                "read the report in {KEPT}; if a redo commit of {LOCK} on {B} came before the GREEN that closed it, the repair is done: open the PR by hand with shipcraft pr; otherwise, as AGENTS.md says after a GREEN commit, repair the test by hand on {B}, or open the new RED on a new branch; {me} never rewrites {B}",
+                me = me!()
             )
         } else {
             rn(if case == 1 { 2 } else { 1 }, KEPT)
@@ -2138,7 +2240,10 @@ fn resume_guard_refuses_before_redo_changed_lock_and_closed_lock_even_with_packs
             &why,
             &next,
         );
-        assert!(!p.iter().any(|s| s.starts_with("orq: resuming")));
+        assert!(
+            !p.iter()
+                .any(|s| s.starts_with(concat!(me!(), ": resuming")))
+        );
         assert_eq!(f.count("run"), 0);
         assert!(!f.calls().iter().any(|s| s.starts_with("report:")));
         assert_eq!(
@@ -2184,7 +2289,7 @@ fn resume_after_redo_restores_own_entry_or_continues_if_absent_and_conflict_stop
         if case == 3 {
             refusal(
                 result,
-                &format!("orq could not restore stash {S}"),
+                &format!("{me} could not restore stash {S}", me = me!()),
                 "git stash apply: exit 1: x",
                 &restore_next(),
             );
@@ -2196,24 +2301,27 @@ fn resume_after_redo_restores_own_entry_or_continues_if_absent_and_conflict_stop
         assert_eq!(
             &p[..2],
             paths(&[
-                "orq: item 002: A title",
-                &format!("orq: resuming item 002 at green on {B}")
+                concat!(me!(), ": item 002: A title"),
+                &format!("{me}: resuming item 002 at green on {B}", me = me!())
             ])
         );
         if case == 0 {
-            assert_eq!(p[2], format!("orq: restored: stash {S}"));
+            assert_eq!(p[2], format!("{me}: restored: stash {S}", me = me!()));
             assert_eq!(f.count(&format!("stash:restore:{S}")), 1);
         }
         if case == 1 {
             assert_eq!(
                 p[2],
-                format!("orq: stash {S} is no longer in git stash list; orq did not restore it")
+                format!(
+                    "{me}: stash {S} is no longer in git stash list; {me} did not restore it",
+                    me = me!()
+                )
             );
             assert_eq!(f.count(&format!("stash:restore:{S}")), 0);
         }
         if case == 2 {
             assert!(!f.calls().iter().any(|s| s.starts_with("stash:")));
-            assert_eq!(p[2], "orq: green started: claude");
+            assert_eq!(p[2], concat!(me!(), ": green started: claude"));
         }
         let calls = f.calls();
         let read = at(&calls, "report:read:/work/project", 0);

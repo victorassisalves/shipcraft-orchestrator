@@ -1,4 +1,6 @@
 //! Item 027: real binary and item locks; isolated queue fakes copied from item 026.
+include!("fixtures/me.rs");
+
 #[allow(dead_code)]
 #[path = "fixtures/run_support.rs"]
 mod support;
@@ -11,7 +13,7 @@ use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 use support::*;
-const BIN: &str = env!("CARGO_BIN_EXE_orq");
+const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
 const POLL: Duration = Duration::from_millis(50);
 const BRANCH: &str = "item/901-readme-word";
 const H: &str = "68d2538787714139583150e290eeaac5d4742506";
@@ -288,7 +290,11 @@ impl<'a> Run<'a> {
     fn running(&mut self, label: &str) {
         if let Some(status) = self.child.try_wait().unwrap() {
             self.reaped = true;
-            panic!("{label}: orq exited early {status}: {}", self.diagnostic());
+            panic!(
+                "{label}: {me} exited early {status}: {}",
+                self.diagnostic(),
+                me = me!()
+            );
         }
     }
     fn once(&mut self, label: &str, condition: impl Fn() -> bool) {
@@ -316,7 +322,10 @@ impl<'a> Run<'a> {
     fn finish(&mut self, code: Option<i32>, seconds: u64) {
         self.finish_raw(code, seconds);
         if code == Some(0) {
-            assert_eq!(self.stdout().lines().last(), Some("orq: done: item 901"));
+            assert_eq!(
+                self.stdout().lines().last(),
+                Some(concat!(me!(), ": done: item 901"))
+            );
         }
     }
     fn finish_raw(&mut self, code: Option<i32>, seconds: u64) {
@@ -446,8 +455,9 @@ fn check_holder(path: &Path, pid: u32, a: &str) -> Timestamp {
 }
 fn held_refusal(path: &Path, pid: u32, since: Timestamp) -> String {
     format!(
-        "orq refused: another orq run holds item 901 of project p1 (pid {pid}, since {since})\nWhy: one orq run --queue per item; it holds the item lock {}\nNext: wait for that run to end, or, if pid {pid} is still that orq run (ps -p {pid}), stop it with kill -INT {pid} (it stops its session and records the attempt as interrupted), then run orq run again\n",
-        path.display()
+        "{me} refused: another {me} run holds item 901 of project p1 (pid {pid}, since {since})\nWhy: one {me} run --queue per item; it holds the item lock {}\nNext: wait for that run to end, or, if pid {pid} is still that {me} run (ps -p {pid}), stop it with kill -INT {pid} (it stops its session and records the attempt as interrupted), then run {me} run again\n",
+        path.display(),
+        me = me!()
     )
 }
 fn no_slots_under(path: &Path, forbidden: impl Fn(&str) -> bool + Copy) {
@@ -555,7 +565,7 @@ fn worktree_resume_uses_its_areas_despite_uncommitted_main_edit() {
     let pid: u32 = read(&q.c.root.join("pid-item-901")).trim().parse().unwrap();
     a.signal("INT");
     a.finish(Some(130), 10);
-    assert!(read(&a.err).starts_with("orq refused: orq run was interrupted"));
+    assert!(read(&a.err).starts_with(concat!(me!(), " refused: ", me!(), " run was interrupted")));
     let deadline = Instant::now() + Duration::from_secs(10);
     while kill("0", &format!("-{pid}")) {
         assert!(Instant::now() < deadline, "session group still lives");
@@ -581,7 +591,14 @@ fn worktree_resume_uses_its_areas_despite_uncommitted_main_edit() {
     b.finish_raw(Some(0), 60);
     assert_eq!(
         b.stdout().lines().last(),
-        Some(format!("orq: worktree {} removed; {BRANCH} stays", w.display()).as_str())
+        Some(
+            format!(
+                "{me}: worktree {} removed; {BRANCH} stays",
+                w.display(),
+                me = me!()
+            )
+            .as_str()
+        )
     );
     assert_eq!(fs::read(&l).unwrap(), bytes2);
     free(&l);
@@ -602,13 +619,12 @@ fn no_queue_dry_run_and_notify_refusal_create_no_item_lock() {
     let mut a = Run::start(&q, &q.p1, &[&flag, "--notify=/nonexistent"], "notify");
     a.finish(Some(1), 30);
     assert!(a.stdout().is_empty());
-    assert!(
-        read(&a.err)
-            .lines()
-            .next()
-            .unwrap()
-            .starts_with("orq refused: --notify names no program orq can run")
-    );
+    assert!(read(&a.err).lines().next().unwrap().starts_with(concat!(
+        me!(),
+        " refused: --notify names no program ",
+        me!(),
+        " can run"
+    )));
     assert!(q.folder.is_dir());
     assert!(!q.folder.join("items").exists());
     q.no_run(&q.p1);
@@ -630,13 +646,15 @@ fn held_unknown_and_reader_locks_refuse_before_side_effects_then_free_lock_runs(
         let expected = match kind {
             "a" => held_refusal(&l, 4242, t0()),
             "b" => format!(
-                "orq refused: another orq run holds item 901 of project p1\nWhy: one orq run --queue per item; it holds the item lock {}, whose holder is not written yet or is not a line orq wrote\nNext: wait for that run to end, then run orq run again\n",
-                l.display()
+                "{me} refused: another {me} run holds item 901 of project p1\nWhy: one {me} run --queue per item; it holds the item lock {}, whose holder is not written yet or is not a line {me} wrote\nNext: wait for that run to end, then run {me} run again\n",
+                l.display(),
+                me = me!()
             ),
             _ => format!(
-                "orq refused: the item lock of item 901 of project p1 is busy\nWhy: other processes read {} at each of orq's 20 tries\nNext: find the process that holds a read lock on {} (lsof lists the processes that have it open; a stopped orq status is one), let it end, then run orq run again\n",
+                "{me} refused: the item lock of item 901 of project p1 is busy\nWhy: other processes read {} at each of {me}'s 20 tries\nNext: find the process that holds a read lock on {} (lsof lists the processes that have it open; a stopped {me} status is one), let it end, then run {me} run again\n",
                 l.display(),
-                l.display()
+                l.display(),
+                me = me!()
             ),
         };
         let mut a = Run::start(&q, &q.p1, &[&flag], &format!("p1-{kind}"));
@@ -667,7 +685,10 @@ fn unreadable_item_still_records_whole_project_before_item_refusal() {
     assert!(e.stdout().is_empty());
     assert_eq!(
         read(&e.err).lines().next(),
-        Some("orq refused: item file docs/items/item-901-readme-word.md cannot be read")
+        Some(concat!(
+            me!(),
+            " refused: item file docs/items/item-901-readme-word.md cannot be read"
+        ))
     );
     let l = lock_path(&q);
     check_holder(&l, e.child.id(), "*");

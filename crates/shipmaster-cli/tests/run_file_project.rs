@@ -1,3 +1,5 @@
+include!("fixtures/me.rs");
+
 #[allow(dead_code)]
 #[path = "fixtures/write_set.rs"]
 mod write_set;
@@ -54,7 +56,7 @@ fn fake(temp: &Temp, stdout: &str, stderr: &str, code: i32) -> PathBuf {
     program
 }
 use std::process::{Command, Output};
-const BIN: &str = env!("CARGO_BIN_EXE_orq");
+const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
 fn project(temp: &Temp) -> PathBuf {
     temp.write(
         "project with spaces/.shipcraft.toml",
@@ -111,7 +113,8 @@ fn text(bytes: &[u8]) -> &str {
 }
 fn not_shipcraft(project: &str) -> String {
     format!(
-        "orq refused: {project} does not use Shipcraft (no .shipcraft.toml)\nWhy: orq runs items only in projects that use Shipcraft\nNext: run `shipcraft init` in the project, or name a project that uses Shipcraft\n"
+        "{me} refused: {project} does not use Shipcraft (no .shipcraft.toml)\nWhy: {me} runs items only in projects that use Shipcraft\nNext: run `shipcraft init` in the project, or name a project that uses Shipcraft\n",
+        me = me!()
     )
 }
 fn refused_without_tools(temp: &Temp, output: &Output) {
@@ -201,7 +204,7 @@ fn folder_named_config_stays_config_failed() {
     refused_without_tools(&temp, &output);
     let lines: Vec<_> = text(&output.stderr).lines().collect();
     assert_eq!(lines.len(), 3, "{output:?}");
-    assert_eq!(lines[0], "orq refused: .shipcraft.toml failed");
+    assert_eq!(lines[0], concat!(me!(), " refused: .shipcraft.toml failed"));
     assert!(lines[1].starts_with("Why: cannot read "), "{output:?}");
     assert_eq!(lines[2], "Next: fix .shipcraft.toml and run again");
 }

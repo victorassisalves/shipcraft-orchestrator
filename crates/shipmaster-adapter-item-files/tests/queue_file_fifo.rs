@@ -1,3 +1,5 @@
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_adapter_item_files::QueueFile;
 use shipmaster_core::QueueSource;
 use std::fs::{self, OpenOptions};
@@ -53,7 +55,8 @@ impl Drop for Temp {
 fn unreadable(path: &Path) -> String {
     let shown = path.display().to_string().escape_debug().to_string();
     format!(
-        "orq refused: queue file {shown} cannot be read\nWhy: {shown} is not a regular file\nNext: give orq the path of a queue file it can read"
+        "{me} refused: queue file {shown} cannot be read\nWhy: {shown} is not a regular file\nNext: give {me} the path of a queue file it can read",
+        me = me!()
     )
 }
 fn bounded(path: PathBuf) -> Result<(String, bool), String> {

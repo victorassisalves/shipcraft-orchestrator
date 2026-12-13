@@ -1,3 +1,5 @@
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 #[allow(dead_code)]
 #[path = "fixtures/run_support.rs"]
 mod support;
@@ -5,7 +7,10 @@ use shipmaster_adapter_git::GitCli;
 use shipmaster_core::{Sha, ToolError, VcsStash};
 use std::fs;
 use support::Case;
-const MSG: &str = "orq: item 002 green 1 set aside for a wrong-test repair";
+const MSG: &str = concat!(
+    me!(),
+    ": item 002 green 1 set aside for a wrong-test repair"
+);
 #[test] // criterion 7
 fn own_stash_restores_by_id_under_newer_entries_and_conflict_keeps_it() {
     let c = Case::new("037-stash");

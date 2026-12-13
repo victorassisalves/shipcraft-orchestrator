@@ -17,7 +17,12 @@ use std::time::{Duration, Instant};
 pub const MODEL: &str = "claude-opus-5-5";
 pub const SINCE: &str = "2026-12-13T09:00:00.000Z";
 pub const TOOL: &str = "Bash: cargo test -p orq-core --test gate_echo";
-pub const USAGE: &str = "orq: usage: orq watch <file> <project> <id> [--json] [--after=<cursor>] [--limit=<n>] [--follow]";
+pub const USAGE: &str = concat!(
+    me!(),
+    ": usage: ",
+    me!(),
+    " watch <file> <project> <id> [--json] [--after=<cursor>] [--limit=<n>] [--follow]"
+);
 
 pub struct W {
     pub c: Case,
@@ -81,7 +86,7 @@ impl W {
     }
     pub fn command(&self, args: &[&str]) -> Command {
         let mut cmd = self.c.clean_command(
-            Path::new(env!("CARGO_BIN_EXE_orq")),
+            Path::new(env!(concat!("CARGO_BIN_EXE_", me!()))),
             self.q.parent().unwrap(),
         );
         cmd.env("PATH", "/usr/bin:/bin")

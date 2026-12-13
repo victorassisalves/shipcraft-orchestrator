@@ -1,3 +1,5 @@
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use std::path::Path;
 fn sources() -> Vec<(String, String)> {
     fn visit(root: &Path, dir: &Path, out: &mut Vec<(String, String)>) {
@@ -32,23 +34,23 @@ fn only_run_event_spells_the_typed_lines() {
         if name == "run_event.rs" {
             continue;
         }
-        let source = source.replace(r#"strip_prefix("orq: pr #")"#, "");
+        let source = source.replace(concat!(r#"strip_prefix(""#, me!(), r#": pr #")"#), "");
         for (index, line) in source.lines().enumerate() {
             let typed = [
-                r#""orq: branch "#,
-                r#""orq: resuming item "#,
-                r#""orq: green started: "#,
-                r#""orq: shipcraft pr started: "#,
-                r#""orq: pr #"#,
-                r#""orq: fix started: "#,
-                r#""orq: fix committed at "#,
-                r#""orq: set aside: "#,
-                r#""orq: red repaired: lock "#,
-                r#""orq: restored: stash "#,
+                concat!(r#"""#, me!(), r#": branch "#),
+                concat!(r#"""#, me!(), r#": resuming item "#),
+                concat!(r#"""#, me!(), r#": green started: "#),
+                concat!(r#"""#, me!(), r#": shipcraft pr started: "#),
+                concat!(r#"""#, me!(), r#": pr #"#),
+                concat!(r#"""#, me!(), r#": fix started: "#),
+                concat!(r#"""#, me!(), r#": fix committed at "#),
+                concat!(r#"""#, me!(), r#": set aside: "#),
+                concat!(r#"""#, me!(), r#": red repaired: lock "#),
+                concat!(r#"""#, me!(), r#": restored: stash "#),
             ]
             .iter()
             .any(|text| line.contains(text));
-            let worktree = line.contains(r#""orq: worktree "#)
+            let worktree = line.contains(concat!(r#"""#, me!(), r#": worktree "#))
                 && (line.contains(" created for ") || line.contains(" reused for "));
             if typed || worktree {
                 violations.push(format!("{name}:{}: {}", index + 1, line.trim()));

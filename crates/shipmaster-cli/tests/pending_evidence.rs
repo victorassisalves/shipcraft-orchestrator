@@ -1,4 +1,6 @@
 //! Item 066: pending evidence, acceptance criteria 4–12.
+include!("fixtures/me.rs");
+
 #[path = "fixtures/run_support.rs"]
 #[allow(dead_code)]
 mod support;
@@ -15,11 +17,15 @@ use std::{
     time::{Duration, Instant, UNIX_EPOCH},
 };
 use support::{Case, quote, text};
-const BIN: &str = env!("CARGO_BIN_EXE_orq");
+const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
 const T0: &str = "2026-01-05T10:00:00.000Z";
 const T1: &str = "2026-01-05T10:05:00.000Z";
 const RERUN: &str = "  next: read the evidence below; once the cause is fixed, run the command, which resumes the item or refuses again";
-const OK_NO_PR: &str = "  next: the PR stage stopped and no queue log names its PR; merge the item's PR yourself once its checks pass (orq never merges), then run the command, which sees the merge, ends the item and removes its worktree; run it before the merge and it waits for the merge again, starts a paid fix or review, or refuses again";
+const OK_NO_PR: &str = concat!(
+    "  next: the PR stage stopped and no queue log names its PR; merge the item's PR yourself once its checks pass (",
+    me!(),
+    " never merges), then run the command, which sees the merge, ends the item and removes its worktree; run it before the merge and it waits for the merge again, starts a paid fix or review, or refuses again"
+);
 fn start(i: &str, p: &str, n: u32, at: &str) -> Value {
     let mut r = json!({"v":1,"kind":"start","item":i,"phase":p,"attempt":n,"agent":"codex","model":null,"effort":null,"at":at,"pack":"none","red_commit":null,"lock":null});
     if p == "fix" {
@@ -192,12 +198,13 @@ impl Fixture {
         serde_json::from_slice(&self.pending(true).stdout).unwrap()
     }
     fn header(&self) -> String {
-        format!("orq pending of {}", self.q.display())
+        format!("{me} pending of {}", self.q.display(), me = me!())
     }
     fn last(&self, n: usize) -> String {
         format!(
-            "pending: {n} waiting for a person; orq status {} shows the rest",
-            self.q.display()
+            "pending: {n} waiting for a person; {me} status {} shows the rest",
+            self.q.display(),
+            me = me!()
         )
     }
     fn run(&self, p: &Path, i: &str) -> String {
@@ -303,10 +310,18 @@ const TL: u64 = 1_767_607_560;
 const OLD: u64 = 1_767_603_600;
 const DEC: &str = "\nOpen decisions for Victor, raised in the PR:\n- (a) keep the first way.\n- (b) take the second way\n   - with a sub-point.\n\nBody.\n";
 const REF: &str = include_str!("fixtures/refusal.txt");
-const OK_PR: &str = "  next: the PR stage stopped; merge PR #80 yourself once its checks pass (shipcraft merge 80; orq never merges), then run the command, which sees the merge, ends the item and removes its worktree; run it before the merge and it waits for the merge again, starts a paid fix or review, or refuses again";
+const OK_PR: &str = concat!(
+    "  next: the PR stage stopped; merge PR #80 yourself once its checks pass (shipcraft merge 80; ",
+    me!(),
+    " never merges), then run the command, which sees the merge, ends the item and removes its worktree; run it before the merge and it waits for the merge again, starts a paid fix or review, or refuses again"
+);
 const PR: &str = "  pr: #80 https://github.com/o/r/pull/80";
-const WAIT_REFUSAL: &str =
-    "orq refused: gh pr view failed 5 times in a row while orq waited\nWhy: w\nNext: n\n";
+const WAIT_REFUSAL: &str = concat!(
+    me!(),
+    " refused: gh pr view failed 5 times in a row while ",
+    me!(),
+    " waited\nWhy: w\nNext: n\n"
+);
 fn refs() -> Vec<&'static str> {
     REF.trim_end_matches('\n').split('\n').collect()
 }
@@ -334,33 +349,38 @@ impl Fixture {
     }
     fn beginning(&self, id: &str) -> String {
         format!(
-            "orq queue: starting /bin/orq run {} {id} --worktree --queue={}\n",
+            "{me} queue: starting /bin/orq run {} {id} --worktree --queue={}\n",
             self.p1.display(),
-            self.q.display()
+            self.q.display(),
+            me = me!()
         )
     }
     fn log1(&self) -> String {
         let start = self.beginning("901");
         format!(
-            "{start}orq: pr #7 https://github.com/o/r/pull/7 at {S}\norq refused: old\nWhy: old why\nNext: old next\norq queue: pid 11 ended with exit 1\n{start}orq: red started: codex\norq: a progress line\n{REF}orq queue: pid 12 ended with exit 1\n"
+            "{start}{me}: pr #7 https://github.com/o/r/pull/7 at {S}\n{me} refused: old\nWhy: old why\nNext: old next\n{me} queue: pid 11 ended with exit 1\n{start}{me}: red started: codex\n{me}: a progress line\n{REF}{me} queue: pid 12 ended with exit 1\n",
+            me = me!()
         )
     }
     fn first_three(&self, id: &str) -> String {
         format!(
-            "{}orq: pr #80 https://github.com/o/r/pull/80 at {S}\norq: waiting for your merge of PR #80 (shipcraft merge 80, or the button on https://github.com/o/r/pull/80); orq never merges\n",
-            self.beginning(id)
+            "{}{me}: pr #80 https://github.com/o/r/pull/80 at {S}\n{me}: waiting for your merge of PR #80 (shipcraft merge 80, or the button on https://github.com/o/r/pull/80); {me} never merges\n",
+            self.beginning(id),
+            me = me!()
         )
     }
     fn log2(&self, id: &str) -> String {
         format!(
-            "{}{WAIT_REFUSAL}orq queue: pid 13 ended with exit 1\n",
-            self.first_three(id)
+            "{}{WAIT_REFUSAL}{me} queue: pid 13 ended with exit 1\n",
+            self.first_three(id),
+            me = me!()
         )
     }
     fn wait(&self, id: &str) -> String {
         format!(
-            "{}orq: gh pr view failed: exit 1: check your internet connection; reading again in 30 s\n",
-            self.first_three(id)
+            "{}{me}: gh pr view failed: exit 1: check your internet connection; reading again in 30 s\n",
+            self.first_three(id),
+            me = me!()
         )
     }
     fn hold(&self, id: &str) -> File {
@@ -526,7 +546,7 @@ fn pr_stage_names_the_pr_its_queue_log_names() {
 fn live_merge_wait_is_listed_until_the_log_shows_the_merge() {
     let f = Fixture::merge_setup("066-live", DEC);
     let h = f.hold("901");
-    assert_eq!(lines(&f.pending(false)), [f.header(), "p1/901/merge_wait: running (pid 4242); orq run waits for your merge of PR #80".into(), "  next: merge PR #80 yourself once you checked it (shipcraft merge 80, or the button on its page; orq never merges); the orq run that waits sees the merge, ends the item and removes its worktree".into(), PR.into(), "  branches: item/901-w".into(), f.item_path("901"), f.journal_line(), f.log_line("901"), f.worktree_line("901"), "  decisions: (a), (b)".into(), f.last(1)]);
+    assert_eq!(lines(&f.pending(false)), [f.header(), concat!("p1/901/merge_wait: running (pid 4242); ", me!(), " run waits for your merge of PR #80").into(), concat!("  next: merge PR #80 yourself once you checked it (shipcraft merge 80, or the button on its page; ", me!(), " never merges); the ", me!(), " run that waits sees the merge, ends the item and removes its worktree").into(), PR.into(), "  branches: item/901-w".into(), f.item_path("901"), f.journal_line(), f.log_line("901"), f.worktree_line("901"), "  decisions: (a), (b)".into(), f.last(1)]);
     let v = f.json();
     assert_eq!(v["count"], 1);
     let e = &v["entries"][0];
@@ -542,7 +562,11 @@ fn live_merge_wait_is_listed_until_the_log_shows_the_merge() {
     ] {
         assert_eq!(e[key], value, "{key}");
     }
-    f.log("p1", "901", &format!("{}orq: merged {S}\n", f.wait("901")));
+    f.log(
+        "p1",
+        "901",
+        &format!("{}{me}: merged {S}\n", f.wait("901"), me = me!()),
+    );
     assert_eq!(lines(&f.pending(false)), [f.header(), f.last(0)]);
     f.log("p1", "901", &f.wait("901"));
     drop(h);
@@ -608,7 +632,7 @@ fn refusal_lines_drop_control_characters_only_in_the_text() {
     f.item(&f.p1, "901", "");
     f.rows(&f.p1, &pair("901", "red", "refused"));
     f.one(&["p1 901"]);
-    let refusal = "orq refused: bad \u{1b}[31mred\u{1b}[0m";
+    let refusal = concat!(me!(), " refused: bad \u{1b}[31mred\u{1b}[0m");
     f.log(
         "p1",
         "901",
@@ -618,7 +642,7 @@ fn refusal_lines_drop_control_characters_only_in_the_text() {
         refused_lines(&lines(&f.pending(false)))
             .first()
             .map(String::as_str),
-        Some("orq refused: bad [31mred[0m")
+        Some(concat!(me!(), " refused: bad [31mred[0m"))
     );
     assert_eq!(f.json()["entries"][0]["refusal"][0], refusal);
 }
@@ -681,15 +705,16 @@ fn log_is_read_from_its_end_under_the_limit() {
     f.rows(&f.p1, &pair("901", "red", "refused"));
     f.one(&["p1 901"]);
     let beginning = format!(
-        "{}orq refused: early\nWhy: a\nNext: b\n",
-        f.beginning("901")
+        "{}{me} refused: early\nWhy: a\nNext: b\n",
+        f.beginning("901"),
+        me = me!()
     );
     let path = f.log(
         "p1",
         "901",
         &format!(
             "{beginning}{}",
-            "orq: a filler line of the queue log\n".repeat(20_000)
+            concat!(me!(), ": a filler line of the queue log\n").repeat(20_000)
         ),
     );
     assert!(refused_lines(&lines(&f.pending(false))).is_empty());
@@ -701,11 +726,11 @@ fn log_is_read_from_its_end_under_the_limit() {
         "901",
         &format!(
             "{beginning}{}",
-            "orq: a filler line of the queue log\n".repeat(2_000)
+            concat!(me!(), ": a filler line of the queue log\n").repeat(2_000)
         ),
     );
     assert_eq!(
         refused_lines(&lines(&f.pending(false))),
-        ["orq refused: early", "Why: a", "Next: b"]
+        [concat!(me!(), " refused: early"), "Why: a", "Next: b"]
     );
 }

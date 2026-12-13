@@ -1,4 +1,6 @@
 #![allow(dead_code)] // Helpers copied unchanged from run_item.rs.
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_core::*;
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -363,30 +365,34 @@ fn recovery() -> String {
 }
 fn lane_next() -> String {
     format!(
-        "set aside the session's files (git stash push --include-untracked), then git switch main && git branch -D {BRANCH}, move the item to the behavior lane (drop its Lane: mechanical line, add a ## Frozen interface section, commit it on main) and run orq run again"
+        "set aside the session's files (git stash push --include-untracked), then git switch main && git branch -D {BRANCH}, move the item to the behavior lane (drop its Lane: mechanical line, add a ## Frozen interface section, commit it on main) and run {me} run again",
+        me = me!()
     )
 }
 fn prefix() -> Vec<String> {
     paths(&[
-        "orq: item 901: Fix a word",
-        &format!("orq: branch {BRANCH} created from main"),
-        "orq: mechanical lane: no RED and no lock; the green session makes the change",
-        "orq: green started: claude",
-        "orq: green ended: exit 0",
-        "orq: green committed: mechanical change, no lock",
+        concat!(me!(), ": item 901: Fix a word"),
+        &format!("{me}: branch {BRANCH} created from main", me = me!()),
+        concat!(
+            me!(),
+            ": mechanical lane: no RED and no lock; the green session makes the change"
+        ),
+        concat!(me!(), ": green started: claude"),
+        concat!(me!(), ": green ended: exit 0"),
+        concat!(me!(), ": green committed: mechanical change, no lock"),
     ])
 }
 fn expected() -> Vec<String> {
     let mut p = prefix();
     p.extend(paths(&[
-        "orq: shipcraft pr started: chore: item 901, Fix a word",
-        "orq: shipcraft pr ended: exit 0",
-        &format!("orq: pr #13 {U} at {H}"),
-        &format!("orq: ci passed at {H}: on this machine: CI passed"),
-        &format!("orq: review approved at {H}: on this machine: APPROVE, Blocking 0 (codex)"),
-        &format!("orq: waiting for your merge of PR #13 (shipcraft merge 13, or the button on {U}); orq never merges"),
-        &format!("orq: merged {M}"),
-        "orq: done: item 901",
+        concat!(me!(), ": shipcraft pr started: chore: item 901, Fix a word"),
+        concat!(me!(), ": shipcraft pr ended: exit 0"),
+        &format!("{me}: pr #13 {U} at {H}", me = me!()),
+        &format!("{me}: ci passed at {H}: on this machine: CI passed", me = me!()),
+        &format!("{me}: review approved at {H}: on this machine: APPROVE, Blocking 0 (codex)", me = me!()),
+        &format!("{me}: waiting for your merge of PR #13 (shipcraft merge 13, or the button on {U}); {me} never merges", me = me!()),
+        &format!("{me}: merged {M}", me = me!()),
+        concat!(me!(), ": done: item 901"),
     ]));
     p
 }
@@ -394,7 +400,7 @@ fn err(f: &Fake, what: &str, why: &str, next: &str, label: &str) -> Vec<String> 
     let (r, p) = f.item_run();
     assert_eq!(
         r.unwrap_err(),
-        Refusal::new("orq", what, why, next),
+        Refusal::new(me!(), what, why, next),
         "{label}"
     );
     p
@@ -556,7 +562,7 @@ impl WallClock for JournalFake<'_> {
             .f
             .calls()
             .iter()
-            .any(|s| s.starts_with("orq: waiting for your merge of PR #"))
+            .any(|s| s.starts_with(concat!(me!(), ": waiting for your merge of PR #")))
         {
             self.wait_times.borrow_mut().pop_front().unwrap_or(t(n))
         } else {
@@ -741,7 +747,10 @@ fn interrupted(row: &JournalRow, n: u64) -> JournalRow {
     JournalRow::End(AttemptEnd::interrupted(start, t(n)))
 }
 fn notice(phase: &str, n: u32, id: &str) -> String {
-    format!("orq: journal: {phase} attempt {n} of item {id} was left open; recorded as interrupted")
+    format!(
+        "{me}: journal: {phase} attempt {n} of item {id} was left open; recorded as interrupted",
+        me = me!()
+    )
 }
 fn only_old(calls: Vec<String>) -> Vec<String> {
     calls
@@ -1000,7 +1009,8 @@ fn baseline_rows(id: &str) -> Vec<JournalRow> {
 }
 fn next(head: &str, b: &str) -> String {
     format!(
-        "check git status and git diff --name-only {head} HEAD on {b} for test files, .shipcraft.toml and .shipcraft/ before you keep anything (orq pushed nothing after PR #13's head); finish the fix by hand on {b} (to drop the fix: git stash push --include-untracked, then git reset --keep {head}), then run shipcraft pr on {b} and merge it yourself with shipcraft merge 13; orq run starts no second fix session at {head}"
+        "check git status and git diff --name-only {head} HEAD on {b} for test files, .shipcraft.toml and .shipcraft/ before you keep anything ({me} pushed nothing after PR #13's head); finish the fix by hand on {b} (to drop the fix: git stash push --include-untracked, then git reset --keep {head}), then run shipcraft pr on {b} and merge it yourself with shipcraft merge 13; {me} run starts no second fix session at {head}",
+        me = me!()
     )
 }
 fn pr_next() -> String {
@@ -1011,10 +1021,11 @@ fn pr_next() -> String {
 fn cap(reason: FixReason, head: &str) -> Refusal {
     if reason == FixReason::Ci {
         Refusal::new(
-            "orq",
+            me!(),
             "item 002 reached its CI round cap on PR #13 (2 failures in a row)",
             &format!(
-                "shipcraft/ci is failure at {head}: {CI_DESC}; orq starts no fix session past the cap, and the item waits for a person"
+                "shipcraft/ci is failure at {head}: {CI_DESC}; {me} starts no fix session past the cap, and the item waits for a person",
+                me = me!()
             ),
             &format!(
                 "read Shipcraft's CI log (shipcraft/output/ci.log in this checkout's git dir) and fix the failure on {B} as AGENTS.md says, then run shipcraft pr on {B} and merge it yourself with shipcraft merge 13"
@@ -1022,10 +1033,11 @@ fn cap(reason: FixReason, head: &str) -> Refusal {
         )
     } else {
         Refusal::new(
-            "orq",
+            me!(),
             "item 002 reached its review round cap on PR #13 (2 reviews with Blocking findings)",
             &format!(
-                "shipcraft/review is failure at {head}: {REVIEW_DESC}; orq starts no fix session past the cap, and the item waits for a person"
+                "shipcraft/review is failure at {head}: {REVIEW_DESC}; {me} starts no fix session past the cap, and the item waits for a person",
+                me = me!()
             ),
             &format!(
                 "read the review on {U} and start a review round on {B} as AGENTS.md says (a new RED, then a GREEN), then run shipcraft pr on {B} and merge it yourself with shipcraft merge 13"
@@ -1035,23 +1047,25 @@ fn cap(reason: FixReason, head: &str) -> Refusal {
 }
 fn protected_refusal(paths: &[&str], where_: &str) -> Refusal {
     Refusal::new(
-        "orq",
+        me!(),
         &format!(
             "the fix session changed protected paths on {B}: {}",
             paths.join(", ")
         ),
         &format!(
-            "a fix changes no test file (the test globs of .shipcraft.toml), no file its test_command or check names, no .shipcraft.toml and nothing under .shipcraft/; with no open lock, Shipcraft's hook allows it, so orq checks it ({where_})"
+            "a fix changes no test file (the test globs of .shipcraft.toml), no file its test_command or check names, no .shipcraft.toml and nothing under .shipcraft/; with no open lock, Shipcraft's hook allows it, so {me} checks it ({where_})",
+            me = me!()
         ),
         &format!(
-            "set the fix aside (git stash push --include-untracked, then git reset --keep {H} on {B}; orq pushed nothing after PR #13's head) or undo its changes to those paths in a new commit; never run shipcraft pr while they are on {B}; then finish the fix by hand, run shipcraft pr on {B} and merge it yourself with shipcraft merge 13"
+            "set the fix aside (git stash push --include-untracked, then git reset --keep {H} on {B}; {me} pushed nothing after PR #13's head) or undo its changes to those paths in a new commit; never run shipcraft pr while they are on {B}; then finish the fix by hand, run shipcraft pr on {B} and merge it yourself with shipcraft merge 13",
+            me = me!()
         ),
     )
 }
 fn without_progress(f: &Fake) -> Vec<String> {
     f.calls()
         .into_iter()
-        .filter(|s| !s.starts_with("orq: "))
+        .filter(|s| !s.starts_with(concat!(me!(), ": ")))
         .collect()
 }
 fn no_fix_rows(j: &JournalFake<'_>) {
@@ -1069,9 +1083,9 @@ fn missing() -> ToolError {
 }
 fn missing_refusal(head: &str) -> Refusal {
     Refusal::new(
-        "orq",
+        me!(),
         "claude is not installed or not on PATH",
-        "orq run starts claude and could not find it",
+        concat!(me!(), " run starts claude and could not find it"),
         &next(head, B),
     )
 }
@@ -1114,16 +1128,22 @@ fn two_rows(first: FixReason, last: FixReason) -> Vec<JournalRow> {
 }
 fn replay_progress() -> Vec<String> {
     paths(&[
-        "orq: item 002: A title",
-        &format!("orq: resuming item 002 at pr on {B}"),
-        &format!("orq: pr #13 {U} at {F1}"),
+        concat!(me!(), ": item 002: A title"),
+        &format!("{me}: resuming item 002 at pr on {B}", me = me!()),
+        &format!("{me}: pr #13 {U} at {F1}", me = me!()),
     ])
 }
 fn failed_ci_progress() -> Vec<String> {
     let mut p = replay_progress();
     p.extend(paths(&[
-        &format!("orq: ci failed at {F1}: {CI_DESC} (round 1 of 2)"),
-        &format!("orq: fix started: claude (ci round 1 of 2) at {F1}"),
+        &format!(
+            "{me}: ci failed at {F1}: {CI_DESC} (round 1 of 2)",
+            me = me!()
+        ),
+        &format!(
+            "{me}: fix started: claude (ci round 1 of 2) at {F1}",
+            me = me!()
+        ),
     ]));
     p
 }
@@ -1148,7 +1168,8 @@ fn review_cap_without_session(f: &Fake, j: &JournalFake<'_>) {
     assert_eq!(
         p.last(),
         Some(&format!(
-            "orq: review requested changes at {F1}: {REVIEW_DESC} (round 2 of 2)"
+            "{me}: review requested changes at {F1}: {REVIEW_DESC} (round 2 of 2)",
+            me = me!()
         ))
     );
     assert_eq!(f.count("run"), 0);
@@ -1266,30 +1287,35 @@ fn replayed(reason: FixReason, k: u8, cap: u8, head: &str) -> Refusal {
         )
     };
     Refusal::new(
-        "orq",
+        me!(),
         &format!("item 002 reached its {label} round cap on PR #13 ({count})"),
         &format!(
-            "the journal's fix rows already count {k} for {label} and this run's {label} cap is {cap}, so orq read no status at {head} and starts no fix session; the item waits for a person"
+            "the journal's fix rows already count {k} for {label} and this run's {label} cap is {cap}, so {me} read no status at {head} and starts no fix session; the item waits for a person",
+            me = me!()
         ),
         &format!(
-            "run orq run again with --{flag}-cap above {k} (orq then reads the statuses at {head} and starts a fix round only if one fails), or check shipcraft/ci and shipcraft/review at {head} yourself, {action}, then run shipcraft pr on {B} and merge it yourself with shipcraft merge 13"
+            "run {me} run again with --{flag}-cap above {k} ({me} then reads the statuses at {head} and starts a fix round only if one fails), or check shipcraft/ci and shipcraft/review at {head} yourself, {action}, then run shipcraft pr on {B} and merge it yourself with shipcraft merge 13",
+            me = me!()
         ),
     )
 }
 fn wn() -> String {
     format!(
-        "orq: waiting for your merge of PR #13 (shipcraft merge 13, or the button on {U}); orq never merges"
+        "{me}: waiting for your merge of PR #13 (shipcraft merge 13, or the button on {U}); {me} never merges",
+        me = me!()
     )
 }
 fn timeout(m: u32) -> Refusal {
     Refusal::new(
-        "orq",
+        me!(),
         &format!("PR #13 was not merged within {m} min"),
         &format!(
-            "orq read PR #13 open at {H} for {m} min or more, with no merge, no close and no new head (the limit --merge-wait gave); orq never merges"
+            "{me} read PR #13 open at {H} for {m} min or more, with no merge, no close and no new head (the limit --merge-wait gave); {me} never merges",
+            me = me!()
         ),
         &format!(
-            "PR #13 stays open at {U}; merge it yourself with shipcraft merge 13 once you checked it, then run orq run again: it reads the merge and ends the item; to wait longer before the merge, run the same command with a larger --merge-wait or without it, keeping its --ci-cap and --review-cap"
+            "PR #13 stays open at {U}; merge it yourself with shipcraft merge 13 once you checked it, then run {me} run again: it reads the merge and ends the item; to wait longer before the merge, run the same command with a larger --merge-wait or without it, keeping its --ci-cap and --review-cap",
+            me = me!()
         ),
     )
 }
@@ -1357,10 +1383,13 @@ fn ci_cap_one_notifies_and_spends_no_fix() {
         Some(&n),
     );
     assert_eq!(r.unwrap_err(), capped(FixReason::Ci, 1, H));
-    let mut want = through(&tp, &format!("orq: pr #13 {U} at {H}"));
+    let mut want = through(&tp, &format!("{me}: pr #13 {U} at {H}", me = me!()));
     want.extend([
-        format!("orq: ci failed at {H}: {CI_DESC} (round 1 of 1)"),
-        "orq: notified: ci-cap".into(),
+        format!(
+            "{me}: ci failed at {H}: {CI_DESC} (round 1 of 1)",
+            me = me!()
+        ),
+        concat!(me!(), ": notified: ci-cap").into(),
     ]);
     assert_eq!(p, want);
     assert_eq!(f.count("run"), 2);
@@ -1384,12 +1413,16 @@ fn review_cap_one_is_singular_without_reading_a_comment_or_notifying() {
     assert_eq!(
         p.last(),
         Some(&format!(
-            "orq: review requested changes at {H}: {REVIEW_DESC} (round 1 of 1)"
+            "{me}: review requested changes at {H}: {REVIEW_DESC} (round 1 of 1)",
+            me = me!()
         ))
     );
     no_calls_starting(&f, "review:");
     no_calls_starting(&f, "notify:");
-    assert!(!p.iter().any(|s| s.starts_with("orq: notified")));
+    assert!(
+        !p.iter()
+            .any(|s| s.starts_with(concat!(me!(), ": notified")))
+    );
     no_fix_rows(&j);
 }
 #[test] // Criterion 4.
@@ -1407,8 +1440,14 @@ fn higher_cap_resumes_next_fix_and_sets_its_prompt_cap() {
     assert_eq!(r.unwrap_err(), missing_refusal(F1));
     let mut want = replay_progress();
     want.extend([
-        format!("orq: ci failed at {F1}: {CI_DESC} (round 2 of 3)"),
-        format!("orq: fix started: claude (ci round 2 of 3) at {F1}"),
+        format!(
+            "{me}: ci failed at {F1}: {CI_DESC} (round 2 of 3)",
+            me = me!()
+        ),
+        format!(
+            "{me}: fix started: claude (ci round 2 of 3) at {F1}",
+            me = me!()
+        ),
     ]);
     assert_eq!(p, want);
     assert_eq!(f.count("run"), 1);
@@ -1441,7 +1480,7 @@ fn replay_at_lower_ci_cap_notifies_without_reading_status() {
     );
     assert_eq!(r.unwrap_err(), replayed(FixReason::Ci, 1, 1, F1));
     let mut want = replay_progress();
-    want.push("orq: notified: ci-cap".into());
+    want.push(concat!(me!(), ": notified: ci-cap").into());
     assert_eq!(p, want);
     no_calls_starting(&f, "statuses:");
     assert_eq!(f.count("run"), 0);
@@ -1481,9 +1520,9 @@ fn merge_wait_notice_precedes_the_first_read_and_failure_only_changes_its_line()
         let (tr, mut tp) = fixing(&tj, &FixFake::new(&twin));
         let (r, p) = limited(&j, &FixFake::new(&f), None, None, Some(&n));
         let line = if failed {
-            "orq: notify failed: d[0m"
+            concat!(me!(), ": notify failed: d[0m")
         } else {
-            "orq: notified: merge-wait"
+            concat!(me!(), ": notified: merge-wait")
         };
         let pos = at(&tp, &wn(), 0) + 1;
         tp.insert(pos, line.into());
@@ -1513,7 +1552,7 @@ fn failed_cap_notice_does_not_replace_the_cap_refusal() {
         Some(&n),
     );
     assert_eq!(r.unwrap_err(), capped(FixReason::Ci, 1, H));
-    assert_eq!(p.last().unwrap(), "orq: notify failed: d[0m");
+    assert_eq!(p.last().unwrap(), concat!(me!(), ": notify failed: d[0m"));
 }
 #[test] // Criterion 6(d).
 fn resumed_wait_notifies_with_the_live_head_and_item() {
@@ -1527,7 +1566,7 @@ fn resumed_wait_notifies_with_the_live_head_and_item() {
     let (tr, mut tp) = fixing(&tj, &FixFake::new(&twin));
     let (r, p) = limited(&j, &FixFake::new(&f), None, None, Some(&n));
     let pos = at(&tp, &wn(), 0) + 1;
-    tp.insert(pos, "orq: notified: merge-wait".into());
+    tp.insert(pos, concat!(me!(), ": notified: merge-wait").into());
     assert_eq!(r, tr);
     assert!(r.is_ok());
     assert_eq!(p, tp);
@@ -1558,9 +1597,9 @@ fn reached_limit(notify: bool) {
     if notify {
         calls.extend([
             format!("notify:merge-wait:{H}"),
-            "orq: notified: merge-wait".into(),
+            concat!(me!(), ": notified: merge-wait").into(),
         ]);
-        want.push("orq: notified: merge-wait".into());
+        want.push(concat!(me!(), ": notified: merge-wait").into());
     }
     calls.extend(paths(&[
         "journal:now",
@@ -1573,9 +1612,9 @@ fn reached_limit(notify: bool) {
     if notify {
         calls.extend([
             format!("notify:merge-timeout:{H}"),
-            "orq: notified: merge-timeout".into(),
+            concat!(me!(), ": notified: merge-timeout").into(),
         ]);
-        want.push("orq: notified: merge-timeout".into());
+        want.push(concat!(me!(), ": notified: merge-timeout").into());
     }
     calls.push("journal:release".into());
     assert_eq!(p, want);

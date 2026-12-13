@@ -1,4 +1,6 @@
 //! Item 060: the two escape runs with real git and no installed agent tools.
+include!("fixtures/me.rs");
+
 #[allow(dead_code)]
 #[path = "fixtures/run_support.rs"]
 mod support;
@@ -13,7 +15,12 @@ use std::thread;
 use std::time::{Duration, Instant};
 use support::*;
 const B: &str = "item/901-readme-word";
-const MISSING: &str = "orq refused: shipcraft is not installed or not on PATH\nWhy: orq reads the project's state through Shipcraft and could not start it\nNext: install Shipcraft or put it on PATH, then run again\n";
+const MISSING: &str = concat!(
+    me!(),
+    " refused: shipcraft is not installed or not on PATH\nWhy: ",
+    me!(),
+    " reads the project's state through Shipcraft and could not start it\nNext: install Shipcraft or put it on PATH, then run again\n"
+);
 fn kill(c: &Case, args: &[&str]) -> bool {
     c.clean_command(Path::new("/bin/kill"), &c.project)
         .args(args)
@@ -54,11 +61,11 @@ impl<'a> Guard<'a> {
     fn finish(&mut self) -> Output {
         let deadline = Instant::now() + Duration::from_secs(15);
         let status = loop {
-            if let Some(status) = self.child.try_wait().expect("try_wait orq") {
+            if let Some(status) = self.child.try_wait().expect(concat!("try_wait ", me!())) {
                 self.reaped = true;
                 break status;
             }
-            assert!(Instant::now() < deadline, "orq exit deadline");
+            assert!(Instant::now() < deadline, "{me} exit deadline", me = me!());
             thread::sleep(Duration::from_millis(50));
         };
         self.snap.take().unwrap().after();
@@ -108,7 +115,10 @@ fn w(c: &Case) -> PathBuf {
     c.root.join("project with spaces.orq/item-901")
 }
 fn invoke(c: &Case) -> Output {
-    let mut cmd = c.clean_command(Path::new(env!("CARGO_BIN_EXE_orq")), &c.project);
+    let mut cmd = c.clean_command(
+        Path::new(env!(concat!("CARGO_BIN_EXE_", me!()))),
+        &c.project,
+    );
     cmd.env("PATH", c.root.join("tools"))
         .env("TMPDIR", c.root.join("tmp"))
         .env_remove("ORQ_SESSION")
@@ -133,7 +143,8 @@ fn symlinked_orq_folder_run_removes_its_worktree_and_branch() {
     assert_eq!(
         text(&out.stdout),
         format!(
-            "orq: worktree {w} created for {B} from main\norq: worktree {w} removed and {B} deleted: the run left no commit there; follow the refusal's Next on main, not on {B}, then run orq run {p} 901 --worktree\n"
+            "{me}: worktree {w} created for {B} from main\n{me}: worktree {w} removed and {B} deleted: the run left no commit there; follow the refusal's Next on main, not on {B}, then run {me} run {p} 901 --worktree\n",
+            me = me!()
         )
     );
     assert_eq!(records(&c), vec![c.project.clone()]);
@@ -167,7 +178,8 @@ fn symlinked_orq_folder_kept_worktree_is_reused() {
     assert_eq!(
         text(&out.stdout),
         format!(
-            "orq: worktree {w} reused for {B}\norq: worktree {w} kept for {B}; run the Next line's commands in {w} (git switch main fails there), then go on with orq run {p} 901 --worktree; to start over, once no orq run or session uses it: git worktree remove {w} && git branch -D {B} (this drops every commit on {B})\n"
+            "{me}: worktree {w} reused for {B}\n{me}: worktree {w} kept for {B}; run the Next line's commands in {w} (git switch main fails there), then go on with {me} run {p} 901 --worktree; to start over, once no {me} run or session uses it: git worktree remove {w} && git branch -D {B} (this drops every commit on {B})\n",
+            me = me!()
         )
     );
     assert_eq!(

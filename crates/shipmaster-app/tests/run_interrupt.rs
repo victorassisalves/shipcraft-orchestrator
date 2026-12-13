@@ -1,4 +1,6 @@
 //! Item 095: refusal precedence and the kept worktree line from typed run events.
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_app::run::{PreparedRun, RunHandle, interrupt_refusal, worktree_kept_line};
 use shipmaster_core::{FixReason, Phase, Refusal, RunEvent, RunState, Sha};
 
@@ -68,12 +70,13 @@ fn left(removed: bool) -> RunEvent {
     RunEvent::WorktreeLeft {
         worktree: "/work/w".into(),
         removed,
-        line: "orq: worktree /work/w removed".into(),
+        line: concat!(me!(), ": worktree /work/w removed").into(),
     }
 }
 fn line(project: &str, item: &str) -> String {
     format!(
-        "orq: worktree /work/w kept for {B}; run the Next line's commands in /work/w, not in {project} (there, git stash and git reset act on your own work), then go on with orq run {project} {item} --worktree"
+        "{me}: worktree /work/w kept for {B}; run the Next line's commands in /work/w, not in {project} (there, git stash and git reset act on your own work), then go on with {me} run {project} {item} --worktree",
+        me = me!()
     )
 }
 

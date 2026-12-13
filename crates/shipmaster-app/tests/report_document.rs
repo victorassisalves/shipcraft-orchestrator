@@ -1,4 +1,6 @@
 //! Item 094: the report document is available without the CLI or external tools.
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use serde_json::json;
 use shipmaster_app::json::report_document;
 use shipmaster_core::{
@@ -44,7 +46,7 @@ fn a_project_without_shipcraft_says_why() {
         report_document(&empty().with_delivery(Ok(None)))["shipcraft"],
         json!({
             "used": false, "measured": false,
-            "reason": "the project has no .shipcraft.toml, so orq did not run shipcraft report",
+            "reason": concat!("the project has no .shipcraft.toml, so ", me!(), " did not run shipcraft report"),
             "skipped_lines": [], "items": []
         })
     );

@@ -1,3 +1,5 @@
+include!("fixtures/me.rs");
+
 #[allow(dead_code)]
 #[path = "fixtures/run_support.rs"]
 mod support;
@@ -43,14 +45,17 @@ fn run_passes_the_resolved_item_id_for_an_id_or_path() {
         );
         c.script("claude", "exit 97");
         let output = c
-            .clean_command(Path::new(env!("CARGO_BIN_EXE_orq")), &c.project)
+            .clean_command(
+                Path::new(env!(concat!("CARGO_BIN_EXE_", me!()))),
+                &c.project,
+            )
             .env("PATH", c.child_path())
             .args(["run", c.project.to_str().unwrap(), item])
             .output()
             .unwrap();
         assert_eq!(output.status.code(), Some(1), "{output:?}");
         assert!(
-            text(&output.stdout).contains("orq: red ended: exit 97"),
+            text(&output.stdout).contains(concat!(me!(), ": red ended: exit 97")),
             "{output:?}"
         );
         assert!(

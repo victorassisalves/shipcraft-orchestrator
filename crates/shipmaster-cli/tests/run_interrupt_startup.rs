@@ -1,3 +1,5 @@
+include!("fixtures/me.rs");
+
 use std::fs;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
@@ -5,7 +7,7 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-const BIN: &str = env!("CARGO_BIN_EXE_orq");
+const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
 const POLL: Duration = Duration::from_millis(10);
 const EXIT_LIMIT: Duration = Duration::from_secs(5);
 
@@ -69,7 +71,7 @@ impl Guard {
             .stderr(fs::File::create(root.join("stderr")).unwrap())
             .process_group(0)
             .spawn()
-            .expect("spawn orq");
+            .expect(concat!("spawn ", me!()));
         Self {
             child,
             project,
@@ -78,7 +80,7 @@ impl Guard {
         }
     }
     fn try_wait(&mut self) -> Option<ExitStatus> {
-        let status = self.child.try_wait().expect("try_wait orq");
+        let status = self.child.try_wait().expect(concat!("try_wait ", me!()));
         if status.is_some() {
             self.reaped = true;
         }
@@ -132,7 +134,8 @@ fn startup_sigterm_never_leaves_orq_parked() {
             }
             assert!(
                 sent.elapsed() < EXIT_LIMIT,
-                "launch {launch}, delay {delay:?}: orq still alive 5 s after SIGTERM"
+                "launch {launch}, delay {delay:?}: {me} still alive 5 s after SIGTERM",
+                me = me!()
             );
             thread::sleep(POLL.min(EXIT_LIMIT.saturating_sub(sent.elapsed())));
         };
@@ -143,7 +146,7 @@ fn startup_sigterm_never_leaves_orq_parked() {
                         && stderr
                             .lines()
                             .next()
-                            .is_some_and(|line| line.starts_with("orq refused:"))
+                            .is_some_and(|line| line.starts_with(concat!(me!(), " refused:")))
                 },
             );
         assert!(

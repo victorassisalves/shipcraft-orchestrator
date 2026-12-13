@@ -1,5 +1,7 @@
 #![allow(dead_code, unused_imports)]
 //! Item 028's read-only core contract (criteria 1–9).
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use AttemptResult::{Failed, Interrupted, Ok as EndOk, Refused, WrongTest};
 use Phase::{Fix, Green, Red};
 use shipmaster_core::*;
@@ -10,7 +12,7 @@ use std::{
     rc::Rc,
 };
 const T0: i64 = 1796565787120;
-const SB: &str = "stale base: not checked; orq status never fetches";
+const SB: &str = concat!("stale base: not checked; ", me!(), " status never fetches");
 fn t(delta: i64) -> Timestamp {
     Timestamp::from_unix_millis((T0 + delta).try_into().unwrap())
 }

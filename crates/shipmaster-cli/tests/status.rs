@@ -1,4 +1,6 @@
 //! Item 028 binary acceptance contract, criteria 16–29.
+include!("fixtures/me.rs");
+
 #[path = "fixtures/run_support.rs"]
 #[allow(dead_code)]
 mod support;
@@ -13,11 +15,11 @@ use std::{
     process::Output,
 };
 use support::{Case, quote, text};
-const BIN: &str = env!("CARGO_BIN_EXE_orq");
+const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
 const T0: &str = "2026-12-06T14:03:07.120Z";
 const T1: &str = "2026-12-06T14:03:08.120Z";
 const TM: &str = "2026-12-06T14:03:06.120Z";
-const SB: &str = "stale base: not checked; orq status never fetches";
+const SB: &str = concat!("stale base: not checked; ", me!(), " status never fetches");
 #[derive(Debug, PartialEq, Eq)]
 struct Stamp {
     path: PathBuf,
@@ -181,7 +183,7 @@ exec {} "$@"
         );
     }
     fn expected(&self, middle: &[&str]) -> Vec<String> {
-        let mut v = vec![format!("orq status of {}", self.q.display())];
+        let mut v = vec![format!("{me} status of {}", self.q.display(), me = me!())];
         v.extend(middle.iter().map(|l| {
             l.replace("<P1>", self.p1.to_str().unwrap())
                 .replace("<P2>", self.p2.to_str().unwrap())
@@ -284,7 +286,7 @@ fn status_has_its_own_usage_and_duplicate_json_is_accepted() {
         assert!(out.stdout.is_empty());
         assert_eq!(
             text(&out.stderr),
-            "orq: usage: orq status <file> [--json]\n"
+            concat!(me!(), ": usage: ", me!(), " status <file> [--json]\n")
         );
     }
     ok(&f.status(&[f.q.to_str().unwrap(), "--json", "--json"]));
@@ -296,7 +298,14 @@ fn status_has_its_own_usage_and_duplicate_json_is_accepted() {
     assert_eq!(out.status.code(), Some(2));
     assert_eq!(
         text(&out.stderr),
-        "orq: usage: orq run <project> <item> [--dry-run] | orq --version\n"
+        concat!(
+            me!(),
+            ": usage: ",
+            me!(),
+            " run <project> <item> [--dry-run] | ",
+            me!(),
+            " --version\n"
+        )
     );
 }
 #[test] // 17

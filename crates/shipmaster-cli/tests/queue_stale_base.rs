@@ -1,4 +1,6 @@
 //! Item 031: binary queue gate with real local origins and fake agents.
+include!("fixtures/me.rs");
+
 #[path = "fixtures/run_support.rs"]
 #[allow(dead_code)]
 mod support;
@@ -10,8 +12,13 @@ use std::{
     process::Output,
 };
 use support::{Case, quote, text};
-const BIN: &str = env!("CARGO_BIN_EXE_orq");
-const ONCE: &str = "orq queue: done (--once): every child this orq queue started has ended";
+const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
+const ONCE: &str = concat!(
+    me!(),
+    " queue: done (--once): every child this ",
+    me!(),
+    " queue started has ended"
+);
 const FETCH: &str = "fetch --refmap= --no-tags --no-prune --no-write-fetch-head --no-recurse-submodules --no-auto-maintenance --quiet origin +refs/heads/main:refs/remotes/origin/main";
 struct Fixture {
     c: Case,
@@ -237,8 +244,9 @@ impl Fixture {
     }
     fn stale(&self) -> String {
         format!(
-            "orq queue: project p1 waits for its base: main is 1 commit behind the last fetched origin/main; nothing fresh starts in p1 until git -C {} pull --ff-only",
-            self.p.display()
+            "{me} queue: project p1 waits for its base: main is 1 commit behind the last fetched origin/main; nothing fresh starts in p1 until git -C {} pull --ff-only",
+            self.p.display(),
+            me = me!()
         )
     }
     fn gone(&self) -> String {
@@ -272,12 +280,14 @@ impl Fixture {
             lines,
             [
                 format!(
-                    "orq queue: started p1 901 (fresh), pid {n}, log {}",
-                    self.log("901").display()
+                    "{me} queue: started p1 901 (fresh), pid {n}, log {}",
+                    self.log("901").display(),
+                    me = me!()
                 ),
                 format!(
-                    "orq queue: p1 901 ended with exit 1, pid {n}, log {}",
-                    self.log("901").display()
+                    "{me} queue: p1 901 ended with exit 1, pid {n}, log {}",
+                    self.log("901").display(),
+                    me = me!()
                 ),
                 ONCE.into()
             ]
@@ -328,11 +338,12 @@ fn stale_base_holds_fresh_but_resumes_and_never_moves_local_branches() {
     assert_eq!(
         ls[1],
         format!(
-            "orq queue: started p1 902 (resume), pid {n}, log {}",
-            f.log("902").display()
+            "{me} queue: started p1 902 (resume), pid {n}, log {}",
+            f.log("902").display(),
+            me = me!()
         )
     );
-    assert!(ls[2].starts_with("orq queue: p1 902 ended with "));
+    assert!(ls[2].starts_with(concat!(me!(), " queue: p1 902 ended with ")));
     assert!(ls[2].ends_with(&format!(", pid {n}, log {}", f.log("902").display())));
     assert_eq!(ls[3], ONCE);
     assert!(!f.c.root.join("hold/item-901.pid").exists());
@@ -403,7 +414,8 @@ fn failed_fetch_starts_fresh_when_last_fetched_base_is_current() {
     assert_eq!(
         ls[0],
         format!(
-            "orq queue: cannot fetch origin main; the last fetched origin/main decides, and main is not behind it: p1: {gone}"
+            "{me} queue: cannot fetch origin main; the last fetched origin/main decides, and main is not behind it: p1: {gone}",
+            me = me!()
         )
     );
     f.assert_fresh(&ls[1..]);
@@ -445,7 +457,8 @@ fn failed_first_fetch_holds_fresh_until_a_fetch_works() {
         output_lines(&out),
         [
             format!(
-                "orq queue: project p1 waits for its base: origin/main was never fetched, and {error}; nothing fresh starts in p1 until a fetch works"
+                "{me} queue: project p1 waits for its base: origin/main was never fetched, and {error}; nothing fresh starts in p1 until a fetch works",
+                me = me!()
             ),
             ONCE.into()
         ]
@@ -478,7 +491,10 @@ fn symbolic_remote_main_holds_fresh_without_fetching_and_status_reports_read_err
     assert_eq!(
         output_lines(&out),
         [
-            "orq queue: project p1 waits for its base: git symbolic-ref failed: refs/remotes/origin/main is a symbolic ref to refs/heads/main; nothing fresh starts in p1 until it can be read",
+            concat!(
+                me!(),
+                " queue: project p1 waits for its base: git symbolic-ref failed: refs/remotes/origin/main is a symbolic ref to refs/heads/main; nothing fresh starts in p1 until it can be read"
+            ),
             ONCE
         ]
     );
@@ -527,7 +543,10 @@ fn symbolic_local_main_holds_fresh_without_fetching_or_moving_main() {
     assert_eq!(
         output_lines(&out),
         [
-            "orq queue: project p1 waits for its base: git for-each-ref failed: refs/heads/main is a symbolic ref to refs/remotes/origin/main; nothing fresh starts in p1 until it can be read",
+            concat!(
+                me!(),
+                " queue: project p1 waits for its base: git for-each-ref failed: refs/heads/main is a symbolic ref to refs/remotes/origin/main; nothing fresh starts in p1 until it can be read"
+            ),
             ONCE
         ]
     );

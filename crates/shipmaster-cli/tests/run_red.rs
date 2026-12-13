@@ -1,3 +1,5 @@
+include!("fixtures/me.rs");
+
 #[allow(dead_code)]
 #[path = "fixtures/run_support.rs"]
 mod support;
@@ -5,7 +7,7 @@ use std::fs;
 use std::path::Path;
 use std::process::Output;
 use support::*;
-const BIN: &str = env!("CARGO_BIN_EXE_orq");
+const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
 const ITEM: &str = "docs/items/item-002-rounds-and-sha.md";
 const BRANCH: &str = "item/002-rounds-and-sha";
 const LOCK: &str = ".shipcraft/locks/66a3beb6a1da.json";
@@ -103,28 +105,33 @@ fn invoke(c: &Case, args: &[&str]) -> Output {
 }
 fn expected(agent: &str) -> String {
     let mut lines = vec![
-        "orq: item 002: CI and review rounds, tied to the commit SHA (0.1 Pilot)".into(),
-        format!("orq: branch {BRANCH} created from main"),
+        concat!(
+            me!(),
+            ": item 002: CI and review rounds, tied to the commit SHA (0.1 Pilot)"
+        )
+        .into(),
+        format!("{me}: branch {BRANCH} created from main", me = me!()),
         format!(
-            "orq: red started: {}",
+            "{me}: red started: {}",
             if agent == "codex" {
                 "codex (gpt-6.1-sol, effort medium)"
             } else {
                 "claude"
-            }
+            },
+            me = me!()
         ),
-        "orq: red ended: exit 0".into(),
+        concat!(me!(), ": red ended: exit 0").into(),
     ];
     if agent == "codex" {
         lines.extend([
-            format!("orq: shipcraft red: locked {LOCK}"),
-            "orq: commit: test: RED for item 002".into(),
+            format!("{me}: shipcraft red: locked {LOCK}", me = me!()),
+            concat!(me!(), ": commit: test: RED for item 002").into(),
         ]);
     }
     lines.extend([
-        format!("orq: red committed: lock {LOCK}"),
-        "orq: green started: claude".into(),
-        "orq: green ended: exit 97".into(),
+        format!("{me}: red committed: lock {LOCK}", me = me!()),
+        concat!(me!(), ": green started: claude").into(),
+        concat!(me!(), ": green ended: exit 97").into(),
     ]);
     format!("{}\n", lines.join("\n"))
 }
@@ -135,7 +142,10 @@ fn success(c: &Case, agent: &str) {
     assert_eq!(refusal.len(), 3, "{output:?}");
     assert_eq!(
         refusal[0],
-        "orq refused: the green session changed nothing (claude, exit 97)"
+        concat!(
+            me!(),
+            " refused: the green session changed nothing (claude, exit 97)"
+        )
     );
     assert_eq!(text(&output.stdout), expected(agent));
     assert_eq!(c.git(&["branch", "--show-current"]), BRANCH);
@@ -198,7 +208,10 @@ fn dirty_tree_refuses_without_branch_or_agent_and_incomplete_run_is_usage() {
     assert!(output.stdout.is_empty());
     let lines: Vec<_> = text(&output.stderr).lines().collect();
     assert_eq!(lines.len(), 3);
-    assert_eq!(lines[0], "orq refused: the working tree has changes");
+    assert_eq!(
+        lines[0],
+        concat!(me!(), " refused: the working tree has changes")
+    );
     assert!(lines[2].contains("stash"));
     assert_eq!(c.git(&["branch", "--show-current"]), "main");
     assert_eq!(c.git(&["rev-parse", "HEAD"]), head);
@@ -224,6 +237,13 @@ fn dirty_tree_refuses_without_branch_or_agent_and_incomplete_run_is_usage() {
     assert!(output.stdout.is_empty());
     assert_eq!(
         text(&output.stderr),
-        "orq: usage: orq run <project> <item> [--dry-run] | orq --version\n"
+        concat!(
+            me!(),
+            ": usage: ",
+            me!(),
+            " run <project> <item> [--dry-run] | ",
+            me!(),
+            " --version\n"
+        )
     );
 }

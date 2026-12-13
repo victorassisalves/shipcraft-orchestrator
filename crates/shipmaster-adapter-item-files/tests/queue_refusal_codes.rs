@@ -1,4 +1,6 @@
 //! Item 082: stable codes and cited arguments from the real queue reader.
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_adapter_item_files::QueueFile;
 use shipmaster_core::*;
 use std::fs;
@@ -48,23 +50,26 @@ impl Drop for Temp {
 }
 fn invalid(t: &Temp, why: &str) -> String {
     format!(
-        "orq refused: queue file {} is not valid\nWhy: {why}\nNext: fix the queue file and run again",
-        t.p("queues/queue.toml").display()
+        "{me} refused: queue file {} is not valid\nWhy: {why}\nNext: fix the queue file and run again",
+        t.p("queues/queue.toml").display(),
+        me = me!()
     )
 }
 fn unreadable(f: &Path, why: &str) -> String {
     format!(
-        "orq refused: queue file {} cannot be read\nWhy: {why}\nNext: give orq the path of a queue file it can read",
-        f.display()
+        "{me} refused: queue file {} cannot be read\nWhy: {why}\nNext: give {me} the path of a queue file it can read",
+        f.display(),
+        me = me!()
     )
 }
 fn inside(f: &Path, p: &Path, d: &Path, n: &str) -> String {
     format!(
-        "orq refused: queue file {} is inside {}\nWhy: {} is inside {}, the folder of project {n} or its .orq folder, which agent sessions of orq run can write; a session could change the queue, its limits or its flags\nNext: move the queue file outside every project folder and every project's .orq folder, then run again",
+        "{me} refused: queue file {} is inside {}\nWhy: {} is inside {}, the folder of project {n} or its .orq folder, which agent sessions of {me} run can write; a session could change the queue, its limits or its flags\nNext: move the queue file outside every project folder and every project's .orq folder, then run again",
         f.display(),
         d.display(),
         p.display(),
-        d.display()
+        d.display(),
+        me = me!()
     )
 }
 

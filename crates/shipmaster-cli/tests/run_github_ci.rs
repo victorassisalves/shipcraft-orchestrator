@@ -1,3 +1,5 @@
+include!("fixtures/me.rs");
+
 #[allow(dead_code)]
 #[path = "fixtures/run_support.rs"]
 mod support;
@@ -164,7 +166,10 @@ fn checks(c: &Case, n: usize, states: &[(&str, Option<&str>)], url: &str) {
     );
 }
 fn invoke(c: &Case) -> Output {
-    let mut command = c.clean_command(Path::new(env!("CARGO_BIN_EXE_orq")), &c.project);
+    let mut command = c.clean_command(
+        Path::new(env!(concat!("CARGO_BIN_EXE_", me!()))),
+        &c.project,
+    );
     command
         .env(
             "PATH",
@@ -208,48 +213,68 @@ fn lines(rows: &[String]) -> String {
 }
 fn prefix(head: &str, refused: bool) -> Vec<String> {
     vec![
-        format!("orq: item 901: {TITLE}"),
-        format!("orq: branch {BRANCH} created from main"),
-        "orq: mechanical lane: no RED and no lock; the green session makes the change".into(),
-        "orq: green started: claude".into(),
-        "orq: green ended: exit 0".into(),
-        "orq: green committed: mechanical change, no lock".into(),
-        format!("orq: shipcraft pr started: chore: item 901, {TITLE}"),
+        format!("{me}: item 901: {TITLE}", me = me!()),
+        format!("{me}: branch {BRANCH} created from main", me = me!()),
+        concat!(
+            me!(),
+            ": mechanical lane: no RED and no lock; the green session makes the change"
+        )
+        .into(),
+        concat!(me!(), ": green started: claude").into(),
+        concat!(me!(), ": green ended: exit 0").into(),
+        concat!(me!(), ": green committed: mechanical change, no lock").into(),
         format!(
-            "orq: shipcraft pr ended: {}",
-            if refused { "refused" } else { "exit 0" }
+            "{me}: shipcraft pr started: chore: item 901, {TITLE}",
+            me = me!()
         ),
-        format!("orq: pr #13 {U} at {head}"),
+        format!(
+            "{me}: shipcraft pr ended: {}",
+            if refused { "refused" } else { "exit 0" },
+            me = me!()
+        ),
+        format!("{me}: pr #13 {U} at {head}", me = me!()),
     ]
 }
 fn quoted(p: &mut Vec<String>, refusal: &str) {
-    p.push("orq: shipcraft pr refused:".into());
-    p.extend(refusal.lines().map(|line| format!("orq: > {line}")));
+    p.push(concat!(me!(), ": shipcraft pr refused:").into());
+    p.extend(
+        refusal
+            .lines()
+            .map(|line| format!("{me}: > {line}", me = me!())),
+    );
 }
 fn round(p: &mut Vec<String>, head: &str, n: usize) {
     p.push(format!(
-        "orq: ci failed at {head}: GitHub check suite failed (round {n} of 2)"
+        "{me}: ci failed at {head}: GitHub check suite failed (round {n} of 2)",
+        me = me!()
     ));
 }
 fn after_fix(p: &mut Vec<String>, head: &str, fixed: &str, refused: bool) {
     p.extend([
-        format!("orq: fix started: claude (ci round 1 of 2) at {head}"),
-        "orq: fix ended: exit 0".into(),
-        format!("orq: fix committed at {fixed}"),
-        format!("orq: shipcraft pr started: chore: item 901, {TITLE}"),
         format!(
-            "orq: shipcraft pr ended: {}",
-            if refused { "refused" } else { "exit 0" }
+            "{me}: fix started: claude (ci round 1 of 2) at {head}",
+            me = me!()
         ),
-        format!("orq: pr #13 {U} at {fixed}"),
+        concat!(me!(), ": fix ended: exit 0").into(),
+        format!("{me}: fix committed at {fixed}", me = me!()),
+        format!(
+            "{me}: shipcraft pr started: chore: item 901, {TITLE}",
+            me = me!()
+        ),
+        format!(
+            "{me}: shipcraft pr ended: {}",
+            if refused { "refused" } else { "exit 0" },
+            me = me!()
+        ),
+        format!("{me}: pr #13 {U} at {fixed}", me = me!()),
     ]);
 }
 fn finish(p: &mut Vec<String>, head: &str, ci: &str) {
     p.extend([
-        format!("orq: ci passed at {head}: {ci}"),
-        format!("orq: review approved at {head}: on this machine: APPROVE, Blocking 0 (codex)"),
-        format!("orq: waiting for your merge of PR #13 (shipcraft merge 13, or the button on {U}); orq never merges"),
-        format!("orq: merged {M}"), "orq: done: item 901".into(),
+        format!("{me}: ci passed at {head}: {ci}", me = me!()),
+        format!("{me}: review approved at {head}: on this machine: APPROVE, Blocking 0 (codex)", me = me!()),
+        format!("{me}: waiting for your merge of PR #13 (shipcraft merge 13, or the button on {U}); {me} never merges", me = me!()),
+        format!("{me}: merged {M}", me = me!()), concat!(me!(), ": done: item 901").into(),
     ]);
 }
 fn log_next() -> String {
@@ -285,7 +310,7 @@ fn a_failed_suite_check_opens_a_ci_round_with_githubs_log() {
     let prompt = read(&c, "claude.fix-prompt.1");
     let path = c.project.join(".git/orq/github-ci-4242.log");
     assert!(prompt.contains(&format!("GitHub check suite failed at {g}: {CHECK_URL}\n")));
-    assert!(prompt.contains(&format!("GitHub's CI log of Actions run 4242: {} (its failed steps, as gh run view 4242 --log-failed prints them; read it there; orq does not copy it)", path.display())));
+    assert!(prompt.contains(&format!("GitHub's CI log of Actions run 4242: {} (its failed steps, as gh run view 4242 --log-failed prints them; read it there; {me} does not copy it)", path.display(), me = me!())));
     assert!(!prompt.contains("SECRET_TOKEN"));
     assert_eq!(fs::read_to_string(path).unwrap(), LOG);
     let fix: Vec<Value> = rows(&c)
@@ -326,7 +351,8 @@ fn a_check_not_green_when_shipcraft_gave_up_is_a_ci_failure() {
         assert_eq!(
             text(&out.stderr),
             format!(
-                "orq refused: GitHub CI was not green at {g} on PR #13\nWhy: shipcraft/ci success, suite {state}; orq counts a check that is not green after shipcraft pr as a CI failure, and starts a fix session only for a failed one\nNext: check the checks of PR #13 on {U}, then run shipcraft pr on {BRANCH} again (it waits up to [execution] ci_timeout) and merge it yourself with shipcraft merge 13\n"
+                "{me} refused: GitHub CI was not green at {g} on PR #13\nWhy: shipcraft/ci success, suite {state}; {me} counts a check that is not green after shipcraft pr as a CI failure, and starts a fix session only for a failed one\nNext: check the checks of PR #13 on {U}, then run shipcraft pr on {BRANCH} again (it waits up to [execution] ci_timeout) and merge it yourself with shipcraft merge 13\n",
+                me = me!()
             )
         );
         no_fix(&c);
@@ -348,7 +374,8 @@ fn a_failed_recheck_stops_without_a_fix_session() {
     assert_eq!(
         text(&out.stderr),
         format!(
-            "orq refused: GitHub's shipcraft/ci re-check did not pass on PR #13\nWhy: shipcraft/ci is failure at {g}: {RECHECK_DESC}; with [execution] suite_checks it re-checks the PR's commits (locks, sealed files), which a fix session does not change\nNext: read the GitHub Actions run that posted shipcraft/ci at {g} (gh run list --commit {g}), fix what it reports on {BRANCH} as AGENTS.md says, then run shipcraft pr on {BRANCH} and merge it yourself with shipcraft merge 13\n"
+            "{me} refused: GitHub's shipcraft/ci re-check did not pass on PR #13\nWhy: shipcraft/ci is failure at {g}: {RECHECK_DESC}; with [execution] suite_checks it re-checks the PR's commits (locks, sealed files), which a fix session does not change\nNext: read the GitHub Actions run that posted shipcraft/ci at {g} (gh run list --commit {g}), fix what it reports on {BRANCH} as AGENTS.md says, then run shipcraft pr on {BRANCH} and merge it yourself with shipcraft merge 13\n",
+            me = me!()
         )
     );
     no_fix(&c);
@@ -377,7 +404,8 @@ fn the_ci_cap_in_recheck_mode_points_to_githubs_log() {
     assert_eq!(
         text(&out.stderr),
         format!(
-            "orq refused: item 901 reached its CI round cap on PR #13 (2 failures in a row)\nWhy: GitHub check suite failed at {f}; orq starts no fix session past the cap, and the item waits for a person\nNext: read the failed check's log on GitHub (gh run view 4242 --log-failed) and fix the failure on {BRANCH} as AGENTS.md says, then run shipcraft pr on {BRANCH} and merge it yourself with shipcraft merge 13\n"
+            "{me} refused: item 901 reached its CI round cap on PR #13 (2 failures in a row)\nWhy: GitHub check suite failed at {f}; {me} starts no fix session past the cap, and the item waits for a person\nNext: read the failed check's log on GitHub (gh run view 4242 --log-failed) and fix the failure on {BRANCH} as AGENTS.md says, then run shipcraft pr on {BRANCH} and merge it yourself with shipcraft merge 13\n",
+            me = me!()
         )
     );
     assert_eq!(read(&c, "claude.runs"), "run\nrun\n");
@@ -410,11 +438,15 @@ fn a_failed_check_without_a_log_is_refused() {
         assert_eq!(text(&out.stdout), lines(&p));
         let refusal = if n == 3 {
             format!(
-                "orq refused: no GitHub CI log at {g}\nWhy: GitHub check suite failed at {g}, and no failed check names a GitHub Actions run\n"
+                "{me} refused: no GitHub CI log at {g}\nWhy: GitHub check suite failed at {g}, and no failed check names a GitHub Actions run\n",
+                me = me!()
             )
         } else {
-            "orq refused: gh run view failed\nWhy: exit 1: failed to get run log: log not found\n"
-                .into()
+            concat!(
+                me!(),
+                " refused: gh run view failed\nWhy: exit 1: failed to get run log: log not found\n"
+            )
+            .into()
         };
         assert_eq!(text(&out.stderr), format!("{refusal}{}", log_next()));
         no_fix(&c);
@@ -486,8 +518,9 @@ fn a_failed_check_without_a_log_beside_one_with_a_log_is_refused() {
     assert_eq!(
         text(&out.stderr),
         format!(
-            "orq refused: no GitHub CI log at {g}\nWhy: GitHub check suite failed at {g}, and a failed check names no GitHub Actions run\n{}",
-            log_next()
+            "{me} refused: no GitHub CI log at {g}\nWhy: GitHub check suite failed at {g}, and a failed check names no GitHub Actions run\n{}",
+            log_next(),
+            me = me!()
         )
     );
     no_fix(&c);
@@ -534,14 +567,16 @@ fn a_failed_status_beside_a_failed_actions_run_is_refused() {
     let mut p = prefix(&g, true);
     quoted(&mut p, SUITE_REFUSAL);
     p.push(format!(
-        "orq: ci failed at {g}: GitHub check status-only, suite failed (round 1 of 2)"
+        "{me}: ci failed at {g}: GitHub check status-only, suite failed (round 1 of 2)",
+        me = me!()
     ));
     assert_eq!(text(&out.stdout), lines(&p));
     assert_eq!(
         text(&out.stderr),
         format!(
-            "orq refused: no GitHub CI log at {g}\nWhy: GitHub check status-only, suite failed at {g}, and a failed check names no GitHub Actions run\n{}",
-            log_next()
+            "{me} refused: no GitHub CI log at {g}\nWhy: GitHub check status-only, suite failed at {g}, and a failed check names no GitHub Actions run\n{}",
+            log_next(),
+            me = me!()
         )
     );
     no_fix(&c);

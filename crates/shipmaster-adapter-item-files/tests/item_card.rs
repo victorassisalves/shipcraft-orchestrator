@@ -1,3 +1,5 @@
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -39,10 +41,17 @@ use DiscoveryGap::*;
 use shipmaster_adapter_item_files::ItemFiles;
 use shipmaster_core::{Areas, DiscoveryGap, ItemSource, ItemTexts};
 const P: &str = "docs/items/item-900-t.md";
-const E: &str = "# Item 900: t\n\nArea: cli\n\n## Discovery card\n\n- Problem:\n  - The queue starts an item without a card.\n- Success signal, with fakes:\n  - `orq queue --once` starts only the item with a card.\n\n## Acceptance criteria (countable)\n\n### The planner\n1. A gated item without a card waits.\n9b. A boundary.\n";
+const E: &str = concat!(
+    "# Item 900: t\n\nArea: cli\n\n## Discovery card\n\n- Problem:\n  - The queue starts an item without a card.\n- Success signal, with fakes:\n  - `",
+    me!(),
+    " queue --once` starts only the item with a card.\n\n## Acceptance criteria (countable)\n\n### The planner\n1. A gated item without a card waits.\n9b. A boundary.\n"
+);
 const PROBLEM: &str = "- Problem:\n  - The queue starts an item without a card.\n";
-const SIGNAL: &str =
-    "- Success signal, with fakes:\n  - `orq queue --once` starts only the item with a card.\n";
+const SIGNAL: &str = concat!(
+    "- Success signal, with fakes:\n  - `",
+    me!(),
+    " queue --once` starts only the item with a card.\n"
+);
 fn ordinary() -> Vec<String> {
     vec![
         E.into(),
@@ -51,7 +60,11 @@ fn ordinary() -> Vec<String> {
             "- Problem 1 (the main one). The queue starts it.\n",
             1,
         )
-        .replacen(SIGNAL, "- Success signal: orq starts only it.\n", 1),
+        .replacen(
+            SIGNAL,
+            concat!("- Success signal: ", me!(), " starts only it.\n"),
+            1,
+        ),
     ]
 }
 fn near_misses() -> Vec<(String, Vec<DiscoveryGap>, u32)> {

@@ -1,3 +1,5 @@
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_core::*;
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -364,30 +366,34 @@ fn recovery() -> String {
 }
 fn lane_next() -> String {
     format!(
-        "set aside the session's files (git stash push --include-untracked), then git switch main && git branch -D {BRANCH}, move the item to the behavior lane (drop its Lane: mechanical line, add a ## Frozen interface section, commit it on main) and run orq run again"
+        "set aside the session's files (git stash push --include-untracked), then git switch main && git branch -D {BRANCH}, move the item to the behavior lane (drop its Lane: mechanical line, add a ## Frozen interface section, commit it on main) and run {me} run again",
+        me = me!()
     )
 }
 fn prefix() -> Vec<String> {
     paths(&[
-        "orq: item 901: Fix a word",
-        &format!("orq: branch {BRANCH} created from main"),
-        "orq: mechanical lane: no RED and no lock; the green session makes the change",
-        "orq: green started: claude",
-        "orq: green ended: exit 0",
-        "orq: green committed: mechanical change, no lock",
+        concat!(me!(), ": item 901: Fix a word"),
+        &format!("{me}: branch {BRANCH} created from main", me = me!()),
+        concat!(
+            me!(),
+            ": mechanical lane: no RED and no lock; the green session makes the change"
+        ),
+        concat!(me!(), ": green started: claude"),
+        concat!(me!(), ": green ended: exit 0"),
+        concat!(me!(), ": green committed: mechanical change, no lock"),
     ])
 }
 fn expected() -> Vec<String> {
     let mut p = prefix();
     p.extend(paths(&[
-        "orq: shipcraft pr started: chore: item 901, Fix a word",
-        "orq: shipcraft pr ended: exit 0",
-        &format!("orq: pr #13 {U} at {H}"),
-        &format!("orq: ci passed at {H}: on this machine: CI passed"),
-        &format!("orq: review approved at {H}: on this machine: APPROVE, Blocking 0 (codex)"),
-        &format!("orq: waiting for your merge of PR #13 (shipcraft merge 13, or the button on {U}); orq never merges"),
-        &format!("orq: merged {M}"),
-        "orq: done: item 901",
+        concat!(me!(), ": shipcraft pr started: chore: item 901, Fix a word"),
+        concat!(me!(), ": shipcraft pr ended: exit 0"),
+        &format!("{me}: pr #13 {U} at {H}", me = me!()),
+        &format!("{me}: ci passed at {H}: on this machine: CI passed", me = me!()),
+        &format!("{me}: review approved at {H}: on this machine: APPROVE, Blocking 0 (codex)", me = me!()),
+        &format!("{me}: waiting for your merge of PR #13 (shipcraft merge 13, or the button on {U}); {me} never merges", me = me!()),
+        &format!("{me}: merged {M}", me = me!()),
+        concat!(me!(), ": done: item 901"),
     ]));
     p
 }
@@ -395,7 +401,7 @@ fn err(f: &Fake, what: &str, why: &str, next: &str, label: &str) -> Vec<String> 
     let (r, p) = f.item_run();
     assert_eq!(
         r.unwrap_err(),
-        Refusal::new("orq", what, why, next),
+        Refusal::new(me!(), what, why, next),
         "{label}"
     );
     p
@@ -435,12 +441,15 @@ fn committed_mechanical_uses_green_request_exact_facts_and_merge_result() {
             let p = err(
                 &f,
                 "the green session committed and did not end cleanly (claude, exit 1)",
-                "orq opens a PR for a mechanical change only after a session that exited 0 within its time; no lock shows that its commits hold the whole change",
+                concat!(
+                    me!(),
+                    " opens a PR for a mechanical change only after a session that exited 0 within its time; no lock shows that its commits hold the whole change"
+                ),
                 &recovery(),
                 "exit 1",
             );
             let mut want = prefix()[..5].to_vec();
-            want[4] = "orq: green ended: exit 1".into();
+            want[4] = concat!(me!(), ": green ended: exit 1").into();
             assert_eq!(p, want, "exit 1");
             no_write(&f, "exit 1");
             count(&f, &[("status", 1)], "exit 1");
@@ -491,7 +500,8 @@ fn committed_mechanical_uses_green_request_exact_facts_and_merge_result() {
             [(
                 "chore: item 901, Fix a word".into(),
                 format!(
-                    "Item 901: Fix a word\n\nItem file: {PATH}\nLane: mechanical (AGENTS.md): no RED and no lock; the suite runs once, in shipcraft pr's CI.\nOpened by orq run on {BRANCH}. orq never merges; the owner does (ADR-009).\n"
+                    "Item 901: Fix a word\n\nItem file: {PATH}\nLane: mechanical (AGENTS.md): no RED and no lock; the suite runs once, in shipcraft pr's CI.\nOpened by {me} run on {BRANCH}. {me} never merges; the owner does (ADR-009).\n",
+                    me = me!()
                 )
             )]
         );
@@ -558,7 +568,7 @@ fn files_are_committed_once_and_commit_errors_preserve_contract() {
             let mut want = expected();
             want.insert(
                 5,
-                "orq: commit: chore: mechanical change for item 901".into(),
+                concat!(me!(), ": commit: chore: mechanical change for item 901").into(),
             );
             assert_eq!(p, want, "row b");
             count(
@@ -585,7 +595,7 @@ fn files_are_committed_once_and_commit_errors_preserve_contract() {
                 if n == 1 {
                     e
                 } else {
-                    Refusal::new("orq", "git commit failed", "exit 1: boom", &recovery())
+                    Refusal::new(me!(), "git commit failed", "exit 1: boom", &recovery())
                 },
                 "subcase {n}"
             );
@@ -620,12 +630,12 @@ fn unchanged_session_sanitizes_final_message_and_explains_lane_recovery() {
             &format!("subcase {n}"),
         );
         let mut want = prefix()[..4].to_vec();
-        want.push(format!("orq: green ended: {how}"));
+        want.push(format!("{me}: green ended: {how}", me = me!()));
         if n == 0 {
             want.extend(paths(&[
-                "orq: green final message:",
-                "orq: > line one",
-                "orq: > [2Ktwo",
+                concat!(me!(), ": green final message:"),
+                concat!(me!(), ": > line one"),
+                concat!(me!(), ": > [2Ktwo"),
             ]));
         }
         assert_eq!(p, want, "subcase {n}");
@@ -642,7 +652,11 @@ fn lost_branch_ancestry_partial_changes_and_start_errors_stop_at_first_fact() {
                 f.branches = queue(vec!["main".into(), "main".into()]);
                 (
                     format!("the green session left {BRANCH}: main is checked out"),
-                    "orq reads the mechanical change's facts only on the item's branch".into(),
+                    concat!(
+                        me!(),
+                        " reads the mechanical change's facts only on the item's branch"
+                    )
+                    .into(),
                 )
             }
             1 => {
@@ -658,14 +672,15 @@ fn lost_branch_ancestry_partial_changes_and_start_errors_stop_at_first_fact() {
                 (
                     "the green session left a partial change (claude, exit 0)".into(),
                     format!(
-                        "it committed on {BRANCH} and left 1 changed path(s) uncommitted, and orq cannot tell which belong with its commits"
+                        "it committed on {BRANCH} and left 1 changed path(s) uncommitted, and {me} cannot tell which belong with its commits",
+                        me = me!()
                     ),
                 )
             }
             3 => {
                 f.files();
                 f.green_end(Ok(SessionEnd::new(Some(1), false)));
-                ("the green session left changes and no commit (claude, exit 1)".into(),"orq commits a mechanical change only after a session that exited 0 within its time".into())
+                ("the green session left changes and no commit (claude, exit 1)".into(),concat!(me!(), " commits a mechanical change only after a session that exited 0 within its time").into())
             }
             4 => {
                 f.heads = queue(vec![Err(fail("git rev-parse", "exit 128: boom"))]);
@@ -677,7 +692,7 @@ fn lost_branch_ancestry_partial_changes_and_start_errors_stop_at_first_fact() {
                 }));
                 (
                     "claude is not installed or not on PATH".into(),
-                    "orq run starts claude and could not find it".into(),
+                    concat!(me!(), " run starts claude and could not find it").into(),
                 )
             }
         };
@@ -774,9 +789,9 @@ fn status_empty_diff_dirty_commit_and_shipcraft_files_are_judged_in_order() {
                 ]);
                 if n == 5 {
                     f.green_end(Ok(SessionEnd::new(Some(1), false)));
-                    ("the green session left changes and no commit (claude, exit 1)".into(),"orq commits a mechanical change only after a session that exited 0 within its time".into(),recovery())
+                    ("the green session left changes and no commit (claude, exit 1)".into(),concat!(me!(), " commits a mechanical change only after a session that exited 0 within its time").into(),recovery())
                 } else {
-                    (format!("the green session changed {path}, which orq never commits"),"orq never edits Shipcraft's config or files (ADR-003); a session that must change one commits it itself, under Shipcraft's hook".into(),recovery())
+                    (format!("the green session changed {path}, which {me} never commits", me = me!()),concat!(me!(), " never edits Shipcraft's config or files (ADR-003); a session that must change one commits it itself, under Shipcraft's hook").into(),recovery())
                 }
             }
         };
@@ -788,11 +803,15 @@ fn status_empty_diff_dirty_commit_and_shipcraft_files_are_judged_in_order() {
         let label = format!("subcase {n}");
         let p = err(&f, &what, &why, &next, &label);
         assert!(
-            p.ends_with(&paths(&["orq: green final message:", "orq: > done"])),
+            p.ends_with(&paths(&[
+                concat!(me!(), ": green final message:"),
+                concat!(me!(), ": > done")
+            ])),
             "{label}"
         );
         assert!(
-            !p.iter().any(|s| s.starts_with("orq: green committed")),
+            !p.iter()
+                .any(|s| s.starts_with(concat!(me!(), ": green committed"))),
             "{label}"
         );
         count(
@@ -855,7 +874,10 @@ fn preconditions_match_run_red_and_missing_green_never_reads_git() {
         } else {
             assert_eq!(
                 e.text().lines().next(),
-                Some("orq refused: no green role in .shipcraft.toml [roles]")
+                Some(concat!(
+                    me!(),
+                    " refused: no green role in .shipcraft.toml [roles]"
+                ))
             );
             assert_eq!(f.count("root"), 0);
         }
@@ -947,7 +969,8 @@ fn mechanical_pr_stage_keeps_review_ci_tool_and_closed_pr_refusals() {
                         "shipcraft/review is failure at {H}: on this machine: CHANGES REQUESTED, Blocking 1 (codex)"
                     ),
                     format!(
-                        "read the review on {U} and start a review round on {BRANCH} as AGENTS.md says (only Blocking findings open one: a new RED, then a GREEN), then run shipcraft pr on {BRANCH} and merge it yourself with shipcraft merge 13; orq run does not run review rounds yet"
+                        "read the review on {U} and start a review round on {BRANCH} as AGENTS.md says (only Blocking findings open one: a new RED, then a GREEN), then run shipcraft pr on {BRANCH} and merge it yourself with shipcraft merge 13; {me} run does not run review rounds yet",
+                        me = me!()
                     ),
                 )
             }
@@ -976,7 +999,8 @@ fn mechanical_pr_stage_keeps_review_ci_tool_and_closed_pr_refusals() {
                         "shipcraft/ci is failure at {H}: on this machine: shipcraft ci failed (exit code 1)"
                     ),
                     format!(
-                        "read .git/shipcraft/output/ci.log (Shipcraft's CI log), fix the failure on {BRANCH} as AGENTS.md says (a behavior fix takes a new RED and GREEN), then run shipcraft pr on {BRANCH} and merge it yourself with shipcraft merge 13; orq run does not run fix rounds yet"
+                        "read .git/shipcraft/output/ci.log (Shipcraft's CI log), fix the failure on {BRANCH} as AGENTS.md says (a behavior fix takes a new RED and GREEN), then run shipcraft pr on {BRANCH} and merge it yourself with shipcraft merge 13; {me} run does not run fix rounds yet",
+                        me = me!()
                     ),
                 )
             }
@@ -986,7 +1010,8 @@ fn mechanical_pr_stage_keeps_review_ci_tool_and_closed_pr_refusals() {
                     "PR #13 was closed without a merge".into(),
                     "gh pr view 13 says CLOSED and gives no merge commit".into(),
                     format!(
-                        "reopen it at {U} and merge it yourself with shipcraft merge 13, or start the item over as AGENTS.md says; orq run does not resume"
+                        "reopen it at {U} and merge it yourself with shipcraft merge 13, or start the item over as AGENTS.md says; {me} run does not resume",
+                        me = me!()
                     ),
                 )
             }
@@ -1002,12 +1027,15 @@ fn mechanical_pr_stage_keeps_review_ci_tool_and_closed_pr_refusals() {
         if n == 0 {
             let mut want = expected()[..7].to_vec();
             want.extend(paths(&[
-                "orq: shipcraft pr ended: refused",
-                &format!("orq: pr #13 {U} at {H}"),
-                &format!("orq: ci passed at {H}: on this machine: CI passed"),
-                "orq: shipcraft pr refused:",
+                concat!(me!(), ": shipcraft pr ended: refused"),
+                &format!("{me}: pr #13 {U} at {H}", me = me!()),
+                &format!(
+                    "{me}: ci passed at {H}: on this machine: CI passed",
+                    me = me!()
+                ),
+                concat!(me!(), ": shipcraft pr refused:"),
             ]));
-            want.extend(C.lines().map(|s| format!("orq: > {s}")));
+            want.extend(C.lines().map(|s| format!("{me}: > {s}", me = me!())));
             assert_eq!(p, want, "{label}");
         }
         if n == 1 {
@@ -1025,7 +1053,8 @@ fn mechanical_pr_stage_keeps_review_ci_tool_and_closed_pr_refusals() {
 }
 fn prompt_text(id: &str, title: &str, path: &str) -> String {
     format!(
-        "You are the MECHANICAL session. Make the change the item file asks for, on AGENTS.md's mechanical lane: no RED, no GREEN and no lock.\n\nItem {id}: {title}\nItem file: {path}\n\nCommit the change on the checked-out branch once the tests it affects pass in one run (AGENTS.md). If you cannot commit (for example in a sandbox that denies writes under .git), leave the change in the working tree and exit; orq commits it.\nNever run shipcraft red and never write under .shipcraft/locks/. If the change turns out to change behavior, undo every edit so the working tree is as you found it, commit nothing, and say why.\nNever push, never run shipcraft pr or shipcraft merge, and open no PR: orq does that after you.\n\nNo frozen interface: the mechanical lane changes no behavior.\n\nEnvironment variables (names only): none\nDo this change only, and start no other session."
+        "You are the MECHANICAL session. Make the change the item file asks for, on AGENTS.md's mechanical lane: no RED, no GREEN and no lock.\n\nItem {id}: {title}\nItem file: {path}\n\nCommit the change on the checked-out branch once the tests it affects pass in one run (AGENTS.md). If you cannot commit (for example in a sandbox that denies writes under .git), leave the change in the working tree and exit; {me} commits it.\nNever run shipcraft red and never write under .shipcraft/locks/. If the change turns out to change behavior, undo every edit so the working tree is as you found it, commit nothing, and say why.\nNever push, never run shipcraft pr or shipcraft merge, and open no PR: {me} does that after you.\n\nNo frozen interface: the mechanical lane changes no behavior.\n\nEnvironment variables (names only): none\nDo this change only, and start no other session.",
+        me = me!()
     )
 }
 #[test] // AC 10 (two scenarios)
@@ -1078,7 +1107,10 @@ fn a_timed_out_shipcraft_pr_is_not_read_as_its_refusal() {
     });
     let (r, p) = f.pr_run();
     let r = r.unwrap_err();
-    assert_eq!(r.text(), Refusal::new("orq", "shipcraft pr failed", "timed out after 3600 s: pushing", &format!("check gh pr view {branch} (shipcraft pr may have pushed the branch and opened its PR), fix what failed, then run shipcraft pr on {branch} again and merge the PR yourself")).text());
-    assert!(!p.iter().any(|s| s == "orq: shipcraft pr ended: refused"));
+    assert_eq!(r.text(), Refusal::new(me!(), "shipcraft pr failed", "timed out after 3600 s: pushing", &format!("check gh pr view {branch} (shipcraft pr may have pushed the branch and opened its PR), fix what failed, then run shipcraft pr on {branch} again and merge the PR yourself")).text());
+    assert!(
+        !p.iter()
+            .any(|s| s == concat!(me!(), ": shipcraft pr ended: refused"))
+    );
     assert_eq!(r.code(), "command_deadline");
 }

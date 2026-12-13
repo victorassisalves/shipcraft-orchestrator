@@ -1,3 +1,5 @@
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_adapter_notify::{CommandNotifier, NOTIFY_TIMEOUT};
 use shipmaster_core::{Notice, NoticeKind, Notifier, Sha, ToolError};
 use std::fs;
@@ -207,8 +209,9 @@ fn timeout_reaps_program_and_its_recorded_background_child() {
     assert_eq!(
         result,
         Err(failed(format!(
-            "{} did not end within 2000 ms; orq killed its process group",
-            p.display()
+            "{} did not end within 2000 ms; {me} killed its process group",
+            p.display(),
+            me = me!()
         )))
     );
     assert!(c.path("ready").exists());
@@ -235,11 +238,11 @@ fn stop_kills_the_running_group_and_prevents_every_later_spawn() {
     let result = worker.join().expect("notify thread");
     assert!(ready, "program did not become ready");
     assert!(start.elapsed() < Duration::from_secs(5));
-    assert_eq!(result, Err(failed("orq is stopping")));
+    assert_eq!(result, Err(failed(concat!(me!(), " is stopping"))));
     c.gone();
     fs::remove_file(c.path("ready")).unwrap();
     let start = Instant::now();
-    assert_eq!(n2.notify(&n()), Err(failed("orq is stopping")));
+    assert_eq!(n2.notify(&n()), Err(failed(concat!(me!(), " is stopping"))));
     assert!(start.elapsed() < Duration::from_secs(1));
     assert!(!c.path("ready").exists());
 }

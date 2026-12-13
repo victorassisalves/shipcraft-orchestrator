@@ -1,4 +1,6 @@
 #![allow(dead_code)] // Helpers copied unchanged from run_item.rs.
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_core::*;
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -365,30 +367,34 @@ fn recovery() -> String {
 }
 fn lane_next() -> String {
     format!(
-        "set aside the session's files (git stash push --include-untracked), then git switch main && git branch -D {BRANCH}, move the item to the behavior lane (drop its Lane: mechanical line, add a ## Frozen interface section, commit it on main) and run orq run again"
+        "set aside the session's files (git stash push --include-untracked), then git switch main && git branch -D {BRANCH}, move the item to the behavior lane (drop its Lane: mechanical line, add a ## Frozen interface section, commit it on main) and run {me} run again",
+        me = me!()
     )
 }
 fn prefix() -> Vec<String> {
     paths(&[
-        "orq: item 901: Fix a word",
-        &format!("orq: branch {BRANCH} created from main"),
-        "orq: mechanical lane: no RED and no lock; the green session makes the change",
-        "orq: green started: claude",
-        "orq: green ended: exit 0",
-        "orq: green committed: mechanical change, no lock",
+        concat!(me!(), ": item 901: Fix a word"),
+        &format!("{me}: branch {BRANCH} created from main", me = me!()),
+        concat!(
+            me!(),
+            ": mechanical lane: no RED and no lock; the green session makes the change"
+        ),
+        concat!(me!(), ": green started: claude"),
+        concat!(me!(), ": green ended: exit 0"),
+        concat!(me!(), ": green committed: mechanical change, no lock"),
     ])
 }
 fn expected() -> Vec<String> {
     let mut p = prefix();
     p.extend(paths(&[
-        "orq: shipcraft pr started: chore: item 901, Fix a word",
-        "orq: shipcraft pr ended: exit 0",
-        &format!("orq: pr #13 {U} at {H}"),
-        &format!("orq: ci passed at {H}: on this machine: CI passed"),
-        &format!("orq: review approved at {H}: on this machine: APPROVE, Blocking 0 (codex)"),
-        &format!("orq: waiting for your merge of PR #13 (shipcraft merge 13, or the button on {U}); orq never merges"),
-        &format!("orq: merged {M}"),
-        "orq: done: item 901",
+        concat!(me!(), ": shipcraft pr started: chore: item 901, Fix a word"),
+        concat!(me!(), ": shipcraft pr ended: exit 0"),
+        &format!("{me}: pr #13 {U} at {H}", me = me!()),
+        &format!("{me}: ci passed at {H}: on this machine: CI passed", me = me!()),
+        &format!("{me}: review approved at {H}: on this machine: APPROVE, Blocking 0 (codex)", me = me!()),
+        &format!("{me}: waiting for your merge of PR #13 (shipcraft merge 13, or the button on {U}); {me} never merges", me = me!()),
+        &format!("{me}: merged {M}", me = me!()),
+        concat!(me!(), ": done: item 901"),
     ]));
     p
 }
@@ -396,7 +402,7 @@ fn err(f: &Fake, what: &str, why: &str, next: &str, label: &str) -> Vec<String> 
     let (r, p) = f.item_run();
     assert_eq!(
         r.unwrap_err(),
-        Refusal::new("orq", what, why, next),
+        Refusal::new(me!(), what, why, next),
         "{label}"
     );
     p
@@ -731,7 +737,10 @@ fn interrupted(row: &JournalRow, n: u64) -> JournalRow {
     JournalRow::End(AttemptEnd::interrupted(start, t(n)))
 }
 fn notice(phase: &str, n: u32, id: &str) -> String {
-    format!("orq: journal: {phase} attempt {n} of item {id} was left open; recorded as interrupted")
+    format!(
+        "{me}: journal: {phase} attempt {n} of item {id} was left open; recorded as interrupted",
+        me = me!()
+    )
 }
 fn only_old(calls: Vec<String>) -> Vec<String> {
     calls
@@ -869,7 +878,7 @@ fn closes_open_attempts_after_checkout_before_briefs_or_branch_creation() {
                 assert_eq!(
                     r.unwrap_err(),
                     Refusal::new(
-                        "orq",
+                        me!(),
                         "journal append failed",
                         "cannot write X: boom",
                         "fix what journal append reported, then run again"
@@ -989,13 +998,18 @@ fn repeated_dirty_resume_closes_once_and_live_probe_writes_nothing() {
 }
 fn live_refusal() -> Refusal {
     Refusal::new(
-        "orq",
-        "a session of an earlier orq run may still run (process group 4242)",
+        me!(),
+        concat!(
+            "a session of an earlier ",
+            me!(),
+            " run may still run (process group 4242)"
+        ),
         &format!(
             "that run ended without stopping its session (for example kill -9), and the session may still change the checkout; {F} names the group"
         ),
         &format!(
-            "check it with pgrep -l -g 4242; once it has ended, or after you stop it with kill -TERM -- -4242, run orq run again; if pgrep lists no agent session there (the number was reused), empty {F} first"
+            "check it with pgrep -l -g 4242; once it has ended, or after you stop it with kill -TERM -- -4242, run {me} run again; if pgrep lists no agent session there (the number was reused), empty {F} first",
+            me = me!()
         ),
     )
 }
@@ -1016,7 +1030,7 @@ fn probe_live_and_error_refuse_before_root_without_appending() {
                 live_refusal()
             } else {
                 Refusal::new(
-                    "orq",
+                    me!(),
                     "session file failed",
                     "cannot read X: boom",
                     "fix what session file reported, then run again",
@@ -1051,11 +1065,12 @@ fn checkout_existing_branch_requires_switch_and_other_branch_keeps_refusal() {
             assert_eq!(
                 r.unwrap_err(),
                 Refusal::new(
-                    "orq",
+                    me!(),
                     &format!("branch {BRANCH} already exists, and main is checked out"),
-                    "orq run resumes an item only on its own branch",
+                    concat!(me!(), " run resumes an item only on its own branch"),
                     &format!(
-                        "git switch {BRANCH}, then run orq run again; or start over with git branch -D {BRANCH} (this drops any commit on it)"
+                        "git switch {BRANCH}, then run {me} run again; or start over with git branch -D {BRANCH} (this drops any commit on it)",
+                        me = me!()
                     )
                 )
             );
@@ -1088,8 +1103,8 @@ fn resumed_red_rebuilds_item_without_creating_branch_and_numbers_attempt_two() {
     same_result(r, rr);
     let mut want = vec![
         notice("red", 1, "002"),
-        "orq: item 002: A title".into(),
-        format!("orq: resuming item 002 at red on {B}"),
+        concat!(me!(), ": item 002: A title").into(),
+        format!("{me}: resuming item 002 at red on {B}", me = me!()),
     ];
     want.extend(pp[2..].iter().cloned());
     assert_eq!(p, want);
@@ -1147,7 +1162,7 @@ fn resumed_red_rebuilds_item_without_creating_branch_and_numbers_attempt_two() {
             "changed_by_head"
         ])
     );
-    assert!(begin + 3 < at(&calls, "orq: item 002: A title", 0));
+    assert!(begin + 3 < at(&calls, concat!(me!(), ": item 002: A title"), 0));
     requests_in_git_dir(&f);
     j.released();
 }
@@ -1179,12 +1194,12 @@ fn resumed_green_uses_red_head_next_attempt_and_current_vendor() {
         same_result(r, rr);
         let mut want = vec![
             notice(if n == 1 { "green" } else { "red" }, 1, "002"),
-            "orq: item 002: A title".into(),
-            format!("orq: resuming item 002 at green on {B}"),
+            concat!(me!(), ": item 002: A title").into(),
+            format!("{me}: resuming item 002 at green on {B}", me = me!()),
         ];
         let i = pp
             .iter()
-            .position(|s| s.starts_with("orq: green started:"))
+            .position(|s| s.starts_with(concat!(me!(), ": green started:")))
             .unwrap();
         want.extend(pp[i..].iter().cloned());
         assert_eq!(p, want, "subcase {n}");
@@ -1266,17 +1281,25 @@ fn resumed_pr_reuses_lookup_handles_merged_and_mechanical_without_sessions() {
         let old = if f_lane { mechanical() } else { behavior(0) };
         let (rr, pp) = JournalFake::new(&old).run();
         let mut want = vec![
-            format!("orq: item {}: {}", f.spec.id(), f.spec.title()),
-            format!("orq: resuming item {} at pr on {}", f.spec.id(), f.branch()),
+            format!("{me}: item {}: {}", f.spec.id(), f.spec.title(), me = me!()),
+            format!(
+                "{me}: resuming item {} at pr on {}",
+                f.spec.id(),
+                f.branch(),
+                me = me!()
+            ),
         ];
         if n == 4 {
             let e = r.unwrap_err();
             assert_eq!(
                 e,
                 Refusal::new(
-                    "orq",
+                    me!(),
                     &format!("PR #13 for {B} is closed, not open"),
-                    "orq waits for the merge only on an open PR whose CI and review it read",
+                    concat!(
+                        me!(),
+                        " waits for the merge only on an open PR whose CI and review it read"
+                    ),
                     &format!(
                         "check gh pr view {B} (shipcraft pr may have pushed the branch and opened its PR), fix what failed, then run shipcraft pr on {B} again and merge the PR yourself"
                     )
@@ -1288,7 +1311,7 @@ fn resumed_pr_reuses_lookup_handles_merged_and_mechanical_without_sessions() {
             let offset = match n {
                 0 | 5 => pp
                     .iter()
-                    .position(|s| s.starts_with("orq: shipcraft pr started:"))
+                    .position(|s| s.starts_with(concat!(me!(), ": shipcraft pr started:")))
                     .unwrap(),
                 1 => pp.len() - 6,
                 2 => pp.len() - 2,
@@ -1386,10 +1409,13 @@ fn refused_decisions_start_nothing_and_clean_mechanical_resume_runs_session() {
             let (rr, pp) = JournalFake::new(&old).run();
             same_result(r, rr);
             let mut want = vec![
-                "orq: item 901: Fix a word".into(),
-                format!("orq: resuming item 901 at green on {BRANCH}"),
-                "orq: mechanical lane: no RED and no lock; the green session makes the change"
-                    .into(),
+                concat!(me!(), ": item 901: Fix a word").into(),
+                format!("{me}: resuming item 901 at green on {BRANCH}", me = me!()),
+                concat!(
+                    me!(),
+                    ": mechanical lane: no RED and no lock; the green session makes the change"
+                )
+                .into(),
             ];
             want.extend(pp[3..].iter().cloned());
             assert_eq!(p, want);

@@ -1,4 +1,6 @@
 //! Item 024's plain values and object-safe source (passing control).
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_core::*;
 use std::path::{Path, PathBuf};
 
@@ -31,7 +33,7 @@ fn queue_values_keep_arguments_and_the_port_accepts_a_test_source() {
     assert_eq!(s.limits(), QueueLimits::new(3, 1, 2));
     assert_eq!(s.flags(), ["--pack", "--ci-cap=3"]);
     assert_eq!(s.clone(), s);
-    let refusal = Refusal::new("orq", "w", "y", "n");
+    let refusal = Refusal::new(me!(), "w", "y", "n");
     let r = QueueRefused::new(refusal.clone(), Some(b"ab"));
     assert_eq!(r.refusal(), &refusal);
     assert_eq!(r.content(), Some(b"ab".as_slice()));
@@ -43,7 +45,7 @@ fn queue_values_keep_arguments_and_the_port_accepts_a_test_source() {
     impl QueueSource for Source {
         fn read(&self, file: &Path) -> Result<QueueSpec, QueueRefused> {
             Err(QueueRefused::new(
-                Refusal::new("orq", &file.display().to_string(), "w", "n"),
+                Refusal::new(me!(), &file.display().to_string(), "w", "n"),
                 None,
             ))
         }

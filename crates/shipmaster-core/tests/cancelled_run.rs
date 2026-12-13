@@ -1,4 +1,6 @@
 #![allow(dead_code)] // Helpers copied unchanged from run_item.rs.
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_core::*;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -415,30 +417,34 @@ fn recovery() -> String {
 }
 fn lane_next() -> String {
     format!(
-        "set aside the session's files (git stash push --include-untracked), then git switch main && git branch -D {BRANCH}, move the item to the behavior lane (drop its Lane: mechanical line, add a ## Frozen interface section, commit it on main) and run orq run again"
+        "set aside the session's files (git stash push --include-untracked), then git switch main && git branch -D {BRANCH}, move the item to the behavior lane (drop its Lane: mechanical line, add a ## Frozen interface section, commit it on main) and run {me} run again",
+        me = me!()
     )
 }
 fn prefix() -> Vec<String> {
     paths(&[
-        "orq: item 901: Fix a word",
-        &format!("orq: branch {BRANCH} created from main"),
-        "orq: mechanical lane: no RED and no lock; the green session makes the change",
-        "orq: green started: claude",
-        "orq: green ended: exit 0",
-        "orq: green committed: mechanical change, no lock",
+        concat!(me!(), ": item 901: Fix a word"),
+        &format!("{me}: branch {BRANCH} created from main", me = me!()),
+        concat!(
+            me!(),
+            ": mechanical lane: no RED and no lock; the green session makes the change"
+        ),
+        concat!(me!(), ": green started: claude"),
+        concat!(me!(), ": green ended: exit 0"),
+        concat!(me!(), ": green committed: mechanical change, no lock"),
     ])
 }
 fn expected() -> Vec<String> {
     let mut p = prefix();
     p.extend(paths(&[
-        "orq: shipcraft pr started: chore: item 901, Fix a word",
-        "orq: shipcraft pr ended: exit 0",
-        &format!("orq: pr #13 {U} at {H}"),
-        &format!("orq: ci passed at {H}: on this machine: CI passed"),
-        &format!("orq: review approved at {H}: on this machine: APPROVE, Blocking 0 (codex)"),
-        &format!("orq: waiting for your merge of PR #13 (shipcraft merge 13, or the button on {U}); orq never merges"),
-        &format!("orq: merged {M}"),
-        "orq: done: item 901",
+        concat!(me!(), ": shipcraft pr started: chore: item 901, Fix a word"),
+        concat!(me!(), ": shipcraft pr ended: exit 0"),
+        &format!("{me}: pr #13 {U} at {H}", me = me!()),
+        &format!("{me}: ci passed at {H}: on this machine: CI passed", me = me!()),
+        &format!("{me}: review approved at {H}: on this machine: APPROVE, Blocking 0 (codex)", me = me!()),
+        &format!("{me}: waiting for your merge of PR #13 (shipcraft merge 13, or the button on {U}); {me} never merges", me = me!()),
+        &format!("{me}: merged {M}", me = me!()),
+        concat!(me!(), ": done: item 901"),
     ]));
     p
 }
@@ -446,7 +452,7 @@ fn err(f: &Fake, what: &str, why: &str, next: &str, label: &str) -> Vec<String> 
     let (r, p) = f.item_run();
     assert_eq!(
         r.unwrap_err(),
-        Refusal::new("orq", what, why, next),
+        Refusal::new(me!(), what, why, next),
         "{label}"
     );
     p
@@ -611,7 +617,7 @@ mod worktree {
         )
     }
     fn refusal() -> Refusal {
-        Refusal::new("orq", "inner", "inner why", "inner next")
+        Refusal::new(me!(), "inner", "inner why", "inner next")
     }
     fn fail(what: &str, detail: &str) -> ToolError {
         ToolError::Failed {
@@ -794,7 +800,7 @@ mod worktree {
                 r.base(),
                 r.isolated()
             ));
-            progress("orq: inner");
+            progress(concat!(me!(), ": inner"));
             self.cancelled.set(true);
             pop(&self.runs)
         }
@@ -813,8 +819,9 @@ mod worktree {
             format!("holds:{}:{IP}", if existing { B } else { "main" }),
             format!("add:{W}:{B}:{}", if existing { "-" } else { "main" }),
             format!(
-                "say:orq: worktree {W} created for {B}{}",
-                if existing { "" } else { " from main" }
+                "say:{me}: worktree {W} created for {B}{}",
+                if existing { "" } else { " from main" },
+                me = me!()
             ),
             "list".into(),
         ]);
@@ -822,11 +829,14 @@ mod worktree {
         v
     }
     fn inner() -> Vec<String> {
-        vec![format!("run:{W}:002:main:true"), "say:orq: inner".into()]
+        vec![
+            format!("run:{W}:002:main:true"),
+            concat!("say:", me!(), ": inner").into(),
+        ]
     }
     fn reused() -> Vec<String> {
         let mut v = start();
-        v.push(format!("say:orq: worktree {W} reused for {B}"));
+        v.push(format!("say:{me}: worktree {W} reused for {B}", me = me!()));
         v.extend(inner());
         v
     }
@@ -845,12 +855,13 @@ mod worktree {
             "list".into(),
             format!("remove:{W}"),
             "release".into(),
-            format!("say:orq: worktree {W} removed; {B} stays"),
+            format!("say:{me}: worktree {W} removed; {B} stays", me = me!()),
         ]
     }
     fn kept() -> String {
         format!(
-            "say:orq: worktree {W} kept for {B}; run the Next line's commands in {W} (git switch main fails there), then go on with orq run {P} 002 --worktree; to start over, once no orq run or session uses it: git worktree remove {W} && git branch -D {B} (this drops every commit on {B})"
+            "say:{me}: worktree {W} kept for {B}; run the Next line's commands in {W} (git switch main fails there), then go on with {me} run {P} 002 --worktree; to start over, once no {me} run or session uses it: git worktree remove {W} && git branch -D {B} (this drops every commit on {B})",
+            me = me!()
         )
     }
     fn join(parts: Vec<Vec<String>>) -> Vec<String> {

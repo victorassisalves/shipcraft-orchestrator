@@ -1,3 +1,5 @@
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_core::*;
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -271,7 +273,7 @@ fn first(f: &Fake, want: &str) -> (Refusal, Vec<String>) {
     assert_eq!(e.text().lines().count(), 3, "{want}");
     assert_eq!(
         e.text().lines().next(),
-        Some(format!("orq refused: {want}").as_str()),
+        Some(format!("{me} refused: {want}", me = me!()).as_str()),
         "{want}"
     );
     (e, p)
@@ -290,23 +292,32 @@ fn red_only(f: &Fake, label: &str) {
 }
 fn expected(files: bool) -> Vec<String> {
     let mut p = vec![
-        "orq: item 002: A title".into(),
-        format!("orq: branch {BRANCH} created from main"),
-        format!("orq: red started: {}", codex()),
-        "orq: red ended: exit 0".into(),
-        format!("orq: shipcraft red: locked {LOCK}"),
-        "orq: commit: test: RED for item 002".into(),
-        format!("orq: red committed: lock {LOCK}"),
-        "orq: green started: claude".into(),
-        "orq: green ended: exit 0".into(),
+        concat!(me!(), ": item 002: A title").into(),
+        format!("{me}: branch {BRANCH} created from main", me = me!()),
+        format!("{me}: red started: {}", codex(), me = me!()),
+        concat!(me!(), ": red ended: exit 0").into(),
+        format!("{me}: shipcraft red: locked {LOCK}", me = me!()),
+        concat!(me!(), ": commit: test: RED for item 002").into(),
+        format!("{me}: red committed: lock {LOCK}", me = me!()),
+        concat!(me!(), ": green started: claude").into(),
+        concat!(me!(), ": green ended: exit 0").into(),
     ];
     if files {
-        p.push("orq: commit: feat: GREEN for item 002".into());
+        p.push(concat!(me!(), ": commit: feat: GREEN for item 002").into());
     }
     p.extend([
-        format!("orq: green committed: lock {LOCK} closed"),
-        "orq: stopped at pr: orq run opens the PR in a later version".into(),
-        format!("orq: next: run shipcraft pr on {BRANCH} to open the PR"),
+        format!("{me}: green committed: lock {LOCK} closed", me = me!()),
+        concat!(
+            me!(),
+            ": stopped at pr: ",
+            me!(),
+            " run opens the PR in a later version"
+        )
+        .into(),
+        format!(
+            "{me}: next: run shipcraft pr on {BRANCH} to open the PR",
+            me = me!()
+        ),
     ]);
     p
 }
@@ -425,7 +436,11 @@ fn missing_green_brief_and_mechanical_lane_refuse_before_branch() {
             "no GREEN brief (.shipcraft/briefs/green.md)"
         } else {
             f.spec = ItemSpec::new("002", "A title", Lane::Mechanical, None).with_path(PATH);
-            "item 002 is on the mechanical lane, which orq run does not take yet"
+            concat!(
+                "item 002 is on the mechanical lane, which ",
+                me!(),
+                " run does not take yet"
+            )
         };
         let (_, p) = first(&f, want);
         assert!(p.is_empty(), "subcase {n}");
@@ -458,8 +473,9 @@ fn green_start_errors_preserve_refusal_and_stop_before_end() {
             assert_eq!(
                 got.text(),
                 format!(
-                    "orq refused: claude is not installed or not on PATH\nWhy: orq run starts claude and could not find it\n{}",
-                    recovery()
+                    "{me} refused: claude is not installed or not on PATH\nWhy: {me} run starts claude and could not find it\n{}",
+                    recovery(),
+                    me = me!()
                 ),
                 "subcase {n}"
             );
@@ -468,7 +484,7 @@ fn green_start_errors_preserve_refusal_and_stop_before_end() {
         }
         assert_eq!(
             p.last().map(String::as_str),
-            Some("orq: green started: claude"),
+            Some(concat!(me!(), ": green started: claude")),
             "subcase {n}"
         );
         red_only(&f, &format!("subcase {n}"));
@@ -517,19 +533,19 @@ fn unchanged_green_reports_sanitized_final_message_timeout_and_signal() {
             assert_eq!(
                 &p[p.len() - 6..],
                 paths(&[
-                    "orq: green ended: exit 0",
-                    "orq: green final message:",
-                    "orq: > line one",
-                    "orq: >",
-                    "orq: > linethree",
-                    "orq: > ab[2Kc\td"
+                    concat!(me!(), ": green ended: exit 0"),
+                    concat!(me!(), ": green final message:"),
+                    concat!(me!(), ": > line one"),
+                    concat!(me!(), ": >"),
+                    concat!(me!(), ": > linethree"),
+                    concat!(me!(), ": > ab[2Kc\td")
                 ]),
                 "subcase {n}"
             );
         } else {
             assert_eq!(
                 p.last(),
-                Some(&format!("orq: green ended: {how}")),
+                Some(&format!("{me}: green ended: {how}", me = me!())),
                 "subcase {n}"
             );
             assert!(
@@ -562,7 +578,10 @@ fn partial_failed_and_lock_edit_green_never_stage() {
                     vec![],
                     paths(&[LOCK, "src/lib.rs"]),
                 ]);
-                format!("the green session changed {LOCK}, which orq never commits")
+                format!(
+                    "the green session changed {LOCK}, which {me} never commits",
+                    me = me!()
+                )
             }
         };
         let (e, _) = first(&f, &want);
@@ -570,9 +589,11 @@ fn partial_failed_and_lock_edit_green_never_stage() {
         if n == 1 {
             assert_eq!(
                 e.text().lines().nth(1),
-                Some(
-                    "Why: orq commits a GREEN's files only after a session that exited 0 within its time"
-                )
+                Some(concat!(
+                    "Why: ",
+                    me!(),
+                    " commits a GREEN's files only after a session that exited 0 within its time"
+                ))
             );
         }
         red_only(&f, &format!("subcase {n}"));
@@ -609,7 +630,8 @@ fn switched_rewritten_and_unreadable_red_head_stop_at_first_failed_fact() {
         if n == 2 {
             assert_eq!(f.count("run"), 1, "subcase {n}");
             assert!(
-                !p.iter().any(|s| s.starts_with("orq: green started")),
+                !p.iter()
+                    .any(|s| s.starts_with(concat!(me!(), ": green started"))),
                 "subcase {n}"
             );
         }
@@ -664,7 +686,8 @@ fn closed_fact(indices: &[usize]) {
         }
         let (e, p) = first(&f, &want);
         assert!(
-            !p.iter().any(|s| s.starts_with("orq: green committed")),
+            !p.iter()
+                .any(|s| s.starts_with(concat!(me!(), ": green committed"))),
             "subcase {n}"
         );
         assert_eq!(
@@ -687,10 +710,10 @@ fn closed_fact(indices: &[usize]) {
             );
         }
         if n == 1 {
-            assert_eq!(e.text().lines().nth(2),Some(format!("Next: HEAD is orq's commit feat: GREEN for item 002 with the green session's files; if the session reported a wrong test, undo that commit with git reset --soft HEAD~1 and repair the test as AGENTS.md says, otherwise fix the code on {BRANCH} and commit again").as_str()),"subcase {n}");
+            assert_eq!(e.text().lines().nth(2),Some(format!("Next: HEAD is {me}'s commit feat: GREEN for item 002 with the green session's files; if the session reported a wrong test, undo that commit with git reset --soft HEAD~1 and repair the test as AGENTS.md says, otherwise fix the code on {BRANCH} and commit again", me = me!()).as_str()),"subcase {n}");
             assert_eq!(
                 p.last().map(String::as_str),
-                Some("orq: commit: feat: GREEN for item 002"),
+                Some(concat!(me!(), ": commit: feat: GREEN for item 002")),
                 "subcase {n}"
             );
         } else {
@@ -700,9 +723,9 @@ fn closed_fact(indices: &[usize]) {
             assert_eq!(
                 &p[p.len() - 3..],
                 paths(&[
-                    "orq: green ended: exit 0",
-                    "orq: green final message:",
-                    "orq: > done"
+                    concat!(me!(), ": green ended: exit 0"),
+                    concat!(me!(), ": green final message:"),
+                    concat!(me!(), ": > done")
                 ])
             );
         }
@@ -747,15 +770,16 @@ fn green_commit_hook_refusal_and_failure_pass_through_without_fact() {
             assert_eq!(
                 got.text(),
                 format!(
-                    "orq refused: git commit failed\nWhy: exit 1: boom\n{}",
-                    recovery()
+                    "{me} refused: git commit failed\nWhy: exit 1: boom\n{}",
+                    recovery(),
+                    me = me!()
                 ),
                 "subcase {n}"
             );
         }
         assert!(
             !p.iter()
-                .any(|s| s == "orq: commit: feat: GREEN for item 002"),
+                .any(|s| s == concat!(me!(), ": commit: feat: GREEN for item 002")),
             "subcase {n}"
         );
         assert_eq!(f.count("status"), 2, "subcase {n}");
@@ -798,7 +822,8 @@ fn inherited_red_refusals_match_run_red_without_starting_green() {
         let (got, p) = f.run();
         assert_eq!(got.unwrap_err(), red, "subcase {n}");
         assert!(
-            !p.iter().any(|s| s.starts_with("orq: green started")),
+            !p.iter()
+                .any(|s| s.starts_with(concat!(me!(), ": green started"))),
             "subcase {n}"
         );
         assert!(f.count("run") <= 1, "subcase {n}");

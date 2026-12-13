@@ -1,4 +1,6 @@
 #![allow(dead_code)] // Setup copied from run_pr.rs.
+include!("fixtures/me.rs");
+
 #[allow(dead_code)]
 #[path = "fixtures/run_support.rs"]
 mod support;
@@ -8,7 +10,7 @@ use std::path::Path;
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 use support::*;
-const BIN: &str = env!("CARGO_BIN_EXE_orq");
+const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
 const ITEM: &str = "docs/items/item-002-rounds-and-sha.md";
 const BRANCH: &str = "item/002-rounds-and-sha";
 const LOCK: &str = ".shipcraft/locks/66a3beb6a1da.json";
@@ -231,32 +233,42 @@ fn invoke(c: &Case) -> Output {
 }
 fn base_lines() -> Vec<String> {
     vec![
-        format!("orq: item 002: {TITLE}"),
-        format!("orq: branch {BRANCH} created from main"),
-        "orq: red started: codex (gpt-6.1-sol, effort medium)".into(),
-        "orq: red ended: exit 0".into(),
-        format!("orq: shipcraft red: locked {LOCK}"),
-        "orq: commit: test: RED for item 002".into(),
-        format!("orq: red committed: lock {LOCK}"),
-        "orq: green started: claude".into(),
-        "orq: green ended: exit 0".into(),
-        format!("orq: green committed: lock {LOCK} closed"),
-        format!("orq: shipcraft pr started: feat: item 002, {TITLE}"),
+        format!("{me}: item 002: {TITLE}", me = me!()),
+        format!("{me}: branch {BRANCH} created from main", me = me!()),
+        concat!(me!(), ": red started: codex (gpt-6.1-sol, effort medium)").into(),
+        concat!(me!(), ": red ended: exit 0").into(),
+        format!("{me}: shipcraft red: locked {LOCK}", me = me!()),
+        concat!(me!(), ": commit: test: RED for item 002").into(),
+        format!("{me}: red committed: lock {LOCK}", me = me!()),
+        concat!(me!(), ": green started: claude").into(),
+        concat!(me!(), ": green ended: exit 0").into(),
+        format!("{me}: green committed: lock {LOCK} closed", me = me!()),
+        format!(
+            "{me}: shipcraft pr started: feat: item 002, {TITLE}",
+            me = me!()
+        ),
     ]
 }
 fn waiting() -> String {
     format!(
-        "orq: waiting for your merge of PR #13 (shipcraft merge 13, or the button on {U}); orq never merges"
+        "{me}: waiting for your merge of PR #13 (shipcraft merge 13, or the button on {U}); {me} never merges",
+        me = me!()
     )
 }
 fn approved(c: &Case) -> Vec<String> {
     let g = c.git(&["rev-parse", "HEAD"]);
     let mut p = base_lines();
     p.extend([
-        "orq: shipcraft pr ended: exit 0".into(),
-        format!("orq: pr #13 {U} at {g}"),
-        format!("orq: ci passed at {g}: on this machine: CI passed"),
-        format!("orq: review approved at {g}: on this machine: APPROVE, Blocking 0 (codex)"),
+        concat!(me!(), ": shipcraft pr ended: exit 0").into(),
+        format!("{me}: pr #13 {U} at {g}", me = me!()),
+        format!(
+            "{me}: ci passed at {g}: on this machine: CI passed",
+            me = me!()
+        ),
+        format!(
+            "{me}: review approved at {g}: on this machine: APPROVE, Blocking 0 (codex)",
+            me = me!()
+        ),
         waiting(),
     ]);
     p
@@ -296,7 +308,14 @@ printf 'NOISE\n' >&2
     fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
     p
 }
-const USAGE: &str = "orq: usage: orq run <project> <item> [--dry-run] | orq --version\n";
+const USAGE: &str = concat!(
+    me!(),
+    ": usage: ",
+    me!(),
+    " run <project> <item> [--dry-run] | ",
+    me!(),
+    " --version\n"
+);
 const NOTIFY_NEXT: &str = "Next: give --notify the absolute path of an executable file outside the project and its .orq folder, or leave --notify out\n";
 #[test] // Criterion 15: controls.
 fn bad_flag_values_and_duplicates_remain_usage_errors_before_any_write() {
@@ -372,8 +391,9 @@ fn non_executable_notify_program_refuses_before_ports_or_journal() {
         &c,
         &out,
         &format!(
-            "orq refused: --notify names no program orq can run\nWhy: {} is not an executable regular file\n{NOTIFY_NEXT}",
-            p.display()
+            "{me} refused: --notify names no program {me} can run\nWhy: {} is not an executable regular file\n{NOTIFY_NEXT}",
+            p.display(),
+            me = me!()
         ),
     );
 }
@@ -403,10 +423,11 @@ fn program_inside_project_or_sibling_orq_folder_refuses_before_ports() {
             &c,
             &out,
             &format!(
-                "orq refused: --notify names a program inside {}\nWhy: {} is inside {}, which the agent sessions of orq run can write; orq would run what a session wrote, with orq's rights\n{NOTIFY_NEXT}",
+                "{me} refused: --notify names a program inside {}\nWhy: {} is inside {}, which the agent sessions of {me} run can write; {me} would run what a session wrote, with {me}'s rights\n{NOTIFY_NEXT}",
                 folder.display(),
                 p.display(),
-                folder.display()
+                folder.display(),
+                me = me!()
             ),
         );
     }
@@ -432,15 +453,16 @@ fn zero_wait_notifies_without_stdin_secrets_noise_or_merge() {
     assert_eq!(out.status.code(), Some(1), "{out:?}");
     let mut want = approved(&c);
     want.extend([
-        "orq: notified: merge-wait".into(),
-        "orq: notified: merge-timeout".into(),
+        concat!(me!(), ": notified: merge-wait").into(),
+        concat!(me!(), ": notified: merge-timeout").into(),
     ]);
     assert_eq!(text(&out.stdout), lines(&want));
     let g = c.git(&["rev-parse", "HEAD"]);
     assert_eq!(
         text(&out.stderr),
         format!(
-            "orq refused: PR #13 was not merged within 0 min\nWhy: orq read PR #13 open at {g} for 0 min or more, with no merge, no close and no new head (the limit --merge-wait gave); orq never merges\nNext: PR #13 stays open at {U}; merge it yourself with shipcraft merge 13 once you checked it, then run orq run again: it reads the merge and ends the item; to wait longer before the merge, run the same command with a larger --merge-wait or without it, keeping its --ci-cap and --review-cap\n"
+            "{me} refused: PR #13 was not merged within 0 min\nWhy: {me} read PR #13 open at {g} for 0 min or more, with no merge, no close and no new head (the limit --merge-wait gave); {me} never merges\nNext: PR #13 stays open at {U}; merge it yourself with shipcraft merge 13 once you checked it, then run {me} run again: it reads the merge and ends the item; to wait longer before the merge, run the same command with a larger --merge-wait or without it, keeping its --ci-cap and --review-cap\n",
+            me = me!()
         )
     );
     assert_eq!(

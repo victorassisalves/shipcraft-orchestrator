@@ -1,4 +1,6 @@
 //! Item 030: real child processes, isolated from agents and hosting.
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_adapter_agent::ChildProcesses;
 use shipmaster_core::{ChildExit, ChildRequest, Children, ToolError};
 use std::fs;
@@ -159,10 +161,11 @@ exit 3"#,
     assert_eq!(
         first,
         format!(
-            "orq queue: starting {} run {} 901 --worktree --queue={} --pack\nto-stdout\nto-stderr\norq queue: pid {n} ended with exit 3\n",
+            "{me} queue: starting {} run {} 901 --worktree --queue={} --pack\nto-stdout\nto-stderr\n{me} queue: pid {n} ended with exit 3\n",
             program.display(),
             c.p.display(),
-            c.file.display()
+            c.file.display(),
+            me = me!()
         )
     );
     assert_eq!(
@@ -190,7 +193,7 @@ exit 3"#,
     assert_eq!(
         second
             .lines()
-            .filter(|l| l.starts_with("orq queue: starting "))
+            .filter(|l| l.starts_with(concat!(me!(), " queue: starting ")))
             .count(),
         2
     );
@@ -205,7 +208,7 @@ fn signals_missing_programs_and_unsafe_log_paths_have_typed_failures() {
     guard.0.clear();
     assert_eq!(
         fs::read_to_string(&c.log).unwrap().lines().last().unwrap(),
-        format!("orq queue: pid {n} ended with signal 15")
+        format!("{me} queue: pid {n} ended with signal 15", me = me!())
     );
     let missing = c.root.join("bin/missing");
     let e = ChildProcesses::new(&missing).spawn(&c.req()).unwrap_err();
@@ -226,7 +229,7 @@ fn signals_missing_programs_and_unsafe_log_paths_have_typed_failures() {
             .lines()
             .last()
             .unwrap()
-            .starts_with("orq queue: cannot start: ")
+            .starts_with(concat!(me!(), " queue: cannot start: "))
     );
     fs::remove_file(&c.log).unwrap();
     fs::create_dir(&c.log).unwrap();

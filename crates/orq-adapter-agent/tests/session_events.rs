@@ -643,3 +643,43 @@ fn a_fifo_in_the_events_folder_never_blocks_the_session() {
     handle.join().unwrap();
     assert_eq!(end(got), baseline);
 }
+
+#[test]
+fn a_multiline_pattern_keeps_its_lines_in_one_summary_line() {
+    let c = Case::new("116-multiline-pattern");
+    let stream = format!(
+        "{}{}\n{}{}\n{STREAM}",
+        assistant(
+            json!([{"type":"tool_use","id":"g","name":"Grep","input":{"pattern":"alpha\nbeta"}}])
+        ),
+        json!({"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"g"}]}}),
+        assistant(
+            json!([{"type":"tool_use","id":"b","name":"Bash","input":{"command":"echo one\necho two"}}])
+        ),
+        json!({"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"b"}]}})
+    );
+    end(custom(&c, &stream, "", 0)
+        .with_events(events(&c))
+        .run(&req(&c, "claude", Phase::Red, 30)));
+    let rows = red_lines(&c);
+    let tools: Vec<_> = rows
+        .iter()
+        .filter(|row| row["kind"] == "tool")
+        .take(4)
+        .map(|row| {
+            (
+                row["summary"].as_str().unwrap(),
+                row["truncated"].as_bool().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        tools,
+        [
+            ("Grep: alpha beta", false),
+            ("Grep: alpha beta: ok", false),
+            ("Bash: echo one", false),
+            ("Bash: echo one: ok", false),
+        ]
+    );
+}

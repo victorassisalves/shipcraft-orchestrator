@@ -15,7 +15,7 @@ use std::path::{Component, Path, PathBuf};
 const MAX_BYTES: u64 = 1 << 20;
 const FLAGS_WHY: &str = "the only flags are --pack and --draft, and --ci-cap=, --review-cap=, --merge-wait= or --notify= with a value";
 const MERGE_WAIT_WHY: &str =
-    "--merge-wait= takes one to five digits, 0 to 10080 minutes, as orq run does";
+    "--merge-wait= takes one to five digits, 0 to 10080 minutes, as shipmaster run does";
 
 /// Reads a TOML queue file. Every read reads the file again.
 #[derive(Debug, Clone, Default)]
@@ -44,7 +44,7 @@ fn show_path(path: &Path) -> String {
 }
 fn invalid(f: &str, why: &str) -> Refusal {
     Refusal::new(
-        "orq",
+        "shipmaster",
         &format!("queue file {f} is not valid"),
         why,
         "fix the queue file and run again",
@@ -54,10 +54,10 @@ fn invalid(f: &str, why: &str) -> Refusal {
 }
 fn unreadable(f: &str, why: &str) -> Refusal {
     Refusal::new(
-        "orq",
+        "shipmaster",
         &format!("queue file {f} cannot be read"),
         why,
-        "give orq the path of a queue file it can read",
+        "give shipmaster the path of a queue file it can read",
     )
     .with_kind(shipmaster_core::RefusalCode::QueueFileUnreadable)
     .with_arg(shipmaster_core::refusal_arg::FILE, f)
@@ -186,10 +186,10 @@ fn check(
             if let Some(p) = places.iter().find(|p| p.starts_with(d)) {
                 let d = show_path(d);
                 return Err(Refusal::new(
-                    "orq",
+                    "shipmaster",
                     &format!("queue file {f} is inside {d}"),
                     &format!(
-                        "{} is inside {d}, the folder of project {} or its .orq folder, which agent sessions of orq run can write; a session could change the queue, its limits or its flags",
+                        "{} is inside {d}, the folder of project {} or its .orq folder, which agent sessions of shipmaster run can write; a session could change the queue, its limits or its flags",
                         show_path(p),
                         project.name
                     ),

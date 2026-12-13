@@ -281,7 +281,7 @@ impl Agent {
 }
 
 fn refused(what: &str, why: &str, next: &str) -> ToolError {
-    ToolError::Refused(Refusal::new("orq", what, why, next))
+    ToolError::Refused(Refusal::new("shipmaster", what, why, next))
 }
 
 fn failed(agent: Agent, detail: String) -> ToolError {
@@ -386,7 +386,7 @@ impl AgentCli {
             other => {
                 return Err(refused(
                     &format!("unknown agent {other}"),
-                    "orq starts only the agents codex and claude, matched exactly",
+                    "shipmaster starts only the agents codex and claude, matched exactly",
                     "set the role's agent in .shipcraft.toml [roles] to codex or claude, then run again",
                 ));
             }
@@ -747,7 +747,7 @@ impl SessionProbe for AgentCli {
         }
         let pgid = session_line(&bytes).ok_or_else(|| {
             failed(format!(
-                "cannot read {shown}: not a session line orq wrote; empty it once no orq session runs"
+                "cannot read {shown}: not a session line shipmaster wrote; empty it once no shipmaster session runs"
             ))
         })?;
         match group_kill(GroupSignal::Probe, pgid) {
@@ -791,7 +791,7 @@ const CODEX_CUTS: [&str; 24] = [
 /// Item 044: the settings every claude session gets, written by hand so the keys keep this order.
 /// Item 046: the last key turns on claude's sandbox for Bash commands, with no network domain,
 /// no unsandboxed command and no exempt command, and claude refuses to start without it.
-const CLAUDE_SETTINGS: &str = r#"{"permissions":{"deny":["Bash(git push:*)","Bash(gh:*)","Bash(shipcraft pr:*)","Bash(shipcraft merge:*)","Bash(shipcraft red:*)","Bash(orq:*)","WebFetch","WebSearch","SendMessage","ListAgents","RemoteTrigger","CronCreate","PushNotification"]},"disableAllHooks":true,"disableClaudeAiConnectors":true,"sandbox":{"enabled":true,"failIfUnavailable":true,"autoAllowBashIfSandboxed":false,"allowUnsandboxedCommands":false,"excludedCommands":[],"network":{"allowedDomains":[],"strictAllowlist":true}}}"#;
+const CLAUDE_SETTINGS: &str = r#"{"permissions":{"deny":["Bash(git push:*)","Bash(gh:*)","Bash(shipcraft pr:*)","Bash(shipcraft merge:*)","Bash(shipcraft red:*)","Bash(shipmaster:*)","Bash(orq:*)","WebFetch","WebSearch","SendMessage","ListAgents","RemoteTrigger","CronCreate","PushNotification"]},"disableAllHooks":true,"disableClaudeAiConnectors":true,"sandbox":{"enabled":true,"failIfUnavailable":true,"autoAllowBashIfSandboxed":false,"allowUnsandboxedCommands":false,"excludedCommands":[],"network":{"allowedDomains":[],"strictAllowlist":true}}}"#;
 
 /// Item 044: claude's entries after the model and effort: project settings only, no MCP
 /// server, no Chrome bridge, and `CLAUDE_SETTINGS`.
@@ -1469,7 +1469,7 @@ fn sandbox_failed(line: &str) -> ToolError {
     ToolError::Failed {
         what: "claude sandbox".into(),
         detail: format!(
-            "claude cannot start its sandbox: {line}; orq starts claude only with its sandbox on: run orq outside any other sandbox, on macOS or on Linux with bubblewrap and socat"
+            "claude cannot start its sandbox: {line}; shipmaster starts claude only with its sandbox on: run shipmaster outside any other sandbox, on macOS or on Linux with bubblewrap and socat"
         ),
     }
 }
@@ -1484,7 +1484,7 @@ fn flag_rejected(agent: Agent, line: &str) -> ToolError {
     ToolError::Failed {
         what: format!("{name} session flags"),
         detail: format!(
-            "{name} rejected a flag orq gives it: {line}; check that {help} lists that flag, and update {name} if it does not"
+            "{name} rejected a flag shipmaster gives it: {line}; check that {help} lists that flag, and update {name} if it does not"
         ),
     }
 }

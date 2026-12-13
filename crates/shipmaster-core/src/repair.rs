@@ -16,7 +16,7 @@ const REASON_BYTES: usize = 32_768;
 pub(crate) const WRONG_TEST_LINES: [&str; 3] = [
     "If a locked test looks wrong, do not work around it: write the file orq-wrong-test.json at the top of the checkout, holding one JSON object {\"test\": \"<the case as the open lock lists it>\", \"reason\": \"<why the item file says it is wrong>\"}, quote no code in it, commit nothing even though the brief says Commit, and stop.",
     "If the frozen interface itself looks wrong, report it the same way, with a test that shows it.",
-    "orq then sets your work aside, has a new RED session repair the test with shipcraft red --redo, restores your work and starts a new GREEN session.",
+    "shipmaster then sets your work aside, has a new RED session repair the test with shipcraft red --redo, restores your work and starts a new GREEN session.",
 ];
 
 /// A GREEN's wrong-test report, filtered as Behavior says.
@@ -168,7 +168,7 @@ pub(crate) fn repair_lines(lock: &str, red_commit: Option<Sha>) -> [String; 4] {
             "Lock {lock} is open, and {commit} holds its tests. Repair the test the report names, from the item file. The GREEN's work is set aside: never look for it."
         ),
         "Keep every case the lock lists, under its name, and change only test files: shipcraft red --redo refuses a repair that drops or renames a case, and its commit takes no stub, product code or config.".to_owned(),
-        "Never run shipcraft red, shipcraft red --replace or git stash. If you leave the repaired tests uncommitted, orq runs shipcraft red --redo and commits them with the lock.".to_owned(),
+        "Never run shipcraft red, shipcraft red --replace or git stash. If you leave the repaired tests uncommitted, shipmaster runs shipcraft red --redo and commits them with the lock.".to_owned(),
         "If the repair needs a renamed or dropped case, a changed stub, or a different interface, change nothing and say so in your final message: that needs a person.".to_owned(),
     ]
 }
@@ -447,36 +447,38 @@ pub fn interrupted_repair_refusal(
     let (branch, report) = (shown(branch), shown(report));
     let why = match session {
         Some((phase, agent)) => format!(
-            "orq got {signal} during the {} session ({}) of the wrong-test repair and stopped that session's process group",
+            "shipmaster got {signal} during the {} session ({}) of the wrong-test repair and stopped that session's process group",
             phase.name(),
             shown(agent)
         ),
         None => {
-            format!("orq got {signal} during the wrong-test repair, while no agent session ran")
+            format!(
+                "shipmaster got {signal} during the wrong-test repair, while no agent session ran"
+            )
         }
     };
     let next = match (stash, repaired) {
         (Some(s), None) => {
             let s = s.as_str();
             format!(
-                "the GREEN's work is in stash {s} and its report in {report}; the repair RED's changes, if any, are in the working tree; finish the repair by hand on {branch} as AGENTS.md says (fix the test from the report, run shipcraft red --redo and commit the test with the lock), then run orq run again: once a redo commit of the lock is at HEAD and the tree is clean, it restores {s} and starts a new GREEN; in any other state it refuses, and {s} keeps the GREEN's work until you git stash apply {s} yourself"
+                "the GREEN's work is in stash {s} and its report in {report}; the repair RED's changes, if any, are in the working tree; finish the repair by hand on {branch} as AGENTS.md says (fix the test from the report, run shipcraft red --redo and commit the test with the lock), then run shipmaster run again: once a redo commit of the lock is at HEAD and the tree is clean, it restores {s} and starts a new GREEN; in any other state it refuses, and {s} keeps the GREEN's work until you git stash apply {s} yourself"
             )
         }
         (None, None) => format!(
-            "orq recorded no stash of the GREEN's work (if git stash list shows an entry on {branch} whose message ends \"set aside for a wrong-test repair\", that entry is it), and its report is in {report}; the repair RED's changes, if any, are in the working tree; finish the repair by hand on {branch} as AGENTS.md says (fix the test from the report, run shipcraft red --redo and commit the test with the lock), then run orq run again: once a redo commit of the lock is at HEAD and the tree is clean, it starts a new GREEN; in any other state it refuses"
+            "shipmaster recorded no stash of the GREEN's work (if git stash list shows an entry on {branch} whose message ends \"set aside for a wrong-test repair\", that entry is it), and its report is in {report}; the repair RED's changes, if any, are in the working tree; finish the repair by hand on {branch} as AGENTS.md says (fix the test from the report, run shipcraft red --redo and commit the test with the lock), then run shipmaster run again: once a redo commit of the lock is at HEAD and the tree is clean, it starts a new GREEN; in any other state it refuses"
         ),
         (Some(s), Some(h)) => {
             let (s, h) = (s.as_str(), h.as_str());
             format!(
-                "the repair commit {h} is on {branch}, and orq was restoring stash {s}; the GREEN's report is in {report}; if git stash list still shows {s} and git status is clean, run orq run again: it restores {s} and starts a new GREEN; otherwise the restore ran: do not stash the working tree; check git status, drop the entry once its changes are in the tree (git stash drop stash@{{<n>}} with the n git stash list shows for it), finish the GREEN by hand (its commit closes the lock) and open the PR with shipcraft pr"
+                "the repair commit {h} is on {branch}, and shipmaster was restoring stash {s}; the GREEN's report is in {report}; if git stash list still shows {s} and git status is clean, run shipmaster run again: it restores {s} and starts a new GREEN; otherwise the restore ran: do not stash the working tree; check git status, drop the entry once its changes are in the tree (git stash drop stash@{{<n>}} with the n git stash list shows for it), finish the GREEN by hand (its commit closes the lock) and open the PR with shipcraft pr"
             )
         }
         (None, Some(h)) => format!(
-            "the repair commit {} is on {branch}, and the GREEN's report is in {report}; run orq run again: it starts a new GREEN from the repair commit",
+            "the repair commit {} is on {branch}, and the GREEN's report is in {report}; run shipmaster run again: it starts a new GREEN from the repair commit",
             h.as_str()
         ),
     };
-    Refusal::new("orq", "orq run was interrupted", &why, &next)
+    Refusal::new("shipmaster", "shipmaster run was interrupted", &why, &next)
 }
 
 /// Item 039: the distinct reporting GREENs of `item` that a repair RED followed, since its

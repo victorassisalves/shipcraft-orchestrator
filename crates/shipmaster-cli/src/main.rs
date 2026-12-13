@@ -54,13 +54,14 @@ mod argv;
 mod pending;
 mod watch;
 
-const USAGE: &str = "orq: usage: orq run <project> <item> [--dry-run] | orq --version";
+const USAGE: &str =
+    "shipmaster: usage: shipmaster run <project> <item> [--dry-run] | shipmaster --version";
 /// `orq report`'s own usage line (item 019); `USAGE` stays as it is.
-const REPORT_USAGE: &str = "orq: usage: orq report <project> [<item>] [--json]";
+const REPORT_USAGE: &str = "shipmaster: usage: shipmaster report <project> [<item>] [--json]";
 /// `orq status`'s own usage line (item 028); `USAGE` stays as it is.
-const STATUS_USAGE: &str = "orq: usage: orq status <file> [--json]";
+const STATUS_USAGE: &str = "shipmaster: usage: shipmaster status <file> [--json]";
 /// `orq queue`'s own usage line (item 030); `USAGE` stays as it is.
-const QUEUE_USAGE: &str = "orq: usage: orq queue <file> [--once]";
+const QUEUE_USAGE: &str = "shipmaster: usage: shipmaster queue <file> [--once]";
 
 /// The signals that interrupt `orq run` (item 008 choice 1).
 #[cfg(unix)]
@@ -333,10 +334,10 @@ fn run(args: &[String]) -> ExitCode {
             Ok(first) => first,
             Err(error) => {
                 say(Refusal::new(
-                    "orq",
+                    "shipmaster",
                     "signal handlers cannot be installed",
                     &error.to_string(),
-                    "run orq run again; if it fails again, report the detail",
+                    "run shipmaster run again; if it fails again, report the detail",
                 ));
                 return ExitCode::from(1);
             }
@@ -412,7 +413,7 @@ fn main() -> ExitCode {
     };
     match args.first().map(String::as_str) {
         Some("--version") if args.len() == 1 => {
-            show(format_args!("orq {}", env!("ORQ_VERSION")));
+            show(format_args!("shipmaster {}", env!("ORQ_VERSION")));
             ExitCode::SUCCESS
         }
         Some("run") => run(&args[1..]),
@@ -551,20 +552,20 @@ fn queue(args: &[String]) -> ExitCode {
         Ok(program) => program,
         Err(e) => {
             say(Refusal::new(
-                "orq",
-                "orq queue cannot find its own program",
+                "shipmaster",
+                "shipmaster queue cannot find its own program",
                 &e.to_string(),
-                "run orq queue through the full path of the orq program, then report the detail if it fails again",
+                "run shipmaster queue through the full path of the shipmaster program, then report the detail if it fails again",
             ));
             return ExitCode::from(1);
         }
     };
     if let Err(e) = watch_queue_signals(prepared.handle()) {
         say(Refusal::new(
-            "orq",
-            "orq queue cannot install its signal handlers",
+            "shipmaster",
+            "shipmaster queue cannot install its signal handlers",
             &e.to_string(),
-            "report the detail; orq queue does not start without them",
+            "report the detail; shipmaster queue does not start without them",
         ));
         return ExitCode::from(1);
     }

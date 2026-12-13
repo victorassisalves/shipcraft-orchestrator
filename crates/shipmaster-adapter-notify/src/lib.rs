@@ -68,7 +68,7 @@ fn failed(detail: String) -> ToolError {
 }
 
 fn stopping() -> ToolError {
-    failed("orq is stopping".into())
+    failed("shipmaster is stopping".into())
 }
 
 /// `/bin/kill -s KILL -- -<pgid>` with no standard streams, through the support layer;
@@ -211,7 +211,7 @@ impl Notifier for CommandNotifier {
                     return Err(stopping());
                 }
                 return Err(failed(format!(
-                    "{} did not end within {} ms; orq killed its process group",
+                    "{} did not end within {} ms; shipmaster killed its process group",
                     self.shown,
                     self.timeout.as_millis()
                 )));

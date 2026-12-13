@@ -269,10 +269,10 @@ impl PreparedRun {
             Ok(Outcome::Finished(result)) if !cancel.is_cancelled() => RunEnd::Finished(result),
             Ok(_) => RunEnd::Interrupted(handle.interrupted(returned)),
             Err(error) => RunEnd::Finished(Err(Refusal::new(
-                "orq",
-                "orq run cannot start its run thread",
+                "shipmaster",
+                "shipmaster run cannot start its run thread",
                 &error.to_string(),
-                "run orq run again; if it fails again, report the detail",
+                "run shipmaster run again; if it fails again, report the detail",
             ))),
         }
     }
@@ -438,7 +438,7 @@ pub fn worktree_kept_line(state: &RunState, worktree_run: Option<(&str, &str)>) 
     let (w, b) = state.worktree()?;
     let (project, item) = (clean(project), clean(item));
     Some(format!(
-        "orq: worktree {w} kept for {b}; run the Next line's commands in {w}, not in {project} (there, git stash and git reset act on your own work), then go on with orq run {project} {item} --worktree"
+        "shipmaster: worktree {w} kept for {b}; run the Next line's commands in {w}, not in {project} (there, git stash and git reset act on your own work), then go on with shipmaster run {project} {item} --worktree"
     ))
 }
 

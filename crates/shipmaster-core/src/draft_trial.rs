@@ -280,5 +280,5 @@ pub(crate) fn write_trial(items: &[ItemNumbers], f: &mut fmt::Formatter<'_>) -> 
         "\ndraft trial: items with a started draft that needed more after the join {needed}; repair REDs after the join {repairs}"
     )?;
     f.write_str("\ndraft trial: tokens per item are each item's total line, which counts its draft attempts")?;
-    f.write_str("\ndraft trial: not measured: locked cases failing at the join (orq runs no suite there; the GREEN sessions for the lock after the join stand for it), and escapes (no row links a fix item to the item it fixes; count by hand the fix items whose Fixes release: shipped a drafted item)")
+    f.write_str("\ndraft trial: not measured: locked cases failing at the join (shipmaster runs no suite there; the GREEN sessions for the lock after the join stand for it), and escapes (no row links a fix item to the item it fixes; count by hand the fix items whose Fixes release: shipped a drafted item)")
 }

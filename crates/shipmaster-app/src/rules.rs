@@ -152,8 +152,8 @@ pub fn notify_program(command: &str, path: &str) -> Result<NotifyProgram, Refusa
             _ => format!("{path} cannot be run"),
         };
         Refusal::new(
-            "orq",
-            "--notify names no program orq can run",
+            "shipmaster",
+            "--notify names no program shipmaster can run",
             &clean(&detail),
             NOTIFY_NEXT,
         )
@@ -163,7 +163,7 @@ pub fn notify_program(command: &str, path: &str) -> Result<NotifyProgram, Refusa
 
 /// `--notify`'s notifier, or its refusals (item 020).
 fn notify_refusal(project: &str, path: &str) -> Result<NotifyProgram, Refusal> {
-    let notifier = notify_program("orq run", path)?;
+    let notifier = notify_program("shipmaster run", path)?;
     if let Ok(canonical) = std::fs::canonicalize(project) {
         // `<project>.orq` as written and as resolved: a link there must not hide its target.
         let mut folders = vec![canonical.clone()];
@@ -181,10 +181,10 @@ fn notify_refusal(project: &str, path: &str) -> Result<NotifyProgram, Refusal> {
             if q.starts_with(&folder) {
                 let f = clean(&folder.display().to_string());
                 return Err(Refusal::new(
-                    "orq",
+                    "shipmaster",
                     &format!("--notify names a program inside {f}"),
                     &format!(
-                        "{} is inside {f}, which the agent sessions of orq run can write; orq would run what a session wrote, with orq's rights",
+                        "{} is inside {f}, which the agent sessions of shipmaster run can write; shipmaster would run what a session wrote, with shipmaster's rights",
                         clean(&q.display().to_string())
                     ),
                     NOTIFY_NEXT,
@@ -218,20 +218,20 @@ fn queue_refusal(
         .map(|listed| listed.name().to_owned());
     let Some(name) = listed else {
         return Err(Refusal::new(
-            "orq",
+            "shipmaster",
             &format!("project {shown} is not listed in queue file {f}"),
             &format!(
-                "orq run --queue takes its slots for a project of the queue file, and no project in {f} has the path {c}"
+                "shipmaster run --queue takes its slots for a project of the queue file, and no project in {f} has the path {c}"
             ),
-            &format!("add the project to [projects] in {f}, or run orq run without --queue"),
+            &format!("add the project to [projects] in {f}, or run shipmaster run without --queue"),
         ));
     };
     if canonical.to_string_lossy().chars().any(char::is_control) {
         return Err(Refusal::new(
-            "orq",
+            "shipmaster",
             &format!("project {shown} cannot take slots"),
             &format!("its path {c} holds a control character, which a slot file cannot record"),
-            "move the project to a path without control characters, or run orq run without --queue",
+            "move the project to a path without control characters, or run shipmaster run without --queue",
         ));
     }
     let folder = spec.folder();
@@ -251,10 +251,12 @@ fn queue_refusal(
     };
     if let Some(why) = why {
         return Err(Refusal::new(
-            "orq",
+            "shipmaster",
             &format!("queue folder {d} cannot be used"),
             &why,
-            &format!("make {d} a folder orq can write, or run orq run without --queue"),
+            &format!(
+                "make {d} a folder shipmaster can write, or run shipmaster run without --queue"
+            ),
         ));
     }
     Ok((spec, name, canonical))
@@ -340,9 +342,9 @@ fn draft_refusal(draft: bool, project: &str, shipcraft: &ShipcraftCli) -> Option
         Err(other) => clean(&format!("{other:?}")),
     };
     Some(Refusal::new(
-        "orq",
+        "shipmaster",
         &format!("--draft needs Shipcraft's [roles] green_start = \"beside-red\" in {p}"),
         &why,
-        "set [roles] green_start = \"beside-red\" in .shipcraft.toml on the base branch, run shipcraft init (Shipcraft 2.98.0 or later) and commit what it rewrites, or run orq run again without --draft",
+        "set [roles] green_start = \"beside-red\" in .shipcraft.toml on the base branch, run shipcraft init (Shipcraft 2.98.0 or later) and commit what it rewrites, or run shipmaster run again without --draft",
     ))
 }

@@ -29,7 +29,7 @@ pub fn refusal_document(command: &str, refusal: &Refusal) -> Value {
 
 /// The `orq-error` document with code `usage` for the usage `line` of `command` (item 082).
 pub fn usage_document(command: &str, line: &str) -> Value {
-    let what = line.strip_prefix("orq: usage: ").unwrap_or(line);
+    let what = line.strip_prefix("shipmaster: usage: ").unwrap_or(line);
     error_json(
         command,
         shipmaster_core::refusal_code::USAGE,
@@ -67,7 +67,8 @@ fn error_json(
         "version": shipmaster_core::ERROR_VERSION,
         "command": command,
         "code": code,
-        "by": by,
+        // Item 124 renames `by`; until then the program's own refusals say `orq` (item 123).
+        "by": if by == "shipmaster" { "orq" } else { by },
         "what": what,
         "why": why,
         "next": next,

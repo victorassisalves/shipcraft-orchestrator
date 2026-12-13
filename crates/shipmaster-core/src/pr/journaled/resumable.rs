@@ -83,7 +83,7 @@ fn resumable(
         seen.push(row);
         let key = start.key();
         progress(&RunEvent::Line(format!(
-            "orq: journal: {} attempt {} of item {id} was left open; recorded as interrupted",
+            "shipmaster: journal: {} attempt {} of item {id} was left open; recorded as interrupted",
             key.phase().name(),
             key.attempt()
         )));
@@ -127,7 +127,7 @@ fn resumable(
         && let Err(e) = journal.journal.append_merge(run)
     {
         progress(&RunEvent::Line(format!(
-            "orq: journal: the merge of item {} is not recorded: {}",
+            "shipmaster: journal: the merge of item {} is not recorded: {}",
             safe(run.item().id()),
             safe(&crate::status::tool(&e))
         )));
@@ -139,13 +139,13 @@ fn resumable(
 fn live_refusal(live: &LiveSession) -> Refusal {
     let (pgid, path) = (live.pgid(), safe(live.path()));
     Refusal::new(
-        "orq",
-        &format!("a session of an earlier orq run may still run (process group {pgid})"),
+        "shipmaster",
+        &format!("a session of an earlier shipmaster run may still run (process group {pgid})"),
         &format!(
             "that run ended without stopping its session (for example kill -9), and the session may still change the checkout; {path} names the group"
         ),
         &format!(
-            "check it with pgrep -l -g {pgid}; once it has ended, or after you stop it with kill -TERM -- -{pgid}, run orq run again; if pgrep lists no agent session there (the number was reused), empty {path} first"
+            "check it with pgrep -l -g {pgid}; once it has ended, or after you stop it with kill -TERM -- -{pgid}, run shipmaster run again; if pgrep lists no agent session there (the number was reused), empty {path} first"
         ),
     )
 }
@@ -294,7 +294,10 @@ fn resume(
         (_, repairs::Guard::Repair(_)) => "repair",
         (decision, _) => phase_name(decision),
     };
-    progress(&RunEvent::Line(format!("orq: item {id}: {}", spec.title())));
+    progress(&RunEvent::Line(format!(
+        "shipmaster: item {id}: {}",
+        spec.title()
+    )));
     progress(&RunEvent::Resuming {
         id: id.to_string(),
         phase: phase.to_string(),
@@ -423,7 +426,7 @@ fn merged_after_close(
 /// Item 034 Behavior step 4's one line: a read the merge check needs failed.
 fn merge_check_failed(branch: &str, why: &str, progress: &mut dyn FnMut(&RunEvent)) {
     progress(&RunEvent::Line(format!(
-        "orq: could not check whether the PR of {branch} is merged: {}",
+        "shipmaster: could not check whether the PR of {branch} is merged: {}",
         safe(why)
     )));
 }

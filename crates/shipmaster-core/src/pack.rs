@@ -410,9 +410,9 @@ impl Pack {
             }
             PackKind::Mechanical => {
                 for line in [
-                    "Commit the change on the checked-out branch once the tests it affects pass in one run (AGENTS.md). If you cannot commit (for example in a sandbox that denies writes under .git), leave the change in the working tree and exit; orq commits it.",
+                    "Commit the change on the checked-out branch once the tests it affects pass in one run (AGENTS.md). If you cannot commit (for example in a sandbox that denies writes under .git), leave the change in the working tree and exit; shipmaster commits it.",
                     "Never run shipcraft red and never write under .shipcraft/locks/. If the change turns out to change behavior, undo every edit so the working tree is as you found it, commit nothing, and say why.",
-                    "Never push, never run shipcraft pr or shipcraft merge, and open no PR: orq does that after you.",
+                    "Never push, never run shipcraft pr or shipcraft merge, and open no PR: shipmaster does that after you.",
                 ] {
                     let _ = writeln!(part, "{line}");
                 }

@@ -721,29 +721,29 @@ impl fmt::Display for Plan {
             Lane::Behavior => "behavior",
             Lane::Mechanical => "mechanical",
         };
-        writeln!(f, "orq: item {}: {}", self.item.id, self.item.title)?;
+        writeln!(f, "shipmaster: item {}: {}", self.item.id, self.item.title)?;
         writeln!(
             f,
-            "orq: project {}, branch {}, open locks: {locks}",
+            "shipmaster: project {}, branch {}, open locks: {locks}",
             self.project, self.status.branch
         )?;
-        writeln!(f, "orq: lane {lane}")?;
+        writeln!(f, "shipmaster: lane {lane}")?;
         if let (Lane::Behavior, Some(fix)) = (self.item.lane, self.item.shipped_fix()) {
-            writeln!(f, "orq: fixes a shipped release: {fix}")?;
+            writeln!(f, "shipmaster: fixes a shipped release: {fix}")?;
         }
         match &self.red {
-            Some(red) => writeln!(f, "orq: red: {red}")?,
-            None => writeln!(f, "orq: red: skipped (mechanical lane)")?,
+            Some(red) => writeln!(f, "shipmaster: red: {red}")?,
+            None => writeln!(f, "shipmaster: red: skipped (mechanical lane)")?,
         }
-        writeln!(f, "orq: green: {}", self.green)?;
+        writeln!(f, "shipmaster: green: {}", self.green)?;
         match &self.review {
-            Some(review) => writeln!(f, "orq: review: {review}")?,
+            Some(review) => writeln!(f, "shipmaster: review: {review}")?,
             None => writeln!(
                 f,
-                "orq: review: not set in .shipcraft.toml (Shipcraft's default applies)"
+                "shipmaster: review: not set in .shipcraft.toml (Shipcraft's default applies)"
             )?,
         }
-        write!(f, "orq: dry run: no session started")
+        write!(f, "shipmaster: dry run: no session started")
     }
 }
 
@@ -752,15 +752,15 @@ fn tool_refusal(error: ToolError) -> Refusal {
     let refusal = match error {
         ToolError::Refused(refusal) => refusal,
         ToolError::Missing { program } => Refusal::new(
-            "orq",
+            "shipmaster",
             &format!("{program} is not installed or not on PATH"),
-            "orq reads the project's state through Shipcraft and could not start it",
+            "shipmaster reads the project's state through Shipcraft and could not start it",
             "install Shipcraft or put it on PATH, then run again",
         ),
         ToolError::Failed { what, detail }
         | ToolError::TimedOut { what, detail }
         | ToolError::Cancelled { what, detail } => Refusal::new(
-            "orq",
+            "shipmaster",
             &format!("{what} failed"),
             &detail,
             &format!("fix {what} and run again"),
@@ -789,13 +789,13 @@ pub(crate) fn deadline_coded(timed_out: bool, refusal: Refusal) -> Refusal {
 fn item_refusal(error: ItemError) -> Refusal {
     match error {
         ItemError::NotFound { item } => Refusal::new(
-            "orq",
+            "shipmaster",
             &format!("item {item} not found"),
             "no file in docs/items matches it",
             "give the item's id as in docs/items/item-<id>-*.md, or the path to its file",
         ),
         ItemError::Ambiguous { item, paths } => Refusal::new(
-            "orq",
+            "shipmaster",
             &format!(
                 "item {item} matches more than one file: {}",
                 paths.join(", ")
@@ -804,7 +804,7 @@ fn item_refusal(error: ItemError) -> Refusal {
             "give the path to the item's file instead",
         ),
         ItemError::Unreadable { path, detail } => Refusal::new(
-            "orq",
+            "shipmaster",
             &format!("item file {path} cannot be read"),
             &detail,
             "fix the item file and run again",
@@ -814,7 +814,7 @@ fn item_refusal(error: ItemError) -> Refusal {
 
 fn missing_role(phase: &str) -> Refusal {
     Refusal::new(
-        "orq",
+        "shipmaster",
         &format!("no {phase} role in .shipcraft.toml [roles]"),
         &format!("the item's lane needs a {phase} session, and nobody types a role"),
         &format!("set {phase} in .shipcraft.toml [roles], then run again"),
@@ -824,13 +824,13 @@ fn missing_role(phase: &str) -> Refusal {
 /// Item 073: `orq run`'s refusal when `marker` is set, as `orq queue` and `orq answer` refuse.
 pub fn run_session_refusal(marker: &str) -> Refusal {
     Refusal::new(
-        "orq",
-        "orq run does not run inside an agent session that orq started",
+        "shipmaster",
+        "shipmaster run does not run inside an agent session that shipmaster started",
         &format!(
-            "{marker} is set, and orq sets it in every agent session it starts; a session must not start an item's run"
+            "{marker} is set, and shipmaster sets it in every agent session it starts; a session must not start an item's run"
         ),
         &format!(
-            "run orq run from your own shell, outside every agent session; if this shell is not one, run unset {marker}, then run orq run again"
+            "run shipmaster run from your own shell, outside every agent session; if this shell is not one, run unset {marker}, then run shipmaster run again"
         ),
     )
 }
@@ -844,9 +844,9 @@ pub fn dry_run(
 ) -> Result<Plan, Refusal> {
     let roles = shipcraft.roles().map_err(tool_refusal)?.ok_or_else(|| {
         Refusal::new(
-            "orq",
+            "shipmaster",
             &format!("{project} does not use Shipcraft (no .shipcraft.toml)"),
-            "orq runs items only in projects that use Shipcraft",
+            "shipmaster runs items only in projects that use Shipcraft",
             "run `shipcraft init` in the project, or name a project that uses Shipcraft",
         )
     })?;
@@ -859,7 +859,7 @@ pub fn dry_run(
     let green = roles.green.ok_or_else(|| missing_role("green"))?;
     if spec.lane == Lane::Behavior && spec.interface().is_none_or(|text| text.trim().is_empty()) {
         return Err(Refusal::new(
-            "orq",
+            "shipmaster",
             &format!("item {} has no frozen interface", spec.id),
             "the behavior lane writes the frozen interface in every phase prompt",
             "add a `## Frozen interface` section to the item file",
@@ -1327,7 +1327,7 @@ impl Stage<'_> {
         }
     }
     fn refuse(&self, what: &str, why: &str, before: &str) -> Refusal {
-        Refusal::new("orq", what, why, &self.next(before))
+        Refusal::new("shipmaster", what, why, &self.next(before))
     }
     /// A port error of `orq run` (git, the agent runner, `shipcraft red`), as choice 17 says.
     fn tool(&self, error: ToolError) -> Refusal {
@@ -1336,7 +1336,7 @@ impl Stage<'_> {
             ToolError::Refused(refusal) => refusal,
             ToolError::Missing { program } => self.refuse(
                 &format!("{program} is not installed or not on PATH"),
-                &format!("orq run starts {program} and could not find it"),
+                &format!("shipmaster run starts {program} and could not find it"),
                 &format!("install {program} or put it on PATH, then run again"),
             ),
             ToolError::Failed { what, detail }
@@ -1477,7 +1477,9 @@ pub(crate) struct ReportAt<'r> {
 /// Item 037: a session's final message as progress lines, after `orq: <label> final message:`.
 pub(crate) fn final_message(label: &str, end: &SessionEnd, progress: &mut dyn FnMut(&RunEvent)) {
     if let Some(message) = end.final_message() {
-        progress(&RunEvent::Line(format!("orq: {label} final message:")));
+        progress(&RunEvent::Line(format!(
+            "shipmaster: {label} final message:"
+        )));
         for line in message.lines() {
             progress(&RunEvent::Line(shown_line(line)));
         }
@@ -1615,10 +1617,11 @@ pub fn run_red(
     )?;
     let path = red.path();
     progress(&RunEvent::Line(
-        "orq: stopped at green: orq run starts the GREEN session in a later version".to_owned(),
+        "shipmaster: stopped at green: shipmaster run starts the GREEN session in a later version"
+            .to_owned(),
     ));
     progress(&RunEvent::Line(format!(
-        "orq: next: start the GREEN session by hand as AGENTS.md says, with the [roles] green agent ({}), .shipcraft/briefs/green.md, and the frozen interface of {path} in its prompt",
+        "shipmaster: next: start the GREEN session by hand as AGENTS.md says, with the [roles] green agent ({}), .shipcraft/briefs/green.md, and the frozen interface of {path} in its prompt",
         red.plan.green()
     )));
     Ok(RedRun {
@@ -1679,7 +1682,7 @@ fn item_branch(spec: &ItemSpec) -> Result<(&str, String), Refusal> {
     if path.starts_with('/') || path.split('/').any(|part| part == "..") {
         return Err(before.refuse(
             &format!("item file {path} is outside the project"),
-            "orq run commits the item's work in the project, so its file must be inside it",
+            "shipmaster run commits the item's work in the project, so its file must be inside it",
             "move the item file under the project's docs/items, commit it, then run again",
         ));
     }
@@ -1721,7 +1724,7 @@ fn checkout_in(
     }
     if current != base {
         return Err(before.refuse(
-            &format!("orq run starts from {base}, and {current} is checked out"),
+            &format!("shipmaster run starts from {base}, and {current} is checked out"),
             &format!("the item's branch is made from {base}"),
             &format!("git switch {base}, then run again"),
         ));
@@ -1731,7 +1734,7 @@ fn checkout_in(
         return Err(before.refuse(
             "the working tree has changes",
             &format!(
-                "orq commits every change the RED session leaves, so the tree must be clean before it starts ({} changed path(s), the first {})",
+                "shipmaster commits every change the RED session leaves, so the tree must be clean before it starts ({} changed path(s), the first {})",
                 changed.len(),
                 changed[0]
             ),
@@ -1758,18 +1761,18 @@ fn checkout_in(
     if vcs.branch_exists(&branch).map_err(|e| before.tool(e))? {
         if resumable {
             return Err(Refusal::new(
-                "orq",
+                "shipmaster",
                 &format!("branch {branch} already exists, and {base} is checked out"),
-                "orq run resumes an item only on its own branch",
+                "shipmaster run resumes an item only on its own branch",
                 &format!(
-                    "git switch {branch}, then run orq run again; or start over with git branch -D {branch} (this drops any commit on it)"
+                    "git switch {branch}, then run shipmaster run again; or start over with git branch -D {branch} (this drops any commit on it)"
                 ),
             ));
         }
         return Err(Refusal::new(
-            "orq",
+            "shipmaster",
             &format!("branch {branch} already exists"),
-            "orq run creates the item's branch, and no run can resume yet",
+            "shipmaster run creates the item's branch, and no run can resume yet",
             &format!(
                 "start over with git branch -D {branch} (this drops any commit on it), or finish the item by hand on {branch}"
             ),
@@ -1814,7 +1817,7 @@ fn red_steps(
         _ => {
             return Err(before.refuse(
                 &format!(
-                    "item {} is on the mechanical lane, which orq run does not take yet",
+                    "item {} is on the mechanical lane, which shipmaster run does not take yet",
                     begin.plan.item().id()
                 ),
                 "a mechanical change is committed directly, so its branch and its commit are one step",
@@ -1882,7 +1885,10 @@ fn red_steps(
                 .create_branch(&branch)
                 .map_err(|e| switch_refusal(e, ports.vcs, base, &branch))?;
             let mut tracked = Item::tracked(Lane::Behavior, rows.caps());
-            progress(&RunEvent::Line(format!("orq: item {id}: {}", spec.title())));
+            progress(&RunEvent::Line(format!(
+                "shipmaster: item {id}: {}",
+                spec.title()
+            )));
             progress(&RunEvent::BranchCreated {
                 branch: branch.to_string(),
                 base: base.to_string(),
@@ -1999,7 +2005,7 @@ fn red_session(
     let end = ports.agents.run(&request).map_err(|e| after.tool(e))?;
     rows.session(&end);
     let how = session_how(&end, request.timeout());
-    progress(&RunEvent::Line(format!("orq: red ended: {how}")));
+    progress(&RunEvent::Line(format!("shipmaster: red ended: {how}")));
     let agent = &red_role.agent;
     let red_report = end.final_message().map(str::to_owned);
 
@@ -2008,7 +2014,7 @@ fn red_session(
     if current != branch {
         return Err(after.refuse(
             &format!("the red session left {branch}: {current} is checked out"),
-            "orq commits the RED only on the item's branch",
+            "shipmaster commits the RED only on the item's branch",
             "",
         ));
     }
@@ -2028,7 +2034,7 @@ fn red_session(
             return Err(after.refuse(
                 &format!("the red session left a partial RED ({agent}, {how})"),
                 &format!(
-                    "it committed {} path(s) and left {} changed path(s) uncommitted, and orq never commits after a RED commit",
+                    "it committed {} path(s) and left {} changed path(s) uncommitted, and shipmaster never commits after a RED commit",
                     committed.len(),
                     dirty.len()
                 ),
@@ -2044,7 +2050,7 @@ fn red_session(
         for lock in &locks {
             if ports.vcs.is_committed(lock).map_err(|e| after.tool(e))? {
                 return Err(after.refuse(
-                    &format!("the red session changed {lock}, which orq never commits"),
+                    &format!("the red session changed {lock}, which shipmaster never commits"),
                     "locks are written only by Shipcraft, and that lock is already on the base",
                     "",
                 ));
@@ -2055,12 +2061,12 @@ fn red_session(
             match spec.shipped_fix() {
                 Some(fix) => {
                     let lock = ports.red.red_fix(fix).map_err(|e| after.tool(e))?;
-                    progress(&RunEvent::Line(format!("orq: {fix}: locked {lock}")));
+                    progress(&RunEvent::Line(format!("shipmaster: {fix}: locked {lock}")));
                 }
                 None => {
                     let lock = ports.red.red().map_err(|e| after.tool(e))?;
                     progress(&RunEvent::Line(format!(
-                        "orq: shipcraft red: locked {lock}"
+                        "shipmaster: shipcraft red: locked {lock}"
                     )));
                 }
             }
@@ -2072,7 +2078,7 @@ fn red_session(
             .vcs_write
             .commit(&message)
             .map_err(|e| after.tool(e))?;
-        progress(&RunEvent::Line(format!("orq: commit: {message}")));
+        progress(&RunEvent::Line(format!("shipmaster: commit: {message}")));
     }
 
     // 18. The RED fact.
@@ -2120,7 +2126,9 @@ fn red_session(
 
     // 19. State green.
     tracked.apply(Fact::RedCommitted);
-    progress(&RunEvent::Line(format!("orq: red committed: lock {lock}")));
+    progress(&RunEvent::Line(format!(
+        "shipmaster: red committed: lock {lock}"
+    )));
     let lock = lock.to_owned();
     Ok(RedDone {
         plan,
@@ -2206,9 +2214,9 @@ fn shown_line(line: &str) -> String {
         .filter(|c| *c == '\t' || !c.is_control())
         .collect();
     if line.is_empty() {
-        "orq: >".to_owned()
+        "shipmaster: >".to_owned()
     } else {
-        format!("orq: > {line}")
+        format!("shipmaster: > {line}")
     }
 }
 
@@ -2235,10 +2243,10 @@ pub fn run_green(
     )?;
     let branch = green.branch;
     progress(&RunEvent::Line(
-        "orq: stopped at pr: orq run opens the PR in a later version".to_owned(),
+        "shipmaster: stopped at pr: shipmaster run opens the PR in a later version".to_owned(),
     ));
     progress(&RunEvent::Line(format!(
-        "orq: next: run shipcraft pr on {branch} to open the PR"
+        "shipmaster: next: run shipcraft pr on {branch} to open the PR"
     )));
     Ok(GreenRun {
         item: green.plan.item().clone(),
@@ -2417,7 +2425,7 @@ fn green_loop(
         let end = run.agents.run(&request).map_err(|e| after.tool(e))?;
         rows.session(&end);
         let how = session_how(&end, request.timeout());
-        progress(&RunEvent::Line(format!("orq: green ended: {how}")));
+        progress(&RunEvent::Line(format!("shipmaster: green ended: {how}")));
 
         // 7 to 11. The facts, never the session's words; its final message precedes a refusal.
         let facts = GreenFacts {
@@ -2467,7 +2475,7 @@ fn green_loop(
     // 12. State pr.
     tracked.apply(Fact::GreenCommitted);
     progress(&RunEvent::Line(format!(
-        "orq: green committed: lock {lock} closed"
+        "shipmaster: green committed: lock {lock} closed"
     )));
     rows.ok(None).map_err(|e| after.tool(e))?;
     Ok(GreenDone {
@@ -2482,13 +2490,15 @@ fn green_loop(
 fn stale_report(root: &Path, error: Option<&ToolError>) -> Refusal {
     let detail = error.map_or(String::new(), |e| format!("; {}", error_detail(e)));
     Refusal::new(
-        "orq",
+        "shipmaster",
         &format!(
             "{WRONG_TEST_FILE} is already at the top of {} before the green session starts",
             root.display()
         ),
-        &format!("orq reads that file only as the report of the GREEN that runs next{detail}"),
-        "move it away (the report of an earlier session), then run orq run again",
+        &format!(
+            "shipmaster reads that file only as the report of the GREEN that runs next{detail}"
+        ),
+        "move it away (the report of an earlier session), then run shipmaster run again",
     )
 }
 
@@ -2521,7 +2531,7 @@ impl GreenFacts<'_> {
         if current != branch {
             return Err(after.refuse(
                 &format!("the green session left {branch}: {current} is checked out"),
-                "orq reads the GREEN's facts only on the item's branch",
+                "shipmaster reads the GREEN's facts only on the item's branch",
                 "",
             ));
         }
@@ -2550,12 +2560,12 @@ impl GreenFacts<'_> {
                 Ok(Some(report)) => return Ok(Some((report, moved, dirty))),
                 Err(e) => {
                     return Err(Refusal::new(
-                        "orq",
+                        "shipmaster",
                         &format!(
-                            "the green session left {WRONG_TEST_FILE}, and orq cannot read it ({agent}, {how})"
+                            "the green session left {WRONG_TEST_FILE}, and shipmaster cannot read it ({agent}, {how})"
                         ),
                         &format!(
-                            "{}; orq commits no GREEN that left a report",
+                            "{}; shipmaster commits no GREEN that left a report",
                             error_detail(&e)
                         ),
                         &format!(
@@ -2572,7 +2582,7 @@ impl GreenFacts<'_> {
                 return Err(after.refuse(
                     &format!("the green session left a partial GREEN ({agent}, {how})"),
                     &format!(
-                        "it committed after the RED commit and left {} changed path(s) uncommitted, and orq cannot tell which belong with its commits",
+                        "it committed after the RED commit and left {} changed path(s) uncommitted, and shipmaster cannot tell which belong with its commits",
                         dirty.len()
                     ),
                     "",
@@ -2586,13 +2596,13 @@ impl GreenFacts<'_> {
             if self.end.timed_out() || self.end.exit_code() != Some(0) {
                 return Err(after.refuse(
                     &format!("the green session left changes and no commit ({agent}, {how})"),
-                    "orq commits a GREEN's files only after a session that exited 0 within its time",
+                    "shipmaster commits a GREEN's files only after a session that exited 0 within its time",
                     "",
                 ));
             }
             if let Some(lock) = dirty.iter().find(|p| is_lock_path(p)) {
                 return Err(after.refuse(
-                    &format!("the green session changed {lock}, which orq never commits"),
+                    &format!("the green session changed {lock}, which shipmaster never commits"),
                     "a GREEN never writes a lock: only Shipcraft's hook closes one",
                     "",
                 ));
@@ -2602,7 +2612,7 @@ impl GreenFacts<'_> {
             let write = self.ports.run.vcs_write;
             write.stage_all().map_err(|e| after.tool(e))?;
             write.commit(&message).map_err(|e| after.tool(e))?;
-            progress(&RunEvent::Line(format!("orq: commit: {message}")));
+            progress(&RunEvent::Line(format!("shipmaster: commit: {message}")));
         }
 
         // 11. The lock-closed fact.
@@ -2622,7 +2632,7 @@ impl GreenFacts<'_> {
             )
         };
         Refusal::new(
-            "orq",
+            "shipmaster",
             &format!("the green session changed nothing ({agent}, {how})"),
             "no commit after the RED commit and no change in the working tree; a GREEN that finds a locked test wrong stops and reports it",
             &next,
@@ -2667,11 +2677,11 @@ impl GreenFacts<'_> {
                 "Shipcraft's commit hook keeps a lock open while one of its locked cases fails";
             if orq_committed {
                 return Err(Refusal::new(
-                    "orq",
+                    "shipmaster",
                     &what,
                     why,
                     &format!(
-                        "HEAD is orq's commit feat: GREEN for item {} with the green session's files; if the session reported a wrong test, undo that commit with git reset --soft HEAD~1 and repair the test as AGENTS.md says, otherwise fix the code on {branch} and commit again",
+                        "HEAD is shipmaster's commit feat: GREEN for item {} with the green session's files; if the session reported a wrong test, undo that commit with git reset --soft HEAD~1 and repair the test as AGENTS.md says, otherwise fix the code on {branch} and commit again",
                         self.id
                     ),
                 ));
@@ -2746,7 +2756,7 @@ impl GreenFacts<'_> {
             return Err(after.refuse(
                 &format!("shipcraft check did not leave only lock {lock} changed on {branch}"),
                 &format!(
-                    "orq commits only the closed lock that shipcraft check staged; git lists {} changed path(s){first}",
+                    "shipmaster commits only the closed lock that shipcraft check staged; git lists {} changed path(s){first}",
                     changed.len()
                 ),
                 "",
@@ -2759,9 +2769,9 @@ impl GreenFacts<'_> {
             .commit(&message)
             .map_err(|e| after.tool(e))?;
         progress(&RunEvent::Line(format!(
-            "orq: shipcraft check: lock {lock} closes"
+            "shipmaster: shipcraft check: lock {lock} closes"
         )));
-        progress(&RunEvent::Line(format!("orq: commit: {message}")));
+        progress(&RunEvent::Line(format!("shipmaster: commit: {message}")));
         Ok(())
     }
 }
@@ -2778,19 +2788,19 @@ pub fn interrupted_refusal(
 ) -> Refusal {
     let why = match session {
         Some((phase, agent)) => format!(
-            "orq got {signal} during the {} session ({agent}) and stopped that session's process group",
+            "shipmaster got {signal} during the {} session ({agent}) and stopped that session's process group",
             phase.name()
         ),
-        None => format!("orq got {signal} while no agent session ran"),
+        None => format!("shipmaster got {signal} while no agent session ran"),
     };
     let stage = match branch {
         Some(branch) => Stage::AfterBranch { base, branch },
         None => Stage::BeforeBranch,
     };
     stage.refuse(
-        "orq run was interrupted",
+        "shipmaster run was interrupted",
         &why,
-        "run orq run again; if it refuses because the item's branch exists, follow its Next line",
+        "run shipmaster run again; if it refuses because the item's branch exists, follow its Next line",
     )
 }
 

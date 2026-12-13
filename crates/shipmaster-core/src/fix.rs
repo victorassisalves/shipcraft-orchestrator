@@ -283,12 +283,12 @@ fn cases(failed: &[String]) -> String {
 
 /// Item 015's six rule lines of a fix session, shared by `FixPrompt` and the fix pack.
 pub(crate) const FIX_RULES: [&str; 6] = [
-    "A fix changes product code, dependencies or config only. Never change, add or delete a file matched by the test globs of .shipcraft.toml, a file its test_command or check names, .shipcraft.toml itself or anything under .shipcraft/: orq checks your commits and stops if one does.",
+    "A fix changes product code, dependencies or config only. Never change, add or delete a file matched by the test globs of .shipcraft.toml, a file its test_command or check names, .shipcraft.toml itself or anything under .shipcraft/: shipmaster checks your commits and stops if one does.",
     "A fix makes the existing tests pass or changes code no test or rule requires to behave differently; a fix that changes behavior (AGENTS.md: a behavior change takes the cycle) needs a new RED: change nothing, commit nothing, and say why.",
     "If the fix needs a new or changed test, or a test looks wrong, change nothing, commit nothing, and say why: a person then starts a new RED, as AGENTS.md says.",
     "Stay on the checked-out branch: never switch, amend, rebase or reset it.",
-    "Commit the fix on the checked-out branch once the tests it affects pass. If you cannot commit (for example in a sandbox that denies writes under .git), leave the change in the working tree and exit; orq commits it.",
-    "Never push, never run shipcraft red, shipcraft pr or shipcraft merge, and open no PR: orq runs shipcraft pr after you.",
+    "Commit the fix on the checked-out branch once the tests it affects pass. If you cannot commit (for example in a sandbox that denies writes under .git), leave the change in the working tree and exit; shipmaster commits it.",
+    "Never push, never run shipcraft red, shipcraft pr or shipcraft merge, and open no PR: shipmaster runs shipcraft pr after you.",
 ];
 
 /// How a fix session names what reported: "CI" or "the review".
@@ -321,7 +321,7 @@ pub(crate) fn write_evidence(f: &mut dyn fmt::Write, evidence: &FixEvidence) -> 
             )?;
             writeln!(
                 f,
-                "Shipcraft's CI log: {} (read it there; orq does not copy it)",
+                "Shipcraft's CI log: {} (read it there; shipmaster does not copy it)",
                 record.log()
             )?;
         }
@@ -337,7 +337,7 @@ pub(crate) fn write_evidence(f: &mut dyn fmt::Write, evidence: &FixEvidence) -> 
             for (run, path) in logs {
                 writeln!(
                     f,
-                    "GitHub's CI log of Actions run {run}: {path} (its failed steps, as gh run view {run} --log-failed prints them; read it there; orq does not copy it)"
+                    "GitHub's CI log of Actions run {run}: {path} (its failed steps, as gh run view {run} --log-failed prints them; read it there; shipmaster does not copy it)"
                 )?;
             }
         }
@@ -556,19 +556,21 @@ pub fn interrupted_fix_refusal(
     let h = head.as_str();
     let why = match session {
         Some((_, agent)) => format!(
-            "orq got {signal} during the fix session ({}) for PR #{n} and stopped that session's process group",
+            "shipmaster got {signal} during the fix session ({}) for PR #{n} and stopped that session's process group",
             shown(agent)
         ),
         None => {
-            format!("orq got {signal} during a fix round for PR #{n}, while no agent session ran")
+            format!(
+                "shipmaster got {signal} during a fix round for PR #{n}, while no agent session ran"
+            )
         }
     };
     Refusal::new(
-        "orq",
-        "orq run was interrupted",
+        "shipmaster",
+        "shipmaster run was interrupted",
         &why,
         &format!(
-            "PR #{n} stays open at {url}; the fix is not pushed: set its files aside with git stash push --include-untracked and, if git log {h}..HEAD lists commits, drop them with git reset --keep {h}, then run orq run again; or check git diff --name-only {h} HEAD for test files, .shipcraft.toml and .shipcraft/, finish the fix by hand, run shipcraft pr on {branch} and merge it yourself with shipcraft merge {n}"
+            "PR #{n} stays open at {url}; the fix is not pushed: set its files aside with git stash push --include-untracked and, if git log {h}..HEAD lists commits, drop them with git reset --keep {h}, then run shipmaster run again; or check git diff --name-only {h} HEAD for test files, .shipcraft.toml and .shipcraft/, finish the fix by hand, run shipcraft pr on {branch} and merge it yourself with shipcraft merge {n}"
         ),
     )
 }

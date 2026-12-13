@@ -14,12 +14,12 @@ pub trait JournalReader {
 /// What the report does not measure, in order (Behavior).
 pub const NOT_MEASURED: &[&str] = &[
     "human minutes: the journal records no person's action; the merge, a round run by hand and the time between runs have no row",
-    "sessions with no row: the review sessions shipcraft pr starts (orq runs shipcraft pr but writes no row for it), CI, and a RED, GREEN or fix run by hand, so their time, tokens and cost are in none of these sums",
-    "items delivered without orq run: they have no row and are not listed",
-    "rounds outside orq: a CI or review return handled by hand, and a shipcraft red run by hand (a new lock or --redo), write no row; shipcraft report counts review rounds per PR and redos per lock",
-    "a round that reached its cap: orq starts no session for it and writes no row",
-    "cost of attempts with no cost_usd: codex reports none, and orq keeps no price table; claude's cost_usd is claude's own estimate at list price, not a bill",
-    "tokens across agents, and tokens orq could not read: codex's input includes its cache reads and claude's does not, so the report sums tokens per agent only; a session that timed out, failed before its result or never started is recorded with 0 tokens, so a 0 may mean not reported",
+    "sessions with no row: the review sessions shipcraft pr starts (shipmaster runs shipcraft pr but writes no row for it), CI, and a RED, GREEN or fix run by hand, so their time, tokens and cost are in none of these sums",
+    "items delivered without shipmaster run: they have no row and are not listed",
+    "rounds outside shipmaster: a CI or review return handled by hand, and a shipcraft red run by hand (a new lock or --redo), write no row; shipcraft report counts review rounds per PR and redos per lock",
+    "a round that reached its cap: shipmaster starts no session for it and writes no row",
+    "cost of attempts with no cost_usd: codex reports none, and shipmaster keeps no price table; claude's cost_usd is claude's own estimate at list price, not a bill",
+    "tokens across agents, and tokens shipmaster could not read: codex's input includes its cache reads and claude's does not, so the report sums tokens per agent only; a session that timed out, failed before its result or never started is recorded with 0 tokens, so a 0 may mean not reported",
     "lead time and finished items: the journal has no row for the PR, CI, review, the waits for them or the merge",
 ];
 
@@ -371,7 +371,11 @@ impl Numbers {
         let mut notices: Vec<String> = self
             .skipped
             .iter()
-            .map(|n| format!("orq: journal: skipped line {n} of {path}: not a row orq reads"))
+            .map(|n| {
+                format!(
+                    "shipmaster: journal: skipped line {n} of {path}: not a row shipmaster reads"
+                )
+            })
             .collect();
         if let Some(delivery) = &self.delivery {
             notices.extend(delivery.notices());
@@ -531,7 +535,7 @@ impl ItemNumbers {
         };
         write!(
             f,
-            "item {}: red attempts {}, green attempts {}, fix attempts {}; orq fix rounds: ci {}, review {}",
+            "item {}: red attempts {}, green attempts {}, fix attempts {}; shipmaster fix rounds: ci {}, review {}",
             shown(&self.item),
             in_phase(Phase::Red),
             in_phase(Phase::Green),
@@ -568,7 +572,7 @@ impl ItemNumbers {
                 .collect::<Vec<_>>()
                 .join(", ")
         };
-        write!(f, "\n  locks orq recorded: {locks}")?;
+        write!(f, "\n  locks shipmaster recorded: {locks}")?;
         write!(f, "\n  total: ")?;
         self.total.write(f)?;
         if let Some(waits) = waits {
@@ -595,10 +599,10 @@ impl fmt::Display for Numbers {
                 .collect::<Vec<_>>()
                 .join(", ")
         };
-        write!(f, "orq report: journal {}", shown(&self.path))?;
+        write!(f, "shipmaster report: journal {}", shown(&self.path))?;
         write!(
             f,
-            "\norq report: items {}, attempts {attempts}, skipped lines {skipped}",
+            "\nshipmaster report: items {}, attempts {attempts}, skipped lines {skipped}",
             self.items.len()
         )?;
         let waits = self.outside_waits();
@@ -629,10 +633,10 @@ fn tool_refusal(error: ToolError, failed: impl FnOnce(String, String) -> Refusal
         | ToolError::TimedOut { what, detail }
         | ToolError::Cancelled { what, detail } => failed(what, detail),
         ToolError::Missing { program } => Refusal::new(
-            "orq",
+            "shipmaster",
             &format!("{} is not installed or not on PATH", shown(&program)),
-            "orq report finds the journal through git",
-            "install git or put it on PATH, then run orq report again",
+            "shipmaster report finds the journal through git",
+            "install git or put it on PATH, then run shipmaster report again",
         )
         .with_kind(crate::RefusalCode::GitMissing),
         ToolError::Refused(refusal) => refusal,
@@ -651,10 +655,10 @@ pub fn journal_numbers(
     let common = dirs.common_dir().map_err(|error| {
         tool_refusal(error, |what, detail| {
             Refusal::new(
-                "orq",
+                "shipmaster",
                 &format!("{what} failed"),
                 &detail,
-                "give orq report the top folder of a git checkout, then run it again",
+                "give shipmaster report the top folder of a git checkout, then run it again",
             )
             .with_kind(crate::RefusalCode::GitFailed)
         })
@@ -664,10 +668,10 @@ pub fn journal_numbers(
         .map_err(|error| {
             tool_refusal(error, |_, detail| {
                 Refusal::new(
-                    "orq",
+                    "shipmaster",
                     "the attempt journal cannot be read",
                     &detail,
-                    "run the orq that wrote it, or fix what the Why line names, then run orq report again",
+                    "run the shipmaster that wrote it, or fix what the Why line names, then run shipmaster report again",
                 )
                 .with_kind(crate::RefusalCode::JournalUnreadable)
             })
@@ -675,11 +679,11 @@ pub fn journal_numbers(
         .ok_or_else(|| {
             let path = shown(&crate::paths::join(&common, "orq/journal.jsonl").display().to_string());
             Refusal::new(
-                "orq",
+                "shipmaster",
                 &format!("no attempt journal at {path}"),
-                "orq run writes the journal when it starts an item in this repository, and no orq run has started one here",
+                "shipmaster run writes the journal when it starts an item in this repository, and no shipmaster run has started one here",
                 &format!(
-                    "start an item with orq run, then run orq report {} again",
+                    "start an item with shipmaster run, then run shipmaster report {} again",
                     shown(project)
                 ),
             )
@@ -704,10 +708,10 @@ pub fn journal_numbers(
             )
         };
         return Err(Refusal::new(
-            "orq",
+            "shipmaster",
             &format!("no attempt of item {} in {}", shown(id), shown(read.path())),
             &why,
-            "give an item id as the journal writes it, or start that item with orq run",
+            "give an item id as the journal writes it, or start that item with shipmaster run",
         )
         .with_kind(crate::RefusalCode::ReportItemUnknown)
         .with_arg(crate::refusal_arg::ITEM, &shown(id))

@@ -97,9 +97,17 @@ fn is_refusal_line(line: &str) -> bool {
         .is_some_and(|(by, _)| !by.is_empty() && !by.contains(char::is_whitespace))
 }
 
-/// `orq: pr #<n> <url> at <sha>`, as `orq run` prints it.
+/// The rest of `line` after `shipmaster<suffix>`, or after `orq<suffix>` from a run of
+/// an older release (item 123, one release).
+fn own<'a>(line: &'a str, suffix: &str) -> Option<&'a str> {
+    ["shipmaster", "orq"]
+        .iter()
+        .find_map(|name| line.strip_prefix(name)?.strip_prefix(suffix))
+}
+
+/// `shipmaster: pr #<n> <url> at <sha>`, as `shipmaster run` prints it.
 fn pr_line(line: &str) -> Option<(u64, String)> {
-    let rest = line.strip_prefix("orq: pr #")?;
+    let rest = own(line, ": pr #")?;
     let (number, rest) = rest.split_once(' ')?;
     let (url, _) = rest.rsplit_once(" at ")?;
     Some((number.parse().ok()?, url.to_owned()))
@@ -110,7 +118,7 @@ pub fn pending_log_facts(text: &str) -> PendingLogFacts {
     let lines: Vec<&str> = text_lines(text).collect();
     let first = lines
         .iter()
-        .rposition(|line| line.starts_with("orq queue: starting "))
+        .rposition(|line| own(line, " queue: starting ").is_some())
         .map_or(0, |at| at + 1);
     let run = &lines[first..];
     let pr = run.iter().filter_map(|line| pr_line(line)).next_back();
@@ -137,11 +145,11 @@ pub fn pending_log_facts(text: &str) -> PendingLogFacts {
         });
     let merge_wait = run
         .iter()
-        .rposition(|line| line.starts_with("orq: waiting for your merge of PR #"))
+        .rposition(|line| own(line, ": waiting for your merge of PR #").is_some())
         .is_some_and(|at| {
             !run[at + 1..].iter().any(|line| {
-                line.starts_with("orq: merged ")
-                    || line.starts_with("orq queue: pid ")
+                own(line, ": merged ").is_some()
+                    || own(line, " queue: pid ").is_some()
                     || is_refusal_line(line)
             })
         });
@@ -372,7 +380,7 @@ impl Action {
 }
 
 const RERUN_NEXT: &str = "read the evidence below; once the cause is fixed, run the command, which resumes the item or refuses again";
-const REPAIR: &str = "if it is, repair it by hand as AGENTS.md says (a new RED session runs shipcraft red --redo on the item's branch); if not, finish the GREEN by hand, or fix the item file and start over on a new branch; orq run does not run this repair again, so no command is given";
+const REPAIR: &str = "if it is, repair it by hand as AGENTS.md says (a new RED session runs shipcraft red --redo on the item's branch); if not, finish the GREEN by hand, or fix the item file and start over on a new branch; shipmaster run does not run this repair again, so no command is given";
 const OK_END_RERUN: &str = "then run the command, which sees the merge, ends the item and removes its worktree; run it before the merge and it waits for the merge again, starts a paid fix or review, or refuses again";
 
 /// The facts the action table reads for one item entry.
@@ -405,10 +413,10 @@ fn item_action(facts: &EntryFacts<'_>) -> Action {
         "ok_end" => {
             let next = match facts.pr {
                 Some(n) => format!(
-                    "the PR stage stopped; merge PR #{n} yourself once its checks pass (shipcraft merge {n}; orq never merges), {OK_END_RERUN}"
+                    "the PR stage stopped; merge PR #{n} yourself once its checks pass (shipcraft merge {n}; shipmaster never merges), {OK_END_RERUN}"
                 ),
                 None => format!(
-                    "the PR stage stopped and no queue log names its PR; merge the item's PR yourself once its checks pass (orq never merges), {OK_END_RERUN}"
+                    "the PR stage stopped and no queue log names its PR; merge the item's PR yourself once its checks pass (shipmaster never merges), {OK_END_RERUN}"
                 ),
             };
             Action::new("pr_stage", next, Some(facts.rerun.clone()))
@@ -416,7 +424,7 @@ fn item_action(facts: &EntryFacts<'_>) -> Action {
         "branch_exists" => Action::new(
             "clean_branch",
             format!(
-                "delete branch {branches} once its work is merged, or start the item by hand; orq queue never starts an item whose branch has no worktree"
+                "delete branch {branches} once its work is merged, or start the item by hand; shipmaster queue never starts an item whose branch has no worktree"
             ),
             None,
         ),
@@ -429,7 +437,7 @@ fn item_action(facts: &EntryFacts<'_>) -> Action {
         ),
         _ => Action::new(
             "read_status",
-            "orq pending does not know this reason; orq status shows it".into(),
+            "shipmaster pending does not know this reason; shipmaster status shows it".into(),
             Some(facts.status.clone()),
         ),
     }
@@ -528,11 +536,11 @@ pub fn pending_view(
         };
         let (why, action) = match merge_wait {
             Some(n) => (
-                format!("{text}; orq run waits for your merge of PR #{n}"),
+                format!("{text}; shipmaster run waits for your merge of PR #{n}"),
                 Action::new(
                     "merge",
                     format!(
-                        "merge PR #{n} yourself once you checked it (shipcraft merge {n}, or the button on its page; orq never merges); the orq run that waits sees the merge, ends the item and removes its worktree"
+                        "merge PR #{n} yourself once you checked it (shipcraft merge {n}, or the button on its page; shipmaster never merges); the shipmaster run that waits sees the merge, ends the item and removes its worktree"
                     ),
                     None,
                 ),
@@ -671,7 +679,7 @@ fn shown_path(path: &Path) -> String {
 impl fmt::Display for PendingView {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let file = shown_path(&self.file);
-        writeln!(f, "orq pending of {file}")?;
+        writeln!(f, "shipmaster pending of {file}")?;
         for entry in &self.entries {
             writeln!(f, "{}: {}", shown(&entry.id), shown(&entry.why))?;
             // Item 069: a held entry prints only its first line.
@@ -731,12 +739,12 @@ impl fmt::Display for PendingView {
         if held == 0 {
             write!(
                 f,
-                "pending: {waiting} waiting for a person; orq status {file} shows the rest"
+                "pending: {waiting} waiting for a person; shipmaster status {file} shows the rest"
             )
         } else {
             write!(
                 f,
-                "pending: {waiting} waiting for a person, {held} held by an answer; orq status {file} shows the rest"
+                "pending: {waiting} waiting for a person, {held} held by an answer; shipmaster status {file} shows the rest"
             )
         }
     }
@@ -866,12 +874,12 @@ pub fn pending_answer(
     let file = view.file().display().to_string();
     let Some(entry) = view.entries().iter().find(|entry| entry.id() == id) else {
         return Err(Refusal::new(
-            "orq",
-            &format!("{id} is not a wait orq pending lists for {file}"),
+            "shipmaster",
+            &format!("{id} is not a wait shipmaster pending lists for {file}"),
             &format!(
-                "orq pending {file} lists no entry with this id now; an entry leaves the list when its wait ends, and a new journal row gives it a new id"
+                "shipmaster pending {file} lists no entry with this id now; an entry leaves the list when its wait ends, and a new journal row gives it a new id"
             ),
-            &format!("run orq pending {file} and answer an id it lists"),
+            &format!("run shipmaster pending {file} and answer an id it lists"),
         )
         .with_kind(crate::RefusalCode::AnswerIdUnknown)
         .with_arg(crate::refusal_arg::ID, id)
@@ -879,13 +887,13 @@ pub fn pending_answer(
     };
     if !entry.answer_choices().contains(&choice) {
         return Err(Refusal::new(
-            "orq",
+            "shipmaster",
             &format!("{id} takes no answer {}", choice.name()),
             &format!(
                 "its action is {}; retry answers only a rerun or pr_stage entry, and hold only a rerun, pr_stage or judge_test entry",
                 entry.action()
             ),
-            &format!("do what its next line in orq pending {file} says"),
+            &format!("do what its next line in shipmaster pending {file} says"),
         )
         .with_kind(crate::RefusalCode::AnswerChoiceNotTaken)
         .with_arg(crate::refusal_arg::ID, id)
@@ -899,13 +907,13 @@ pub fn pending_answer(
 /// Item 069: `orq answer` inside an agent session that orq started.
 pub fn pending_answer_session_refusal(marker: &str) -> Refusal {
     Refusal::new(
-        "orq",
-        "orq answer does not run inside an agent session that orq started",
+        "shipmaster",
+        "shipmaster answer does not run inside an agent session that shipmaster started",
         &format!(
-            "{marker} is set, and orq sets it in every agent session it starts; a session never answers for a person"
+            "{marker} is set, and shipmaster sets it in every agent session it starts; a session never answers for a person"
         ),
         &format!(
-            "answer from your own shell, outside every agent session; if this shell is not one, run unset {marker}, then run orq answer again"
+            "answer from your own shell, outside every agent session; if this shell is not one, run unset {marker}, then run shipmaster answer again"
         ),
     )
     .with_kind(crate::RefusalCode::AnswerInAgentSession)
@@ -915,11 +923,11 @@ pub fn pending_answer_session_refusal(marker: &str) -> Refusal {
 pub fn pending_answer_store_refusal(file: &Path, error: &ToolError) -> Refusal {
     let file = file.display().to_string();
     Refusal::new(
-        "orq",
-        &format!("orq answer cannot use the answers of {file}"),
+        "shipmaster",
+        &format!("shipmaster answer cannot use the answers of {file}"),
         &crate::status::tool(error),
         &format!(
-            "fix what the Why line says (orq keeps the answers of {file} in {file}.orq/{PENDING_ANSWERS_FILE}), then run orq answer again"
+            "fix what the Why line says (shipmaster keeps the answers of {file} in {file}.orq/{PENDING_ANSWERS_FILE}), then run shipmaster answer again"
         ),
     )
     .with_kind(crate::RefusalCode::AnswersUnusable)
@@ -931,10 +939,10 @@ pub fn pending_answered_text(answer: &PendingAnswer) -> String {
     let id = answer.id();
     match answer.choice() {
         PendingChoice::Retry => format!(
-            "orq: answered {id} with retry; orq queue starts it once, within its limits and areas, and orq status names the answer"
+            "shipmaster: answered {id} with retry; shipmaster queue starts it once, within its limits and areas, and shipmaster status names the answer"
         ),
         PendingChoice::Hold => format!(
-            "orq: answered {id} with hold; orq pending lists it as held until a new journal row gives it a new id"
+            "shipmaster: answered {id} with hold; shipmaster pending lists it as held until a new journal row gives it a new id"
         ),
     }
 }
@@ -1017,7 +1025,7 @@ impl PendingEvidence for NoEvidence {
 
 /// Item 070: the waits `pending_view` lists for `view`, read with no file.
 pub fn pending_waits(spec: &QueueSpec, view: &StatusView) -> Vec<PendingWait> {
-    pending_view(spec, view, &NoEvidence, Path::new("orq"))
+    pending_view(spec, view, &NoEvidence, Path::new("shipmaster"))
         .entries()
         .iter()
         .map(|entry| PendingWait::new(entry.id(), entry.action(), entry.held()))

@@ -1,9 +1,10 @@
 {
   "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "bootstrap-sha": "33638e307f394439089f58b58b209c9a3a8ef0f5",
   "packages": {
     ".": {
       "release-type": "simple",
-      "package-name": "shipcraft-orchestrator",
+      "package-name": "shipmaster",
       "initial-version": "0.1.0",
       "bump-minor-pre-major": true
     }

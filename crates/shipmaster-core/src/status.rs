@@ -495,7 +495,7 @@ fn read_project(
         Ok(Some(read)) => {
             let lines: Vec<String> = read.skipped().iter().map(u64::to_string).collect();
             return Err(format!(
-                "the attempt journal {} has lines orq cannot read: {}; once no orq run is going, \
+                "the attempt journal {} has lines shipmaster cannot read: {}; once no shipmaster run is going, \
                  a person fixes or removes those lines",
                 read.path(),
                 lines.join(", ")
@@ -522,7 +522,7 @@ fn read_project(
                 Some(id) => Some((id.clone(), holder)),
                 None => {
                     return Err(format!(
-                        "a run holds {} and its holder line is not one orq can read",
+                        "a run holds {} and its holder line is not one shipmaster can read",
                         holder.path()
                     ));
                 }
@@ -929,7 +929,7 @@ impl fmt::Display for StatusView {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut lines: Vec<String> = Vec::new();
         lines.push(format!(
-            "orq status of {}",
+            "shipmaster status of {}",
             shown(&self.file.display().to_string())
         ));
         let used = self
@@ -1077,12 +1077,12 @@ impl fmt::Display for StatusView {
         }
         if self.projects.iter().any(ProjectView::base_checked) {
             lines.push(
-                "stale base: checked against the last fetched origin/main; orq status never \
+                "stale base: checked against the last fetched origin/main; shipmaster status never \
                  fetches"
                     .into(),
             );
         } else {
-            lines.push("stale base: not checked; orq status never fetches".into());
+            lines.push("stale base: not checked; shipmaster status never fetches".into());
         }
         f.write_str(&lines.join("\n"))
     }

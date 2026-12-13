@@ -14,7 +14,7 @@ const VERSION: u64 = 1;
 /// The longest holder text read; a holder line is far shorter.
 const MAX_TEXT: u64 = 4096;
 /// The detail for a text that is not a holder line.
-const NOT: &str = "not a slot holder orq wrote; empty it once no orq run holds it";
+const NOT: &str = "not a slot holder shipmaster wrote; empty it once no shipmaster run holds it";
 
 /// The slot files `<folder>/{session,runner}-<k>.lock` (item 025).
 pub struct SlotFiles {
@@ -173,7 +173,7 @@ fn holder_line(text: &[u8]) -> Result<(u32, String), String> {
     };
     match object.get("v").and_then(Value::as_u64) {
         Some(VERSION) => {}
-        Some(v) if v > VERSION => return Err(format!("written by a newer orq (v {v})")),
+        Some(v) if v > VERSION => return Err(format!("written by a newer shipmaster (v {v})")),
         _ => return Err(not()),
     }
     fields(&object).ok_or_else(not)
@@ -188,7 +188,7 @@ fn newer(text: &[u8]) -> Option<String> {
         .get("v")
         .and_then(Value::as_u64)
         .filter(|v| *v > VERSION)
-        .map(|v| format!("written by a newer orq (v {v})"))
+        .map(|v| format!("written by a newer shipmaster (v {v})"))
 }
 
 fn fields(object: &Map<String, Value>) -> Option<(u32, String)> {

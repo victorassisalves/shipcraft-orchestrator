@@ -34,7 +34,7 @@ impl fmt::Display for MechanicalPrompt {
         writeln!(f)?;
         writeln!(
             f,
-            "Commit the change on the checked-out branch once the tests it affects pass in one run (AGENTS.md). If you cannot commit (for example in a sandbox that denies writes under .git), leave the change in the working tree and exit; orq commits it."
+            "Commit the change on the checked-out branch once the tests it affects pass in one run (AGENTS.md). If you cannot commit (for example in a sandbox that denies writes under .git), leave the change in the working tree and exit; shipmaster commits it."
         )?;
         writeln!(
             f,
@@ -42,7 +42,7 @@ impl fmt::Display for MechanicalPrompt {
         )?;
         writeln!(
             f,
-            "Never push, never run shipcraft pr or shipcraft merge, and open no PR: orq does that after you."
+            "Never push, never run shipcraft pr or shipcraft merge, and open no PR: shipmaster does that after you."
         )?;
         writeln!(f)?;
         writeln!(
@@ -185,7 +185,10 @@ pub(super) fn item_lane(
                 .create_branch(&branch)
                 .map_err(|e| switch_refusal(e, run.vcs, base, &branch))?;
             let mut tracked = Item::tracked(Lane::Mechanical, rows.caps());
-            progress(&RunEvent::Line(format!("orq: item {id}: {}", spec.title())));
+            progress(&RunEvent::Line(format!(
+                "shipmaster: item {id}: {}",
+                spec.title()
+            )));
             progress(&RunEvent::BranchCreated {
                 branch: branch.to_string(),
                 base: base.to_string(),
@@ -199,7 +202,8 @@ pub(super) fn item_lane(
         branch: &branch,
     };
     progress(&RunEvent::Line(
-        "orq: mechanical lane: no RED and no lock; the green session makes the change".to_owned(),
+        "shipmaster: mechanical lane: no RED and no lock; the green session makes the change"
+            .to_owned(),
     ));
 
     // 4. The base's tip, read before the session.
@@ -223,7 +227,7 @@ pub(super) fn item_lane(
     let end = run.agents.run(&request).map_err(|e| after.tool(e))?;
     rows.session(&end);
     let how = session_how(&end, request.timeout());
-    progress(&RunEvent::Line(format!("orq: green ended: {how}")));
+    progress(&RunEvent::Line(format!("shipmaster: green ended: {how}")));
 
     // 7 to 11. The facts, never the session's words; its final message precedes a refusal.
     let facts = MechanicalFacts {
@@ -239,7 +243,9 @@ pub(super) fn item_lane(
     };
     if let Err(refusal) = facts.check(progress) {
         if let Some(message) = end.final_message() {
-            progress(&RunEvent::Line("orq: green final message:".to_owned()));
+            progress(&RunEvent::Line(
+                "shipmaster: green final message:".to_owned(),
+            ));
             for line in message.lines() {
                 progress(&RunEvent::Line(shown_line(line)));
             }
@@ -250,7 +256,7 @@ pub(super) fn item_lane(
     // 12. State pr.
     tracked.apply(Fact::GreenCommitted);
     progress(&RunEvent::Line(
-        "orq: green committed: mechanical change, no lock".to_owned(),
+        "shipmaster: green committed: mechanical change, no lock".to_owned(),
     ));
     rows.ok(None).map_err(|e| after.tool(e))?;
 
@@ -283,7 +289,7 @@ fn mechanical_text(spec: &ItemSpec, branch: &str) -> (String, String) {
     let path = spec.path().unwrap_or_default();
     let title = format!("chore: item {id}, {}", spec.title());
     let body = format!(
-        "Item {id}: {}\n\nItem file: {path}\nLane: mechanical (AGENTS.md): no RED and no lock; the suite runs once, in shipcraft pr's CI.\nOpened by orq run on {branch}. orq never merges; the owner does (ADR-009).\n",
+        "Item {id}: {}\n\nItem file: {path}\nLane: mechanical (AGENTS.md): no RED and no lock; the suite runs once, in shipcraft pr's CI.\nOpened by shipmaster run on {branch}. shipmaster never merges; the owner does (ADR-009).\n",
         spec.title()
     );
     (title, body)
@@ -401,7 +407,7 @@ impl MechanicalFacts<'_> {
                     "the green session left {branch}: {} is checked out",
                     safe(&current)
                 ),
-                "orq reads the mechanical change's facts only on the item's branch",
+                "shipmaster reads the mechanical change's facts only on the item's branch",
                 "",
             ));
         }
@@ -441,7 +447,7 @@ impl MechanicalFacts<'_> {
                 return Err(after.refuse(
                     &format!("the green session left a partial change ({agent}, {how})"),
                     &format!(
-                        "it committed on {branch} and left {} changed path(s) uncommitted, and orq cannot tell which belong with its commits",
+                        "it committed on {branch} and left {} changed path(s) uncommitted, and shipmaster cannot tell which belong with its commits",
                         dirty.len()
                     ),
                     "",
@@ -461,7 +467,7 @@ impl MechanicalFacts<'_> {
                         &format!(
                             "the green session committed and did not end cleanly ({agent}, {how})"
                         ),
-                        "orq opens a PR for a mechanical change only after a session that exited 0 within its time; no lock shows that its commits hold the whole change",
+                        "shipmaster opens a PR for a mechanical change only after a session that exited 0 within its time; no lock shows that its commits hold the whole change",
                         "",
                     ));
                 }
@@ -471,7 +477,7 @@ impl MechanicalFacts<'_> {
                 if !clean {
                     return Err(after.refuse(
                         &format!("the green session left changes and no commit ({agent}, {how})"),
-                        "orq commits a mechanical change only after a session that exited 0 within its time",
+                        "shipmaster commits a mechanical change only after a session that exited 0 within its time",
                         "",
                     ));
                 }
@@ -481,10 +487,10 @@ impl MechanicalFacts<'_> {
                 {
                     return Err(after.refuse(
                         &format!(
-                            "the green session changed {}, which orq never commits",
+                            "the green session changed {}, which shipmaster never commits",
                             safe(path)
                         ),
-                        "orq never edits Shipcraft's config or files (ADR-003); a session that must change one commits it itself, under Shipcraft's hook",
+                        "shipmaster never edits Shipcraft's config or files (ADR-003); a session that must change one commits it itself, under Shipcraft's hook",
                         "",
                     ));
                 }
@@ -492,7 +498,7 @@ impl MechanicalFacts<'_> {
                 let write = self.ports.run.vcs_write;
                 write.stage_all().map_err(|e| after.tool(e))?;
                 write.commit(&message).map_err(|e| after.tool(e))?;
-                progress(&RunEvent::Line(format!("orq: commit: {message}")));
+                progress(&RunEvent::Line(format!("shipmaster: commit: {message}")));
                 if !vcs.changed_paths().map_err(|e| after.tool(e))?.is_empty() {
                     return Err(after.refuse(
                         "the working tree has changes after the mechanical commit",
@@ -527,11 +533,11 @@ impl MechanicalFacts<'_> {
     fn lane(&self, what: &str, why: &str) -> Refusal {
         let (base, branch) = (self.base, self.branch);
         Refusal::new(
-            "orq",
+            "shipmaster",
             what,
             why,
             &format!(
-                "set aside the session's files (git stash push --include-untracked), then git switch {base} && git branch -D {branch}, move the item to the behavior lane (drop its Lane: mechanical line, add a ## Frozen interface section, commit it on {base}) and run orq run again"
+                "set aside the session's files (git stash push --include-untracked), then git switch {base} && git branch -D {branch}, move the item to the behavior lane (drop its Lane: mechanical line, add a ## Frozen interface section, commit it on {base}) and run shipmaster run again"
             ),
         )
     }
@@ -540,7 +546,7 @@ impl MechanicalFacts<'_> {
     fn nothing(&self) -> Refusal {
         let (base, branch, agent, how) = (self.base, self.branch, self.agent, self.how);
         Refusal::new(
-            "orq",
+            "shipmaster",
             &format!("the green session changed nothing ({agent}, {how})"),
             &format!("no commit on {branch} and no change in the working tree"),
             &format!(

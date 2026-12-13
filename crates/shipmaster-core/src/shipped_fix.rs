@@ -132,7 +132,7 @@ impl ShippedFix {
     /// The line a RED prompt and a RED pack carry for this fix.
     pub(crate) fn red_line(&self) -> String {
         format!(
-            "This item fixes behavior a release already shipped, so its lock must record that: lock it with exactly `{self}`, never with plain `shipcraft red`, or leave the tests and stubs uncommitted with no lock, and orq runs that command and commits them. If Shipcraft refuses that command, do not change its arguments or the item file: leave the tests and stubs uncommitted with no lock, and say why."
+            "This item fixes behavior a release already shipped, so its lock must record that: lock it with exactly `{self}`, never with plain `shipcraft red`, or leave the tests and stubs uncommitted with no lock, and shipmaster runs that command and commits them. If Shipcraft refuses that command, do not change its arguments or the item file: leave the tests and stubs uncommitted with no lock, and say why."
         )
     }
 }

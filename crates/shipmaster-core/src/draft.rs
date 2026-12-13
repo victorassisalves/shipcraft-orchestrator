@@ -18,7 +18,7 @@ pub const DRAFT_LINES: [&str; 5] = [
     "- Work in this checkout, a worktree at the commit the RED starts from. No lock and no locked test exist yet, and you read none: write the product code the item file and the interface ask for. You may prepare this checkout as the project does (install, build), never linking it to another checkout, and write tests to check your code; run only the tests of what you change, not the whole suite. The join drops every change at a path the RED's lock lists.",
     "- Do not commit, do not run shipcraft, do not change the item file or any submodule, and do not read or change any other checkout of this repository. The brief's steps that need a RED commit or a lock (start from the RED commit, run the locked tests, report a wrong test, commit) are for the GREEN session that continues after the join, not for you.",
     "- Write each reading of the item file you had to choose in orq-readings.md at the top of this checkout, one per line, each starting with \"- \", and end with them as your report.",
-    "- Leave every change uncommitted in this checkout. Once you have ended and the RED commit exists, orq lays your changes over it, and a new GREEN session continues there with your readings and the RED's report.",
+    "- Leave every change uncommitted in this checkout. Once you have ended and the RED commit exists, shipmaster lays your changes over it, and a new GREEN session continues there with your readings and the RED's report.",
 ];
 
 /// Item 049: the line after every GREEN prompt of a `--draft` run that has no join note.
@@ -187,7 +187,7 @@ impl fmt::Display for JoinNote {
         writeln!(f, "----- join of the draft (item 049) -----")?;
         writeln!(
             f,
-            "You start from the RED commit. A draft GREEN session wrote code from the item file beside the RED session, without seeing the tests; orq laid its changes over the RED commit with git apply --3way, as the AGENTS.md block says. They are not committed: git status lists them, and git diff HEAD shows them."
+            "You start from the RED commit. A draft GREEN session wrote code from the item file beside the RED session, without seeing the tests; shipmaster laid its changes over the RED commit with git apply --3way, as the AGENTS.md block says. They are not committed: git status lists them, and git diff HEAD shows them."
         )?;
         writeln!(
             f,
@@ -195,13 +195,13 @@ impl fmt::Display for JoinNote {
         )?;
         writeln!(
             f,
-            "Every joined change is now yours: resolve each conflict left marked, commit what you keep and drop the rest. orq refuses a GREEN that commits and leaves changes beside its commit."
+            "Every joined change is now yours: resolve each conflict left marked, commit what you keep and drop the rest. shipmaster refuses a GREEN that commits and leaves changes beside its commit."
         )?;
         writeln!(f, "Laid over the RED commit: {}", self.joined)?;
         writeln!(f, "Left marked as a conflict: {}", self.conflicts)?;
         writeln!(
             f,
-            "Left out (locked by the RED, the item file or orq's own): {}",
+            "Left out (locked by the RED, the item file or shipmaster's own): {}",
             self.left_out
         )?;
         writeln!(f, "The draft's readings ({READINGS_FILE}):")?;
@@ -268,7 +268,7 @@ pub(crate) enum Joined {
 fn kept(dir: &Path, reason: &str, progress: &mut dyn FnMut(&RunEvent)) {
     let f = no_controls(&dir.display().to_string());
     progress(&RunEvent::Line(format!(
-        "orq: draft: kept {f}: {reason}; remove it with git worktree remove --force {f} once no process works in it and you no longer need its work"
+        "shipmaster: draft: kept {f}: {reason}; remove it with git worktree remove --force {f} once no process works in it and you no longer need its work"
     )));
 }
 
@@ -291,7 +291,7 @@ impl DraftPorts<'_> {
         match self.try_start(ask, progress) {
             Ok(started) => {
                 progress(&RunEvent::Line(format!(
-                    "orq: draft started: {} in {}",
+                    "shipmaster: draft started: {} in {}",
                     ask.role,
                     no_controls(&started.dir.display().to_string())
                 )));
@@ -350,7 +350,7 @@ impl DraftPorts<'_> {
             Ok(Some(live)) => {
                 let pgid = live.pgid();
                 format!(
-                    "{detail}; a draft session of an earlier orq run may still run in it (process group {pgid}): check it with pgrep -l -g {pgid}"
+                    "{detail}; a draft session of an earlier shipmaster run may still run in it (process group {pgid}): check it with pgrep -l -g {pgid}"
                 )
             }
             Ok(None) => detail,
@@ -365,9 +365,9 @@ impl DraftPorts<'_> {
     fn remove(&self, dir: &Path, progress: &mut dyn FnMut(&RunEvent)) {
         let f = no_controls(&dir.display().to_string());
         match self.tree.remove_forced(dir) {
-            Ok(()) => progress(&RunEvent::Line(format!("orq: draft: removed {f}"))),
+            Ok(()) => progress(&RunEvent::Line(format!("shipmaster: draft: removed {f}"))),
             Err(e) => progress(&RunEvent::Line(format!(
-                "orq: draft: could not remove {f}: {}; once no process works in it (lsof -t +d {f} prints nothing), remove it with git worktree remove --force {f}",
+                "shipmaster: draft: could not remove {f}: {}; once no process works in it (lsof -t +d {f} prints nothing), remove it with git worktree remove --force {f}",
                 error_detail(&e)
             ))),
         }
@@ -376,7 +376,7 @@ impl DraftPorts<'_> {
     /// A refusal before the join: the draft stopped, `F` kept.
     pub(crate) fn stop(&self, started: &Started, progress: &mut dyn FnMut(&RunEvent)) {
         self.runner.stop();
-        progress(&RunEvent::Line("orq: draft: stopped".to_owned()));
+        progress(&RunEvent::Line("shipmaster: draft: stopped".to_owned()));
         kept(&started.dir, STOPPED, progress);
     }
 
@@ -394,7 +394,7 @@ impl DraftPorts<'_> {
             Ok(laid) => laid,
             Err(reason) => {
                 progress(&RunEvent::Line(format!(
-                    "orq: join: skipped: {reason}; the GREEN starts from the RED commit alone"
+                    "shipmaster: join: skipped: {reason}; the GREEN starts from the RED commit alone"
                 )));
                 kept(&started.dir, "the join was skipped", progress);
                 let join = DraftJoin::new(JoinOutcome::Skipped).with_reason(&reason);
@@ -437,9 +437,9 @@ impl DraftPorts<'_> {
                 let refusal = crate::deadline_coded(
                     e.timed_out(),
                     Refusal::new(
-                        "orq",
+                        "shipmaster",
                         &format!(
-                            "orq could not lay the draft's changes over the RED commit on {branch}"
+                            "shipmaster could not lay the draft's changes over the RED commit on {branch}"
                         ),
                         &format!(
                             "{}; git apply --3way may have left changes or conflict entries in {}",
@@ -447,7 +447,7 @@ impl DraftPorts<'_> {
                             no_controls(&at.root.display().to_string())
                         ),
                         &format!(
-                            "check git status on {branch} and set aside or drop what the join left there, then run orq run again, which resumes at the GREEN; the draft stays at {f}: remove it with git worktree remove --force {f} when you no longer need it"
+                            "check git status on {branch} and set aside or drop what the join left there, then run shipmaster run again, which resumes at the GREEN; the draft stays at {f}: remove it with git worktree remove --force {f} when you no longer need it"
                         ),
                     ),
                 );
@@ -455,7 +455,7 @@ impl DraftPorts<'_> {
             }
         };
         progress(&RunEvent::Line(format!(
-            "orq: join: {} path(s) laid over the RED commit, {} left marked as a conflict, {} left out",
+            "shipmaster: join: {} path(s) laid over the RED commit, {} left marked as a conflict, {} left out",
             kept_paths.len(),
             conflicts.len(),
             left.len()
@@ -495,11 +495,12 @@ impl DraftPorts<'_> {
         })?;
         seen.session = Some(end.clone());
         let how = session_how(&end, at.timeout);
-        progress(&RunEvent::Line(format!("orq: draft ended: {how}")));
+        progress(&RunEvent::Line(format!("shipmaster: draft ended: {how}")));
         if end.timed_out() || end.exit_code() != Some(0) {
             return Err(format!("the draft session ended: {how}"));
         }
-        let draft = |e: ToolError| format!("orq cannot read the draft: {}", error_detail(&e));
+        let draft =
+            |e: ToolError| format!("shipmaster cannot read the draft: {}", error_detail(&e));
         let head = self.tree.head_at(dir).map_err(draft)?;
         if head != start {
             return Err(format!(
@@ -507,10 +508,12 @@ impl DraftPorts<'_> {
                 no_controls(&head)
             ));
         }
-        let parents = self
-            .tree
-            .parents_at(root)
-            .map_err(|e| format!("orq cannot read the RED commit: {}", error_detail(&e)))?;
+        let parents = self.tree.parents_at(root).map_err(|e| {
+            format!(
+                "shipmaster cannot read the RED commit: {}",
+                error_detail(&e)
+            )
+        })?;
         if parents.len() != 1 || parents[0] != start {
             let list = if parents.is_empty() {
                 "none".to_owned()
@@ -524,7 +527,7 @@ impl DraftPorts<'_> {
         let changed = self
             .tree
             .changed_at(root)
-            .map_err(|e| format!("orq cannot read {r}: {}", error_detail(&e)))?;
+            .map_err(|e| format!("shipmaster cannot read {r}: {}", error_detail(&e)))?;
         if !changed.is_empty() {
             return Err(format!(
                 "{r} has {} changed path(s) beside the RED commit",
@@ -535,7 +538,7 @@ impl DraftPorts<'_> {
         seen.readings.clone_from(&readings);
         let mut protected = self.locks.lock_files(at.lock).map_err(|e| {
             format!(
-                "orq cannot read lock {}: {}",
+                "shipmaster cannot read lock {}: {}",
                 no_controls(at.lock),
                 error_detail(&e)
             )
@@ -625,7 +628,7 @@ fn count(n: usize) -> u32 {
 /// The `not started` line.
 pub(crate) fn not_started(detail: &str, progress: &mut dyn FnMut(&RunEvent)) {
     progress(&RunEvent::Line(format!(
-        "orq: draft: not started: {detail}; the GREEN starts after the RED, as without --draft"
+        "shipmaster: draft: not started: {detail}; the GREEN starts after the RED, as without --draft"
     )));
 }
 

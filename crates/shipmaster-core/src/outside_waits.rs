@@ -7,7 +7,7 @@ use crate::{
 use std::fmt;
 
 pub const OUTSIDE_EFFORT: &str =
-    "orq knows when an item stopped and when it moved again, not when a person worked";
+    "shipmaster knows when an item stopped and when it moved again, not when a person worked";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -394,11 +394,16 @@ impl OutsideWaits {
     /// The item's wait lines and summary, each after a line break (Behavior).
     pub(crate) fn write(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         for (index, wait) in self.waits.iter().enumerate() {
-            write!(f, "\n  wait outside orq {}: {}", index + 1, wait.line())?;
+            write!(
+                f,
+                "\n  wait outside shipmaster {}: {}",
+                index + 1,
+                wait.line()
+            )?;
         }
         write!(
             f,
-            "\n  waits outside orq: {} in all over {} waits, overlaps counted once; open {}; merge waits unknown {}; actions outside orq: merges {}, reruns {}, hand repairs {}; orq sessions {}, repairs {}",
+            "\n  waits outside shipmaster: {} in all over {} waits, overlaps counted once; open {}; merge waits unknown {}; actions outside shipmaster: merges {}, reruns {}, hand repairs {}; shipmaster sessions {}, repairs {}",
             duration_text(self.waited_ms),
             self.waits.len(),
             self.open,
@@ -418,12 +423,12 @@ impl OutsideMedian {
         let median = self.median_ms.map_or("unknown".to_owned(), duration_text);
         write!(
             f,
-            "\norq report: waits outside orq: median {median} over {} merged items; left out: {} with an open wait, {} merged with no wait from Shipcraft (latency, not effort; a merge wait counts from the last passed CI, so it includes the review)",
+            "\nshipmaster report: waits outside shipmaster: median {median} over {} merged items; left out: {} with an open wait, {} merged with no wait from Shipcraft (latency, not effort; a merge wait counts from the last passed CI, so it includes the review)",
             self.items, self.open_items, self.unknown_items
         )?;
         write!(
             f,
-            "\norq report: human minutes: not measured: {OUTSIDE_EFFORT}"
+            "\nshipmaster report: human minutes: not measured: {OUTSIDE_EFFORT}"
         )
     }
 }

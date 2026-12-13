@@ -94,7 +94,7 @@ impl<'p, 'a> Wait<'p, 'a> {
         if !self.waited {
             self.waited = true;
             let line = format!(
-                "orq: no free {} slot in {} (limit {}); orq run waits and tries again every 5 s",
+                "shipmaster: no free {} slot in {} (limit {}); shipmaster run waits and tries again every 5 s",
                 busy.kind.name(),
                 no_control(&ports.queue.display().to_string()),
                 ports.limit(busy.kind)
@@ -104,7 +104,7 @@ impl<'p, 'a> Wait<'p, 'a> {
         if let Some(detail) = busy.detail {
             let detail = no_control(&detail);
             if !self.printed.contains(&detail) {
-                (ports.notice)(&format!("orq: slot notice: {detail}"));
+                (ports.notice)(&format!("shipmaster: slot notice: {detail}"));
                 self.printed.push(detail);
             }
         }

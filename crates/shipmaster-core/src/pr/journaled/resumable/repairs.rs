@@ -42,7 +42,7 @@ impl Recovery<'_> {
                 "the GREEN's work is in stash {s} (\"{sub}\" in git stash list), and its report in {p}"
             ),
             Kept::Unrecorded => format!(
-                "orq recorded no stash of the GREEN's work (if git stash list shows \"{sub}\", that entry is it), and its report is in {p}"
+                "shipmaster recorded no stash of the GREEN's work (if git stash list shows \"{sub}\", that entry is it), and its report is in {p}"
             ),
             Kept::InTree => format!(
                 "the GREEN's work is still in the working tree, and its report is in {p}; set the work aside with git stash push --include-untracked before you repair"
@@ -65,11 +65,11 @@ impl Recovery<'_> {
                     _ => ("", "git stash drop that entry"),
                 };
                 format!(
-                    "then either git stash apply {s}{made} (it works wherever the entry is in git stash list), {drop} and finish the GREEN by hand (its commit closes the lock) and open the PR with shipcraft pr, or run orq run again: it restores {s} and starts a new GREEN from the repair commit"
+                    "then either git stash apply {s}{made} (it works wherever the entry is in git stash list), {drop} and finish the GREEN by hand (its commit closes the lock) and open the PR with shipcraft pr, or run shipmaster run again: it restores {s} and starts a new GREEN from the repair commit"
                 )
             }
             Kept::Unrecorded | Kept::Gone => format!(
-                "then, if git stash list shows \"{sub}\", git stash apply that entry, drop it and finish the GREEN by hand (its commit closes the lock) and open the PR with shipcraft pr; otherwise run orq run again for a new GREEN from the repair commit"
+                "then, if git stash list shows \"{sub}\", git stash apply that entry, drop it and finish the GREEN by hand (its commit closes the lock) and open the PR with shipcraft pr; otherwise run shipmaster run again for a new GREEN from the repair commit"
             ),
             Kept::InTree => "then git stash apply the stash you made, drop it and finish the GREEN by hand (its commit closes the lock) and open the PR with shipcraft pr".to_owned(),
         }
@@ -99,9 +99,9 @@ impl Recovery<'_> {
     /// journal holds that redo commit (item 039), so a later `orq run` opens the PR.
     fn restore_next(&self, repaired: &str, recorded: bool) -> String {
         let end = if recorded {
-            "then run orq run again, which opens the PR once that entry is gone from git stash list, or open the PR by hand with shipcraft pr"
+            "then run shipmaster run again, which opens the PR once that entry is gone from git stash list, or open the PR by hand with shipcraft pr"
         } else {
-            "then open the PR by hand with shipcraft pr (orq run refuses an item whose GREEN reported a wrong test once its lock closed)"
+            "then open the PR by hand with shipcraft pr (shipmaster run refuses an item whose GREEN reported a wrong test once its lock closed)"
         };
         format!(
             "the repair commit {repaired} is on {}; what the apply restored, if anything, is in the working tree, and git keeps \"{}\" in git stash list after a failed apply; resolve it (git status), drop that entry once its changes are in the tree (git stash drop stash@{{<n>}} with the n git stash list shows for it), finish the GREEN by hand (its commit closes the lock), {end}",
@@ -124,7 +124,7 @@ fn is_report_path(path: &str) -> bool {
 
 /// `orq: item <id> green <k> set aside for a wrong-test repair`.
 fn stash_message(id: &str, attempt: u32) -> String {
-    format!("orq: item {id} green {attempt} set aside for a wrong-test repair")
+    format!("shipmaster: item {id} green {attempt} set aside for a wrong-test repair")
 }
 
 /// W0: a port error of the repair. A refusal's lines are quoted first.
@@ -134,26 +134,26 @@ fn port_stop(error: ToolError, next: &str, progress: &mut dyn FnMut(&RunEvent)) 
         ToolError::Failed { what, detail }
         | ToolError::TimedOut { what, detail }
         | ToolError::Cancelled { what, detail } => Refusal::new(
-            "orq",
+            "shipmaster",
             &format!("{what} failed during the wrong-test repair"),
             &safe(&detail),
             next,
         ),
         ToolError::Missing { program } => Refusal::new(
-            "orq",
+            "shipmaster",
             &format!("{program} is not installed or not on PATH"),
-            &format!("orq run starts {program} for the wrong-test repair"),
+            &format!("shipmaster run starts {program} for the wrong-test repair"),
             next,
         ),
         ToolError::Refused(refusal) => {
             progress(&RunEvent::Line(
-                "orq: the wrong-test repair stopped on this refusal:".to_owned(),
+                "shipmaster: the wrong-test repair stopped on this refusal:".to_owned(),
             ));
             for line in refusal.text().lines() {
                 progress(&RunEvent::Line(shown_line(line)));
             }
             Refusal::new(
-                "orq",
+                "shipmaster",
                 "a step of the wrong-test repair refused",
                 "its refusal is in the lines above",
                 next,
@@ -190,7 +190,7 @@ impl Stop<'_> {
     fn next_past(&self) -> String {
         if self.past && self.repaired.is_none() {
             format!(
-                "a commit after {} is on {}, and orq never rewrites it; {}",
+                "a commit after {} is on {}, and shipmaster never rewrites it; {}",
                 self.red,
                 self.recovery.branch,
                 self.next()
@@ -215,7 +215,7 @@ impl Stop<'_> {
         progress: &mut dyn FnMut(&RunEvent),
     ) -> Refusal {
         self.message(progress);
-        Refusal::new("orq", what, why, next)
+        Refusal::new("shipmaster", what, why, next)
     }
 
     /// W0, after the quoted lines and the final message.
@@ -243,7 +243,7 @@ impl Stop<'_> {
         progress: &mut dyn FnMut(&RunEvent),
     ) -> Refusal {
         progress(&RunEvent::Line(
-            "orq: shipcraft refused the repair:".to_owned(),
+            "shipmaster: shipcraft refused the repair:".to_owned(),
         ));
         for line in refusal.text().lines() {
             progress(&RunEvent::Line(shown_line(line)));
@@ -275,19 +275,19 @@ impl Repairs for JournalRows<'_> {
     ) -> Result<(), Refusal> {
         let Some(fix) = &self.fix else {
             return Err(Refusal::new(
-                "orq",
+                "shipmaster",
                 "no wrong-test repair hook",
-                "orq runs the repair only from orq run",
-                "run orq run again",
+                "shipmaster runs the repair only from shipmaster run",
+                "run shipmaster run again",
             ));
         };
         let ports = fix.ports;
         let Some(repairs) = ports.repairs else {
             return Err(Refusal::new(
-                "orq",
+                "shipmaster",
                 "no wrong-test repair hook",
-                "orq runs the repair only from orq run",
-                "run orq run again",
+                "shipmaster runs the repair only from shipmaster run",
+                "run shipmaster run again",
             ));
         };
         let common_dir = fix.common_dir.clone();
@@ -298,7 +298,7 @@ impl Repairs for JournalRows<'_> {
 
         // 9a, after the read: the line, the report kept, then the GREEN's end row.
         progress(&RunEvent::Line(format!(
-            "orq: green reported a wrong test: {test}"
+            "shipmaster: green reported a wrong test: {test}"
         )));
         // Item 043: each listed spelling of the report, found before the move; a path that
         // cannot be compared is unstaged too (fail closed).
@@ -343,11 +343,11 @@ impl Repairs for JournalRows<'_> {
                     "the green session reported a wrong test and committed after the RED commit ({agent}, {how})"
                 ),
                 &format!(
-                    "a repair starts from the RED commit {}, and the GREEN's commits cannot be set aside without rewriting {branch}, which orq never does",
+                    "a repair starts from the RED commit {}, and the GREEN's commits cannot be set aside without rewriting {branch}, which shipmaster never does",
                     at.red
                 ),
                 &format!(
-                    "read the report in {p}; as AGENTS.md says after a GREEN commit, repair the test with shipcraft red --redo on {branch} by hand, or open the new RED on a new branch; orq never rewrites {branch}"
+                    "read the report in {p}; as AGENTS.md says after a GREEN commit, repair the test with shipcraft red --redo on {branch} by hand, or open the new RED on a new branch; shipmaster never rewrites {branch}"
                 ),
                 progress,
             ));
@@ -356,9 +356,9 @@ impl Repairs for JournalRows<'_> {
         if n >= 1 {
             let base = at.base;
             return Err(stop.refuse(
-                &format!("the green session reported a wrong test after orq's repair: {test}"),
+                &format!("the green session reported a wrong test after shipmaster's repair: {test}"),
                 &format!(
-                    "orq ran {n} repair(s) since the RED of lock {lock}, and it runs one per RED; this one needs a person"
+                    "shipmaster ran {n} repair(s) since the RED of lock {lock}, and it runs one per RED; this one needs a person"
                 ),
                 &format!(
                     "read the report in {p} and the item file; repair the test by hand as AGENTS.md says, or fix the item file on {base} and start over with git switch {base} && git branch -D {branch}"
@@ -524,7 +524,9 @@ impl JournalRows<'_> {
             .map_err(|e| stop.port(e, progress))?;
         self.session(&end);
         let how = session_how(&end, request.timeout());
-        progress(&RunEvent::Line(format!("orq: repair red ended: {how}")));
+        progress(&RunEvent::Line(format!(
+            "shipmaster: repair red ended: {how}"
+        )));
         stop.message = Some(("repair red", end));
         let agent = red_role.agent.as_str();
 
@@ -536,7 +538,7 @@ impl JournalRows<'_> {
                     "the repair red session left {branch}: {} is checked out",
                     safe(&current)
                 ),
-                "orq commits a repair only on the item's branch",
+                "shipmaster commits a repair only on the item's branch",
                 &stop.next(),
                 progress,
             ));
@@ -569,7 +571,7 @@ impl JournalRows<'_> {
                         "the repair red session changed git's stash: stash {} is no longer in git stash list",
                         stash.as_str()
                     ),
-                    "the GREEN's work may now be in the working tree, and orq commits only the repaired tests",
+                    "the GREEN's work may now be in the working tree, and shipmaster commits only the repaired tests",
                     &stop.next(),
                     progress,
                 ));
@@ -657,7 +659,7 @@ impl JournalRows<'_> {
                         Err(e) => return Err(stop.port(e, progress)),
                     }
                     progress(&RunEvent::Line(format!(
-                        "orq: shipcraft red --redo: redone {lock}"
+                        "shipmaster: shipcraft red --redo: redone {lock}"
                     )));
                 }
                 let commit = format!("test: repair the RED for item {id}");
@@ -670,7 +672,7 @@ impl JournalRows<'_> {
                     Err(e) => return Err(stop.port(e, progress)),
                 }
                 stop.past = true;
-                progress(&RunEvent::Line(format!("orq: commit: {commit}")));
+                progress(&RunEvent::Line(format!("shipmaster: commit: {commit}")));
                 let left = vcs.changed_paths().map_err(|e| stop.port(e, progress))?;
                 if let Some(first) = left.first() {
                     let why = format!(
@@ -727,7 +729,7 @@ impl JournalRows<'_> {
                 stop.recovery.kept = Kept::Gone;
                 return Err(stop.refuse(
                     &format!("stash {} is no longer in git stash list", stash.as_str()),
-                    "orq restores only its own entry, by id, after it checks the list",
+                    "shipmaster restores only its own entry, by id, after it checks the list",
                     &stop.next(),
                     progress,
                 ));
@@ -737,7 +739,7 @@ impl JournalRows<'_> {
                 return Err(crate::deadline_coded(
                     e.timed_out(),
                     stop.refuse(
-                        &format!("orq could not restore stash {}", stash.as_str()),
+                        &format!("shipmaster could not restore stash {}", stash.as_str()),
                         &restore_why(&e),
                         &next,
                         progress,
@@ -863,25 +865,25 @@ pub(super) fn guard(
             }
             let (f, s) = (done.as_str(), stash.as_str());
             return Err(Refusal::new(
-                "orq",
+                "shipmaster",
                 &what,
                 &format!(
-                    "green attempt {k} {reported}, and the repair commit {f} is on {branch}, but stash {s} still holds the GREEN's work; orq opens no PR while the GREEN's work is set aside"
+                    "green attempt {k} {reported}, and the repair commit {f} is on {branch}, but stash {s} still holds the GREEN's work; shipmaster opens no PR while the GREEN's work is set aside"
                 ),
                 &format!(
-                    "check whether the commits on {branch} already hold the work in {s} (git stash show --include-untracked -p {s}); if they do, or the GREEN that closed the lock replaces it, drop the entry (git stash drop stash@{{<n>}} with the n git stash list shows for it) and run orq run again, which opens the PR if nothing else stops it; otherwise git stash apply {s}, finish the item by hand on {branch} and open the PR with shipcraft pr"
+                    "check whether the commits on {branch} already hold the work in {s} (git stash show --include-untracked -p {s}); if they do, or the GREEN that closed the lock replaces it, drop the entry (git stash drop stash@{{<n>}} with the n git stash list shows for it) and run shipmaster run again, which opens the PR if nothing else stops it; otherwise git stash apply {s}, finish the item by hand on {branch} and open the PR with shipcraft pr"
                 ),
             ));
         }
         let lock = pending.lock().or(lock).unwrap_or("of the RED");
         return Err(Refusal::new(
-            "orq",
+            "shipmaster",
             &what,
             &format!(
-                "green attempt {k} {reported}, and lock {lock} closed after it; orq opens no PR for a GREEN that reported a wrong test"
+                "green attempt {k} {reported}, and lock {lock} closed after it; shipmaster opens no PR for a GREEN that reported a wrong test"
             ),
             &format!(
-                "read the report in {report}; if a redo commit of {lock} on {branch} came before the GREEN that closed it, the repair is done: open the PR by hand with shipcraft pr; otherwise, as AGENTS.md says after a GREEN commit, repair the test by hand on {branch}, or open the new RED on a new branch; orq never rewrites {branch}"
+                "read the report in {report}; if a redo commit of {lock} on {branch} came before the GREEN that closed it, the repair is done: open the PR by hand with shipcraft pr; otherwise, as AGENTS.md says after a GREEN commit, repair the test by hand on {branch}, or open the new RED on a new branch; shipmaster never rewrites {branch}"
             ),
         ));
     }
@@ -900,12 +902,12 @@ pub(super) fn guard(
             safe(reported_lock)
         )),
         (None, _) => Some(format!(
-            "green attempt {k} {reported}, and no redo commit followed the RED commit; orq does not resume a repair before its redo commit"
+            "green attempt {k} {reported}, and no redo commit followed the RED commit; shipmaster does not resume a repair before its redo commit"
         )),
         (Some(red), _) if Sha::parse(&head) == Some(red) => {
             at_red = Some(red);
             Some(format!(
-                "green attempt {k} {reported}, and no redo commit followed {}; orq does not resume a repair before its redo commit",
+                "green attempt {k} {reported}, and no redo commit followed {}; shipmaster does not resume a repair before its redo commit",
                 red.as_str()
             ))
         }
@@ -951,7 +953,7 @@ pub(super) fn guard(
             stash,
             kept,
         };
-        return Err(Refusal::new("orq", &what, &why, &recovery.next()));
+        return Err(Refusal::new("shipmaster", &what, &why, &recovery.next()));
     }
     Ok(match stash {
         Some(stash) => Guard::Restore {
@@ -1018,7 +1020,7 @@ pub(super) fn restore_on_resume(
     let s = stash.as_str();
     if !listed.iter().any(|(id, _)| *id == stash) {
         progress(&RunEvent::Line(format!(
-            "orq: stash {s} is no longer in git stash list; orq did not restore it"
+            "shipmaster: stash {s} is no longer in git stash list; shipmaster did not restore it"
         )));
         return Ok(());
     }
@@ -1026,8 +1028,8 @@ pub(super) fn restore_on_resume(
         return Err(crate::deadline_coded(
             e.timed_out(),
             Refusal::new(
-                "orq",
-                &format!("orq could not restore stash {s}"),
+                "shipmaster",
+                &format!("shipmaster could not restore stash {s}"),
                 &restore_why(&e),
                 &recovery.restore_next(&head, recorded),
             ),
@@ -1122,24 +1124,24 @@ fn top_report(
     let why = match repairs.files.read(&checkout.root) {
         Ok(None) => return Ok(()),
         Ok(Some(report)) => format!(
-            "the file reports {} as a wrong test; orq opens no PR for a GREEN that reported a wrong test",
+            "the file reports {} as a wrong test; shipmaster opens no PR for a GREEN that reported a wrong test",
             shown(report.test())
         ),
         Err(e) => format!(
-            "{}; orq opens no PR for a GREEN that left a report",
+            "{}; shipmaster opens no PR for a GREEN that left a report",
             shown(&error_detail(&e))
         ),
     };
     let (id, branch) = (rows.item.as_str(), checkout.branch.as_str());
     let root = shown(&checkout.root.display().to_string());
     Err(Refusal::new(
-        "orq",
+        "shipmaster",
         &format!(
             "item {id} has {WRONG_TEST_FILE} at the top of {root}, and its lock closed on {branch}"
         ),
         &why,
         &format!(
-            "read {root}/{WRONG_TEST_FILE}; as AGENTS.md says after a GREEN commit, repair the test by hand on {branch}, or open the new RED on a new branch; orq never rewrites {branch}; never set the file aside with git stash: orq would no longer see it and would open the PR; if the locked tests are right after all and no commit holds the file, move it out of the checkout and run orq run again"
+            "read {root}/{WRONG_TEST_FILE}; as AGENTS.md says after a GREEN commit, repair the test by hand on {branch}, or open the new RED on a new branch; shipmaster never rewrites {branch}; never set the file aside with git stash: shipmaster would no longer see it and would open the PR; if the locked tests are right after all and no commit holds the file, move it out of the checkout and run shipmaster run again"
         ),
     ))
 }
@@ -1226,15 +1228,15 @@ pub(super) fn report_before_pr(
     };
     let (path, branch) = (shown(&path.display().to_string()), checkout.branch.as_str());
     Err(Refusal::new(
-        "orq",
+        "shipmaster",
         &format!(
             "item {id} has a kept wrong-test report of green attempt {k}, and its lock closed on {branch}"
         ),
         &format!(
-            "orq kept it in {path}, and the journal has no wrong_test row for it (a stop or a crash came in between); orq opens no PR for a GREEN that reported a wrong test"
+            "shipmaster kept it in {path}, and the journal has no wrong_test row for it (a stop or a crash came in between); shipmaster opens no PR for a GREEN that reported a wrong test"
         ),
         &format!(
-            "read {path}; as AGENTS.md says after a GREEN commit, repair the test by hand on {branch}, or open the new RED on a new branch; orq never rewrites {branch}; if the locked tests are right after all, delete {path} and run orq run again"
+            "read {path}; as AGENTS.md says after a GREEN commit, repair the test by hand on {branch}, or open the new RED on a new branch; shipmaster never rewrites {branch}; if the locked tests are right after all, delete {path} and run shipmaster run again"
         ),
     ))
 }

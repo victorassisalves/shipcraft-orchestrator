@@ -152,19 +152,19 @@ fn take_item_lock_with(
                 if final_try || previous.as_ref() == Some(&h) {
                     let pid = h.pid();
                     return Err(Refusal::new(
-                        "orq",
+                        "shipmaster",
                         &format!(
-                            "another orq run holds item {i} of project {p} (pid {pid}, since {})",
+                            "another shipmaster run holds item {i} of project {p} (pid {pid}, since {})",
                             h.since()
                         ),
                         &format!(
-                            "one orq run --queue per item; it holds the item lock {}",
+                            "one shipmaster run --queue per item; it holds the item lock {}",
                             shown(&path)
                         ),
                         &format!(
-                            "wait for that run to end, or, if pid {pid} is still that orq run \
+                            "wait for that run to end, or, if pid {pid} is still that shipmaster run \
                              (ps -p {pid}), stop it with kill -INT {pid} (it stops its session \
-                             and records the attempt as interrupted), then run orq run again"
+                             and records the attempt as interrupted), then run shipmaster run again"
                         ),
                     ));
                 }
@@ -173,14 +173,14 @@ fn take_item_lock_with(
             Ok(ItemLockTake::Held { path, holder: None }) => {
                 if final_try {
                     return Err(Refusal::new(
-                        "orq",
-                        &format!("another orq run holds item {i} of project {p}"),
+                        "shipmaster",
+                        &format!("another shipmaster run holds item {i} of project {p}"),
                         &format!(
-                            "one orq run --queue per item; it holds the item lock {}, whose \
-                             holder is not written yet or is not a line orq wrote",
+                            "one shipmaster run --queue per item; it holds the item lock {}, whose \
+                             holder is not written yet or is not a line shipmaster wrote",
                             shown(&path)
                         ),
-                        "wait for that run to end, then run orq run again",
+                        "wait for that run to end, then run shipmaster run again",
                     ));
                 }
             }
@@ -188,15 +188,15 @@ fn take_item_lock_with(
                 if final_try {
                     let path = shown(&path);
                     return Err(Refusal::new(
-                        "orq",
+                        "shipmaster",
                         &format!("the item lock of item {i} of project {p} is busy"),
                         &format!(
-                            "other processes read {path} at each of orq's {ITEM_LOCK_TRIES} tries"
+                            "other processes read {path} at each of shipmaster's {ITEM_LOCK_TRIES} tries"
                         ),
                         &format!(
                             "find the process that holds a read lock on {path} (lsof lists the \
-                             processes that have it open; a stopped orq status is one), let it \
-                             end, then run orq run again"
+                             processes that have it open; a stopped shipmaster status is one), let it \
+                             end, then run shipmaster run again"
                         ),
                     ));
                 }
@@ -208,11 +208,11 @@ fn take_item_lock_with(
                     other => format!("{other:?}"),
                 };
                 return Err(Refusal::new(
-                    "orq",
+                    "shipmaster",
                     &format!("the item lock of item {i} of project {p} cannot be taken"),
                     &why,
-                    "fix what the Why line says (orq keeps its item locks in the items folder \
-                     next to the queue file), then run orq run again",
+                    "fix what the Why line says (shipmaster keeps its item locks in the items folder \
+                     next to the queue file), then run shipmaster run again",
                 ));
             }
         }

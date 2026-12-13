@@ -1169,3 +1169,118 @@ impl ShipcraftCli {
         }
     }
 }
+
+impl ShipcraftCli {
+    /// Item 118: `git <args>` in the project, stdin `/dev/null`, every `GIT_*` variable
+    /// dropped, with the short deadline and the stop flag.
+    fn git(&self, args: &[&str]) -> Result<Output, ToolError> {
+        self.gate(FIX_CONFIG)?;
+        let mut command = Command::new("git");
+        command.args(args).current_dir(&self.project);
+        for (name, _) in std::env::vars_os() {
+            if name.as_encoded_bytes().starts_with(b"GIT_") {
+                command.env_remove(name);
+            }
+        }
+        let limits = Limits {
+            deadline: self.short,
+            cancel: self.stop.as_ref().map(Cancel::flag),
+        };
+        match runner::run(&mut command, None, limits) {
+            Ok(Ended::Exited(output)) => Ok(output),
+            Ok(Ended::DeadlinePassed { stdout, stderr }) => Err(ToolError::TimedOut {
+                what: FIX_CONFIG.into(),
+                detail: deadline_detail(limits.deadline, &stdout, &stderr),
+            }),
+            Ok(Ended::Cancelled) => Err(self.cancelled(FIX_CONFIG)),
+            Err(e) => Err(fix_config_failed(format!("cannot run git: {e}"))),
+        }
+    }
+
+    /// Item 118: `.shipcraft.toml` at `origin/<base>`; `None` when that ref or the file there
+    /// is missing.
+    fn base_config(&self, base: &str) -> Result<Option<String>, ToolError> {
+        let reference = format!("refs/remotes/origin/{base}");
+        let output = self.git(&[
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            &format!("{reference}^{{commit}}"),
+        ])?;
+        match output.status.code() {
+            Some(0) => {}
+            Some(1) => return Ok(None),
+            _ => {
+                return Err(fix_config_failed(format!(
+                    "git rev-parse {reference} failed"
+                )));
+            }
+        }
+        let commit = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+        let object = format!("{commit}:{CONFIG}");
+        if !self.git(&["cat-file", "-e", &object])?.status.success() {
+            return Ok(None);
+        }
+        let output = self.git(&["cat-file", "blob", &object])?;
+        if !output.status.success() {
+            return Err(fix_config_failed(format!(
+                "git cat-file blob {object} failed"
+            )));
+        }
+        String::from_utf8(output.stdout)
+            .map(Some)
+            .map_err(|_| fix_config_failed(format!("{object} is not UTF-8")))
+    }
+}
+
+/// Item 118, choice 4: recheck mode only for `ci = "github"` with named suite checks.
+fn ci_mode(text: &str) -> Result<orq_core::CiMode, ToolError> {
+    use orq_core::CiMode;
+    let doc: toml::Table = text
+        .parse()
+        .map_err(|e: toml::de::Error| fix_config_failed(e.to_string().trim_end().to_owned()))?;
+    let execution = match doc.get("execution") {
+        None => return Ok(CiMode::Status),
+        Some(toml::Value::Table(execution)) => execution,
+        Some(_) => return Err(fix_config_failed("[execution] is not a table")),
+    };
+    let names = match execution.get("suite_checks") {
+        None => vec![],
+        Some(toml::Value::Array(names)) => names
+            .iter()
+            .map(|name| {
+                name.as_str().map(str::to_owned).ok_or_else(|| {
+                    fix_config_failed("[execution] suite_checks holds a value that is not a string")
+                })
+            })
+            .collect::<Result<Vec<String>, ToolError>>()?,
+        Some(_) => {
+            return Err(fix_config_failed(
+                "[execution] suite_checks is not an array of strings",
+            ));
+        }
+    };
+    let github = execution.get("ci").and_then(toml::Value::as_str) == Some("github");
+    if github && !names.is_empty() {
+        Ok(CiMode::Recheck(names))
+    } else {
+        Ok(CiMode::Status)
+    }
+}
+
+impl orq_core::CiConfig for ShipcraftCli {
+    fn ci_mode(&self, base: &str) -> Result<orq_core::CiMode, ToolError> {
+        if let Some(text) = self.base_config(base)? {
+            return ci_mode(&text);
+        }
+        let path = self.project.join(CONFIG);
+        match std::fs::read_to_string(&path) {
+            Ok(text) => ci_mode(&text),
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(orq_core::CiMode::Status),
+            Err(e) => Err(fix_config_failed(format!(
+                "cannot read {}: {e}",
+                path.display()
+            ))),
+        }
+    }
+}

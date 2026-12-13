@@ -90,6 +90,73 @@ pub trait ReviewNotes {
     fn blocking_review(&self, number: u64, head: &Sha) -> Result<Option<String>, ToolError>;
 }
 
+/// How the base branch's `.shipcraft.toml` runs CI (item 118).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum CiMode {
+    /// `shipcraft/ci` alone is the CI fact: `ci = "local"`, or `ci = "github"` without
+    /// `suite_checks` (items 009 and 015).
+    Status,
+    /// `ci = "github"` with `suite_checks`: `shipcraft/ci` is GitHub's commit re-check, and
+    /// each named check runs the suite.
+    Recheck(Vec<String>),
+}
+
+/// Port: the CI mode Shipcraft judges a PR by. Never gains a required method.
+pub trait CiConfig {
+    /// Read `[execution] ci` and `suite_checks` at `origin/<base>`, falling back to the
+    /// working tree as Shipcraft does. Missing file or key defaults to `Status`.
+    fn ci_mode(&self, base: &str) -> Result<CiMode, ToolError>;
+}
+
+/// One check run of a commit, as GitHub reports it (item 118).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CheckRun {
+    name: String,
+    state: StatusState,
+    run: Option<u64>,
+    url: String,
+}
+impl CheckRun {
+    /// Completed successful runs are `Success`, other completed runs `Failure`, and
+    /// unfinished runs `Pending`. `run` names the Actions run it belongs to.
+    pub fn new(name: &str, state: StatusState, run: Option<u64>, url: &str) -> CheckRun {
+        Self {
+            name: name.into(),
+            state,
+            run,
+            url: url.into(),
+        }
+    }
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+    pub fn state(&self) -> StatusState {
+        self.state
+    }
+    pub fn run(&self) -> Option<u64> {
+        self.run
+    }
+    pub fn url(&self) -> &str {
+        &self.url
+    }
+}
+
+/// Port: GitHub's checks and failed Actions log. Never gains a required method or writes
+/// to GitHub.
+pub trait GithubChecks {
+    /// The latest check runs named `name` at `commit`, in GitHub's order.
+    fn check_runs(&self, commit: &Sha, name: &str) -> Result<Vec<CheckRun>, ToolError>;
+    /// Keep `gh run view <run> --log-failed` at `root/leaf`, dropping controls except
+    /// newline and tab, keeping at most the last `GITHUB_LOG_BYTES` from a line start.
+    /// Refuse symlink folders under `root`; open `<leaf>.tmp` without following a link
+    /// and rename it over `leaf`. An error leaves the log unchanged and no tmp we made.
+    fn failed_log(&self, run: u64, root: &Path, leaf: &str) -> Result<(), ToolError>;
+}
+
+/// How many bytes of a failed Actions run's log orq keeps (item 118).
+pub const GITHUB_LOG_BYTES: usize = 8 * 1024 * 1024;
+
 /// Port: what changed since a commit. Never gains a required method.
 pub trait VcsRange {
     /// Every path that differs between `from` and HEAD, both sides of a rename; sorted.
@@ -100,7 +167,15 @@ pub trait VcsRange {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Evidence {
     Ci(CiRecord),
-    Review { url: String, comment: String },
+    Review {
+        url: String,
+        comment: String,
+    },
+    /// Item 118: the failed suite checks and each Actions run's kept log, as shown.
+    Github {
+        checks: Vec<CheckRun>,
+        logs: Vec<(u64, String)>,
+    },
 }
 
 /// What a fix session is given: the judged head, the status and the evidence.
@@ -118,6 +193,25 @@ impl FixEvidence {
             evidence: Evidence::Ci(record.clone()),
         }
     }
+    /// Item 118: failed suite checks and each Actions run's kept log path.
+    pub fn github(
+        head: Sha,
+        status: &CommitStatus,
+        checks: &[CheckRun],
+        logs: &[(u64, &str)],
+    ) -> FixEvidence {
+        Self {
+            head,
+            status: status.clone(),
+            evidence: Evidence::Github {
+                checks: checks.to_vec(),
+                logs: logs
+                    .iter()
+                    .map(|(run, path)| (*run, (*path).into()))
+                    .collect(),
+            },
+        }
+    }
     /// `comment`: the review comment as `ReviewNotes` returned it.
     pub fn review(head: Sha, status: &CommitStatus, url: &str, comment: &str) -> FixEvidence {
         Self {
@@ -131,7 +225,7 @@ impl FixEvidence {
     }
     pub fn reason(&self) -> FixReason {
         match self.evidence {
-            Evidence::Ci(_) => FixReason::Ci,
+            Evidence::Ci(_) | Evidence::Github { .. } => FixReason::Ci,
             Evidence::Review { .. } => FixReason::Review,
         }
     }
@@ -230,6 +324,22 @@ pub(crate) fn write_evidence(f: &mut dyn fmt::Write, evidence: &FixEvidence) -> 
                 "Shipcraft's CI log: {} (read it there; orq does not copy it)",
                 record.log()
             )?;
+        }
+        Evidence::Github { checks, logs } => {
+            for check in checks {
+                writeln!(
+                    f,
+                    "GitHub check {} failed at {head}: {}",
+                    no_controls(check.name()),
+                    no_controls(check.url())
+                )?;
+            }
+            for (run, path) in logs {
+                writeln!(
+                    f,
+                    "GitHub's CI log of Actions run {run}: {path} (its failed steps, as gh run view {run} --log-failed prints them; read it there; orq does not copy it)"
+                )?;
+            }
         }
         Evidence::Review { url, comment } => {
             let comment: String = comment
@@ -367,6 +477,8 @@ pub struct FixPorts<'a> {
     pub(crate) repairs: Option<crate::RepairPorts<'a>>,
     /// Item 050: the draft's rows and the store of its readings; `None` writes no draft row.
     pub(crate) draft_rows: Option<&'a dyn crate::ReadingsStore>,
+    /// Item 118: the base's CI mode and GitHub's checks; `None` reads `shipcraft/ci` alone.
+    pub(crate) github: Option<(&'a dyn CiConfig, &'a dyn GithubChecks)>,
 }
 impl<'a> FixPorts<'a> {
     /// Item 050: the draft's rows in the journal, and its readings kept by `store`.
@@ -415,7 +527,18 @@ impl<'a> FixPorts<'a> {
             range,
             repairs: None,
             draft_rows: None,
+            github: None,
         }
+    }
+    /// Item 118: each judgement reads the base's CI mode through `config`; in recheck mode,
+    /// the named checks and a failed run's log through `checks`. Without it, nothing changes.
+    pub fn with_github_ci(
+        mut self,
+        config: &'a dyn CiConfig,
+        checks: &'a dyn GithubChecks,
+    ) -> FixPorts<'a> {
+        self.github = Some((config, checks));
+        self
     }
 }
 

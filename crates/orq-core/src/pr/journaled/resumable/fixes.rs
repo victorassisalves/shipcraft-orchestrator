@@ -161,6 +161,20 @@ impl Fixes for JournalRows<'_> {
         }
     }
 
+    fn ci_mode(&mut self, base: &str) -> Result<CiMode, ToolError> {
+        match self.fix.as_ref().and_then(|fix| fix.ports.github) {
+            Some((config, _)) => config.ci_mode(base),
+            None => Ok(CiMode::Status),
+        }
+    }
+
+    fn check_runs(&mut self, head: Sha, name: &str) -> Result<Vec<CheckRun>, ToolError> {
+        match self.fix.as_ref().and_then(|fix| fix.ports.github) {
+            Some((_, checks)) => checks.check_runs(&head, name),
+            None => Ok(vec![]),
+        }
+    }
+
     fn round(
         &mut self,
         round: &Round,
@@ -203,6 +217,11 @@ impl Fixes for JournalRows<'_> {
 
         // 3. The evidence.
         let evidence = match round.reason {
+            // Item 118: a failed GitHub suite check; its runs' logs, kept in the git dir.
+            FixReason::Ci if round.github.is_some() => {
+                let checks = round.github.as_deref().unwrap_or_default();
+                github_evidence(round, checks, ports, &git_dir, branch)?
+            }
             FixReason::Review => {
                 let comment = ports
                     .notes
@@ -551,4 +570,62 @@ impl FixFacts<'_> {
             ),
         )
     }
+}
+
+/// Item 118, choice 8: each failed run's log kept at `<git dir>/orq/github-ci-<run>.log`, and
+/// the evidence that names them; a refusal with no log.
+fn github_evidence(
+    round: &Round,
+    checks: &[CheckRun],
+    ports: &FixPorts<'_>,
+    git_dir: &Path,
+    branch: &str,
+) -> Result<FixEvidence, Refusal> {
+    let (n, head, url) = (round.number, round.head, round.url.as_str());
+    let h = head.as_str();
+    let next = format!(
+        "read the failed check on {url}, fix it on {branch} as AGENTS.md says, then run shipcraft pr on {branch} and merge it yourself with shipcraft merge {n}"
+    );
+    let mut runs: Vec<u64> = vec![];
+    for run in checks.iter().filter_map(CheckRun::run) {
+        if !runs.contains(&run) {
+            runs.push(run);
+        }
+    }
+    // Every failed check needs its Actions run's log; one without a run refuses the round.
+    let why = if runs.is_empty() {
+        Some("no failed check names a GitHub Actions run")
+    } else if checks.iter().any(|c| c.run().is_none()) {
+        Some("a failed check names no GitHub Actions run")
+    } else {
+        None
+    };
+    let (Some((_, github)), None) = (ports.github, why) else {
+        return Err(Refusal::new(
+            "orq",
+            &format!("no GitHub CI log at {h}"),
+            &format!(
+                "{} at {h}, and {}",
+                safe(round.status.description()),
+                why.unwrap_or("no failed check names a GitHub Actions run")
+            ),
+            &next,
+        ));
+    };
+    let mut logs: Vec<(u64, String)> = vec![];
+    for run in runs {
+        let leaf = format!("orq/github-ci-{run}.log");
+        github
+            .failed_log(run, git_dir, &leaf)
+            .map_err(|e| port_refusal(e, &next))?;
+        logs.push((
+            run,
+            crate::paths::join(git_dir, &leaf).display().to_string(),
+        ));
+    }
+    let logs: Vec<(u64, &str)> = logs
+        .iter()
+        .map(|(run, path)| (*run, path.as_str()))
+        .collect();
+    Ok(FixEvidence::github(head, &round.status, checks, &logs))
 }

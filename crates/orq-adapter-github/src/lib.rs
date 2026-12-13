@@ -478,7 +478,7 @@ fn kept_log(stdout: &[u8]) -> String {
     if text.as_bytes()[cut - 1] == b'\n' {
         return text[cut..].to_owned();
     }
-    match text[cut..].find('\n') {
+    match text.as_bytes()[cut..].iter().position(|b| *b == b'\n') {
         Some(end) => text[cut + end + 1..].to_owned(),
         None => String::new(),
     }

@@ -188,6 +188,7 @@ pub fn run(command: &mut Command, input: Option<&[u8]>, limits: Limits<'_>) -> i
                 Ok(found) => status = found,
                 Err(e) => {
                     stop(&mut child, false, &stdout, &stderr);
+                    drop((stdout.take(), stderr.take()));
                     return Err(e);
                 }
             }
@@ -209,6 +210,9 @@ pub fn run(command: &mut Command, input: Option<&[u8]>, limits: Limits<'_>) -> i
         }
         if cancelled(limits.cancel) {
             stop(&mut child, status.is_some(), &stdout, &stderr);
+            // A reader left behind on a pipe a process out of reach holds keeps nothing
+            // more, and what it kept so far is freed now (item 101, choice 10).
+            drop((stdout.take(), stderr.take()));
             return Ok(Ended::Cancelled);
         }
         if passed {

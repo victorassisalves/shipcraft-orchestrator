@@ -820,7 +820,7 @@ fn public_item(code: &str, start: usize) -> Option<(String, usize, usize)> {
         match keyword {
             "fn" => {
                 let (label, from) = named("function", 0);
-                return Some((label, from, extent_end(code, from, b"{;", false)));
+                return Some((label, from, extent_end(code, from, b"{;", true)));
             }
             "struct" | "union" => {
                 let (label, from) = named(keyword, 0);

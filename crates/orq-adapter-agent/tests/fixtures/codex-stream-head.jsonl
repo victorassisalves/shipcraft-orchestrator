@@ -1,0 +1,4 @@
+{"type": "thread.started", "thread_id": "00000000-0000-0000-0000-000000000000"}
+{"type": "turn.started"}
+{"type": "item.completed", "item": {"id": "r", "type": "reasoning", "text": "REASONING-BODY"}}
+{"type": "item.completed", "item": {"id": "m", "type": "agent_message", "text": "I will read the RED brief and item 900."}}

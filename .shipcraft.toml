@@ -12,7 +12,12 @@ filter = "command"
 # require it. shipcraft/ci re-checks every commit of the PR and runs the suite at its HEAD,
 # unless suite_checks names GitHub checks that run the suite (docs/github-ci.md).
 [execution]
-ci = "local"
+# 2026-12-13: the suite runs in GitHub Actions (owner's decision of 2026-12-12). The `suite` job in
+# .github/workflows/ci.yml stands for lint, test and windows-core; shipcraft/ci only re-checks the
+# PR's commits (.github/workflows/shipcraft.yml). orq reads `suite` as CI since item 118.
+# Revert: set ci back to "local" and drop suite_checks (docs/github-ci.md).
+ci = "github"
+suite_checks = ["suite"]
 review = "local"
 ci_timeout = 1800
 # shipcraft merge squashes the PR: one commit per item on main, so one revert undoes

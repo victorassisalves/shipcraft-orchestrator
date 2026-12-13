@@ -16,11 +16,12 @@
 )]
 
 use orq_core::{CommitStatus, Hosting, PrState, PullRequest, Sha, StatusState, ToolError};
-use orq_platform::Cancel;
 use orq_platform::runner::{self, Ended, Limits, SHORT_DEADLINE, deadline_detail};
+use orq_platform::{Cancel, OpenFlags, links};
 use serde_json::{Map, Value};
 use std::ffi::OsString;
 use std::io::ErrorKind;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::AtomicBool;
@@ -388,17 +389,146 @@ impl orq_core::ReviewNotes for GhCli {
     }
 }
 
-impl orq_core::GithubChecks for GhCli {
-    fn check_runs(&self, _commit: &Sha, _name: &str) -> Result<Vec<orq_core::CheckRun>, ToolError> {
-        Err(ToolError::Failed {
-            what: String::new(),
-            detail: String::new(),
+const RUN_VIEW: &str = "gh run view";
+
+/// `name` percent-encoded as Shipcraft does: every byte but `A-Z a-z 0-9 - . _ ~`.
+fn percent_encode(name: &str) -> String {
+    name.bytes()
+        .map(|byte| match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                char::from(byte).to_string()
+            }
+            _ => format!("%{byte:02X}"),
         })
+        .collect()
+}
+
+/// The Actions run a check's URL names: the number after `/actions/runs/`.
+fn actions_run(url: &str) -> Option<u64> {
+    let (_, rest) = url.split_once("/actions/runs/")?;
+    let digits = rest.split('/').next().unwrap_or_default();
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
     }
-    fn failed_log(&self, _run: u64, _root: &Path, _leaf: &str) -> Result<(), ToolError> {
-        Err(ToolError::Failed {
-            what: String::new(),
-            detail: String::new(),
+    digits.parse().ok()
+}
+
+fn parse_check_runs(stdout: &[u8]) -> Result<Vec<orq_core::CheckRun>, ToolError> {
+    let answer = object(API, stdout)?;
+    let Some(Value::Array(runs)) = answer.get("check_runs") else {
+        return Err(failed(API, "`check_runs` is not an array"));
+    };
+    if answer.get("total_count").and_then(Value::as_u64) != Some(runs.len() as u64) {
+        return Err(failed(
+            API,
+            "`total_count` is not the number of check runs gh gave",
+        ));
+    }
+    runs.iter()
+        .map(|run| {
+            let name = run
+                .get("name")
+                .and_then(Value::as_str)
+                .ok_or_else(|| failed(API, "a check run has no string `name`"))?;
+            let status = run
+                .get("status")
+                .and_then(Value::as_str)
+                .ok_or_else(|| failed(API, "a check run has no string `status`"))?;
+            let state = match (status, run.get("conclusion")) {
+                ("completed", Some(Value::String(conclusion))) if conclusion == "success" => {
+                    StatusState::Success
+                }
+                ("completed", Some(Value::String(_))) => StatusState::Failure,
+                (status, None | Some(Value::Null)) if status != "completed" => StatusState::Pending,
+                _ => {
+                    return Err(failed(
+                        API,
+                        "a check run's `conclusion` does not fit its `status`",
+                    ));
+                }
+            };
+            let url = match (run.get("details_url"), run.get("html_url")) {
+                (Some(Value::String(url)), _) => url,
+                (None | Some(Value::Null), Some(Value::String(url))) => url,
+                _ => return Err(failed(API, "a check run has no string URL")),
+            };
+            let url = safe(url);
+            Ok(orq_core::CheckRun::new(
+                &safe(name),
+                state,
+                actions_run(&url),
+                &url,
+            ))
+        })
+        .collect()
+}
+
+/// A log's text as orq keeps it: every control character but newline and tab dropped, at
+/// most its last `GITHUB_LOG_BYTES` bytes, from a line's start.
+fn kept_log(stdout: &[u8]) -> String {
+    let text: String = String::from_utf8_lossy(stdout)
+        .chars()
+        .filter(|c| *c == '\n' || *c == '\t' || !c.is_control())
+        .collect();
+    let max = orq_core::GITHUB_LOG_BYTES;
+    if text.len() <= max {
+        return text;
+    }
+    let cut = text.len() - max;
+    if text.as_bytes()[cut - 1] == b'\n' {
+        return text[cut..].to_owned();
+    }
+    match text[cut..].find('\n') {
+        Some(end) => text[cut + end + 1..].to_owned(),
+        None => String::new(),
+    }
+}
+
+impl orq_core::GithubChecks for GhCli {
+    fn check_runs(&self, commit: &Sha, name: &str) -> Result<Vec<orq_core::CheckRun>, ToolError> {
+        let path = format!(
+            "repos/{{owner}}/{{repo}}/commits/{}/check-runs?check_name={}&filter=latest&per_page=100",
+            commit.as_str(),
+            percent_encode(name)
+        );
+        let output = self.run(API, &["api", &path])?;
+        if !output.status.success() {
+            return Err(failed(API, ended(&output)));
+        }
+        parse_check_runs(&output.stdout)
+    }
+
+    fn failed_log(&self, run: u64, root: &Path, leaf: &str) -> Result<(), ToolError> {
+        let shown = format!("cannot write {}", root.join(leaf).display());
+        let refused = |e: links::Refused| failed(RUN_VIEW, e.detail(&shown));
+        let folder = leaf.rsplit_once('/').map_or("", |(folder, _)| folder);
+        links::folders(root, folder).map_err(refused)?;
+        let output = self.run(RUN_VIEW, &["run", "view", &run.to_string(), "--log-failed"])?;
+        if !output.status.success() {
+            return Err(failed(RUN_VIEW, ended(&output)));
+        }
+        let text = kept_log(&output.stdout);
+        let part = format!("{leaf}.tmp");
+        let mut file = links::open(
+            std::fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true),
+            root,
+            &part,
+            OpenFlags::default(),
+        )
+        .map_err(refused)?;
+        let written = file
+            .write_all(text.as_bytes())
+            .and_then(|()| file.sync_all())
+            .and_then(|()| {
+                drop(file);
+                std::fs::rename(root.join(&part), root.join(leaf))
+            });
+        written.map_err(|e| {
+            let _ = std::fs::remove_file(root.join(&part));
+            failed(RUN_VIEW, format!("{shown}: {e}"))
         })
     }
 }

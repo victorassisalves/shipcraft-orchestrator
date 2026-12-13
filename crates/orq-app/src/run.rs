@@ -570,6 +570,7 @@ fn run_item(
     let resume = ResumePorts::new(&journaled, agents);
     // Item 037: a GREEN may report a wrong test, and orq runs the repair.
     let mut ports = FixPorts::new(&resume, &shipcraft, &gh, &git)
+        .with_github_ci(&shipcraft, &gh)
         .with_caps(settings.caps)
         .with_repairs(&items, journal, &git, &shipcraft)
         .with_draft_rows(journal);

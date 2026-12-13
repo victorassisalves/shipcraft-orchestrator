@@ -242,6 +242,8 @@ pub(crate) struct Round {
     pub(crate) url: String,
     /// The CI record a `shipcraft/ci` error was judged by, read once (item 015 choice 4).
     pub(crate) record: Option<CiRecord>,
+    /// Item 118: the failed check runs of a GitHub suite check, in recheck mode.
+    pub(crate) github: Option<Vec<CheckRun>>,
 }
 
 /// Where a round runs: what the PR stage knows beyond the round.
@@ -265,6 +267,10 @@ pub(crate) trait Fixes {
     fn replay(&mut self, tracked: &mut Item, head: Sha) -> Rounds;
     /// Shipcraft's CI record at `head`, which a `shipcraft/ci` error is judged by (choice 4).
     fn ci_record(&mut self, branch: &str, head: Sha) -> Result<Option<CiRecord>, ToolError>;
+    /// Item 118: the CI mode of the base's config; `Status` without GitHub's ports.
+    fn ci_mode(&mut self, base: &str) -> Result<CiMode, ToolError>;
+    /// Item 118: the latest check runs named `name` at `head`; none without GitHub's ports.
+    fn check_runs(&mut self, head: Sha, name: &str) -> Result<Vec<CheckRun>, ToolError>;
     /// A round in state fix: the same-head check, the evidence, the session and its facts.
     /// `Ok` is HEAD after a good fix, whose `ok` row is written.
     fn round(
@@ -348,9 +354,20 @@ fn notify(
     }
 }
 
+/// Item 118: what step 6 read, for the recheck judgement.
+struct StepSix<'c> {
+    statuses: &'c [CommitStatus],
+    ci: Option<&'c CommitStatus>,
+    n: u64,
+    /// The PR's url, safe to show.
+    url: &'c str,
+}
+
 /// What steps 4 to 6 read and judge, after `shipcraft pr` ended.
 struct Judge<'j> {
     hosting: &'j dyn Hosting,
+    /// The base whose config gives the CI mode (item 118).
+    base: &'j str,
     branch: &'j str,
     head: Sha,
     /// Shipcraft's refusal, when `shipcraft pr` refused.
@@ -384,6 +401,111 @@ impl Judge<'_> {
             ),
             &pr_next(branch),
         )
+    }
+
+    /// Item 118, choice 7: the judgement in recheck mode. `Ok` is the `ci passed` line's
+    /// suffix, with `shipcraft/ci` success and every named check green.
+    fn recheck(
+        &self,
+        names: &[String],
+        at: &StepSix<'_>,
+        tracked: &mut Item,
+        rows: &mut dyn Rows,
+    ) -> Result<String, Stop> {
+        let (head, branch, n, url) = (self.head, self.branch, at.n, at.url);
+        let h = head.as_str();
+        let failed_ci = Report::Ci {
+            sha: head,
+            passed: false,
+        };
+        let ci_state = at.ci.map(CommitStatus::state);
+        if let Some(state @ (StatusState::Failure | StatusState::Error)) = ci_state {
+            tracked.report(failed_ci);
+            let state = if state == StatusState::Error {
+                "error"
+            } else {
+                "failure"
+            };
+            let description = at.ci.map(|s| safe(s.description())).unwrap_or_default();
+            return Err(self.orq(
+                &format!("GitHub's shipcraft/ci re-check did not pass on PR #{n}"),
+                &format!(
+                    "shipcraft/ci is {state} at {h}: {description}; with [execution] suite_checks it re-checks the PR's commits (locks, sealed files), which a fix session does not change"
+                ),
+                &format!(
+                    "read the GitHub Actions run that posted shipcraft/ci at {h} (gh run list --commit {h}), fix what it reports on {branch} as AGENTS.md says, then run shipcraft pr on {branch} and merge it yourself with shipcraft merge {n}"
+                ),
+            ));
+        }
+        let Some(fixes) = rows.fixes() else {
+            return Ok(String::new());
+        };
+        let (mut words, mut failed, mut runs) = (vec![], vec![], vec![]);
+        for name in names {
+            let checks = fixes.check_runs(head, name).map_err(|e| self.port(e))?;
+            let mut states: Vec<StatusState> = checks.iter().map(CheckRun::state).collect();
+            states.extend(
+                at.statuses
+                    .iter()
+                    .filter(|s| s.context() == name)
+                    .map(CommitStatus::state),
+            );
+            let word = if states
+                .iter()
+                .any(|s| matches!(s, StatusState::Failure | StatusState::Error))
+            {
+                failed.push(safe(name));
+                runs.extend(
+                    checks
+                        .into_iter()
+                        .filter(|c| c.state() == StatusState::Failure),
+                );
+                "failed"
+            } else if states.contains(&StatusState::Pending) {
+                "pending"
+            } else if states.is_empty() {
+                "missing"
+            } else {
+                "green"
+            };
+            words.push(format!("{} {word}", safe(name)));
+        }
+        if !failed.is_empty() {
+            tracked.report(failed_ci);
+            let status = CommitStatus::new(
+                &failed[0],
+                StatusState::Failure,
+                &format!("GitHub check {} failed", failed.join(", ")),
+            );
+            return Err(Stop::Round(Box::new(Round {
+                reason: FixReason::Ci,
+                status,
+                head,
+                number: n,
+                url: url.to_owned(),
+                record: None,
+                github: Some(runs),
+            })));
+        }
+        if ci_state == Some(StatusState::Success) && words.iter().all(|w| w.ends_with(" green")) {
+            return Ok(words.iter().map(|w| format!("; {w}")).collect());
+        }
+        tracked.report(failed_ci);
+        let ci_word = match ci_state {
+            Some(StatusState::Success) => "success",
+            Some(_) => "pending",
+            None => "no status",
+        };
+        Err(self.orq(
+            &format!("GitHub CI was not green at {h} on PR #{n}"),
+            &format!(
+                "shipcraft/ci {ci_word}, {}; orq counts a check that is not green after shipcraft pr as a CI failure, and starts a fix session only for a failed one",
+                words.join(", ")
+            ),
+            &format!(
+                "check the checks of PR #{n} on {url}, then run shipcraft pr on {branch} again (it waits up to [execution] ci_timeout) and merge it yourself with shipcraft merge {n}"
+            ),
+        ))
     }
 
     /// Steps 4 to 6: the PR, then the statuses at its head. `Ok` is the open PR to wait on.
@@ -504,7 +626,25 @@ impl Judge<'_> {
                 number: n,
                 url: url.clone(),
                 record,
+                github: None,
             }))
+        };
+        // Item 118: the base's CI mode; in recheck mode, the named checks first.
+        let mode = match rows.fixes() {
+            Some(fixes) => fixes.ci_mode(self.base).map_err(|e| self.port(e))?,
+            None => CiMode::Status,
+        };
+        let suffix = match mode {
+            CiMode::Recheck(names) => {
+                let at = StepSix {
+                    statuses: &statuses,
+                    ci,
+                    n,
+                    url: &url,
+                };
+                self.recheck(&names, &at, tracked, rows)?
+            }
+            _ => String::new(),
         };
 
         match ci.map(CommitStatus::state) {
@@ -555,7 +695,7 @@ impl Judge<'_> {
                 });
                 let description = ci.map(|s| safe(s.description())).unwrap_or_default();
                 progress(&RunEvent::Line(format!(
-                    "orq: ci passed at {h}: {description}"
+                    "orq: ci passed at {h}: {description}{suffix}"
                 )));
             }
             Some(StatusState::Pending) | None => {
@@ -776,6 +916,7 @@ impl PrStage<'_> {
         };
         let judge = Judge {
             hosting: self.ports.hosting,
+            base: self.base,
             branch: self.branch,
             head,
             refused: None,
@@ -851,6 +992,7 @@ impl PrStage<'_> {
             // 4 to 6. The facts, never Shipcraft's words (choices 5 and 6).
             let judge = Judge {
                 hosting: ports.hosting,
+                base: self.base,
                 branch,
                 head,
                 refused: refused.as_ref(),
@@ -932,6 +1074,27 @@ impl PrStage<'_> {
     fn cap(&self, round: &Round, description: &str, cap: u8) -> Refusal {
         let (id, branch, n, url) = (self.id, self.branch, round.number, &round.url);
         let h = round.head.as_str();
+        if let Some(checks) = &round.github {
+            let first = checks.iter().find_map(CheckRun::run);
+            let log = match (first, checks.first()) {
+                (Some(run), _) => format!("gh run view {run} --log-failed"),
+                (None, Some(check)) => safe(check.url()),
+                (None, None) => url.clone(),
+            };
+            return Refusal::new(
+                "orq",
+                &format!(
+                    "item {id} reached its CI round cap on PR #{n} ({} in a row)",
+                    counted(cap, "failure", "failures")
+                ),
+                &format!(
+                    "{description} at {h}; orq starts no fix session past the cap, and the item waits for a person"
+                ),
+                &format!(
+                    "read the failed check's log on GitHub ({log}) and fix the failure on {branch} as AGENTS.md says, then run shipcraft pr on {branch} and merge it yourself with shipcraft merge {n}"
+                ),
+            );
+        }
         match round.reason {
             FixReason::Review => Refusal::new(
                 "orq",

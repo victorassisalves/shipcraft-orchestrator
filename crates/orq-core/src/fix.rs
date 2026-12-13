@@ -94,9 +94,11 @@ pub trait ReviewNotes {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum CiMode {
-    /// The `shipcraft/ci` status alone judges CI.
+    /// `shipcraft/ci` alone is the CI fact: `ci = "local"`, or `ci = "github"` without
+    /// `suite_checks` (items 009 and 015).
     Status,
-    /// `shipcraft/ci` re-checks commits; the named checks run the suite.
+    /// `ci = "github"` with `suite_checks`: `shipcraft/ci` is GitHub's commit re-check, and
+    /// each named check runs the suite.
     Recheck(Vec<String>),
 }
 
@@ -165,7 +167,15 @@ pub trait VcsRange {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Evidence {
     Ci(CiRecord),
-    Review { url: String, comment: String },
+    Review {
+        url: String,
+        comment: String,
+    },
+    /// Item 118: the failed suite checks and each Actions run's kept log, as shown.
+    Github {
+        checks: Vec<CheckRun>,
+        logs: Vec<(u64, String)>,
+    },
 }
 
 /// What a fix session is given: the judged head, the status and the evidence.
@@ -187,10 +197,20 @@ impl FixEvidence {
     pub fn github(
         head: Sha,
         status: &CommitStatus,
-        _checks: &[CheckRun],
-        _logs: &[(u64, &str)],
+        checks: &[CheckRun],
+        logs: &[(u64, &str)],
     ) -> FixEvidence {
-        FixEvidence::ci(head, status, &CiRecord::new("", "", &[], ""))
+        Self {
+            head,
+            status: status.clone(),
+            evidence: Evidence::Github {
+                checks: checks.to_vec(),
+                logs: logs
+                    .iter()
+                    .map(|(run, path)| (*run, (*path).into()))
+                    .collect(),
+            },
+        }
     }
     /// `comment`: the review comment as `ReviewNotes` returned it.
     pub fn review(head: Sha, status: &CommitStatus, url: &str, comment: &str) -> FixEvidence {
@@ -205,7 +225,7 @@ impl FixEvidence {
     }
     pub fn reason(&self) -> FixReason {
         match self.evidence {
-            Evidence::Ci(_) => FixReason::Ci,
+            Evidence::Ci(_) | Evidence::Github { .. } => FixReason::Ci,
             Evidence::Review { .. } => FixReason::Review,
         }
     }
@@ -304,6 +324,22 @@ pub(crate) fn write_evidence(f: &mut dyn fmt::Write, evidence: &FixEvidence) -> 
                 "Shipcraft's CI log: {} (read it there; orq does not copy it)",
                 record.log()
             )?;
+        }
+        Evidence::Github { checks, logs } => {
+            for check in checks {
+                writeln!(
+                    f,
+                    "GitHub check {} failed at {head}: {}",
+                    no_controls(check.name()),
+                    no_controls(check.url())
+                )?;
+            }
+            for (run, path) in logs {
+                writeln!(
+                    f,
+                    "GitHub's CI log of Actions run {run}: {path} (its failed steps, as gh run view {run} --log-failed prints them; read it there; orq does not copy it)"
+                )?;
+            }
         }
         Evidence::Review { url, comment } => {
             let comment: String = comment
@@ -441,6 +477,8 @@ pub struct FixPorts<'a> {
     pub(crate) repairs: Option<crate::RepairPorts<'a>>,
     /// Item 050: the draft's rows and the store of its readings; `None` writes no draft row.
     pub(crate) draft_rows: Option<&'a dyn crate::ReadingsStore>,
+    /// Item 118: the base's CI mode and GitHub's checks; `None` reads `shipcraft/ci` alone.
+    pub(crate) github: Option<(&'a dyn CiConfig, &'a dyn GithubChecks)>,
 }
 impl<'a> FixPorts<'a> {
     /// Item 050: the draft's rows in the journal, and its readings kept by `store`.
@@ -489,7 +527,18 @@ impl<'a> FixPorts<'a> {
             range,
             repairs: None,
             draft_rows: None,
+            github: None,
         }
+    }
+    /// Item 118: each judgement reads the base's CI mode through `config`; in recheck mode,
+    /// the named checks and a failed run's log through `checks`. Without it, nothing changes.
+    pub fn with_github_ci(
+        mut self,
+        config: &'a dyn CiConfig,
+        checks: &'a dyn GithubChecks,
+    ) -> FixPorts<'a> {
+        self.github = Some((config, checks));
+        self
     }
 }
 

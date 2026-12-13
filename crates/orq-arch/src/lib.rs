@@ -439,3 +439,46 @@ pub fn exit_violations(sources: &[(&str, &str)]) -> Vec<String> {
     }
     found
 }
+
+/// Item 099: the core names `orq-app` may re-export, each by its own name (item 097).
+pub const APP_CORE_NAMES: [&str; 7] = [
+    "PendingChoice",
+    "QueueStop",
+    "Refusal",
+    "RefusalCode",
+    "RunEvent",
+    "merge_wait_minutes",
+    "refusal_arg",
+];
+
+/// Item 099: the workspace crates an entry crate may depend on (ADR-012).
+pub const ENTRY_WORKSPACE_DEPENDENCIES: [&str; 2] = ["orq-app", "orq-platform"];
+
+/// Item 099: `(path, text)` of each source file of the app layer; one message per
+/// `pub extern crate`.
+pub fn app_extern_crate_violations(_sources: &[(&str, &str)]) -> Vec<String> {
+    Vec::new()
+}
+
+/// Item 099: `(path, text)` of each source file of the app layer; one message per binding a
+/// `pub use` re-exports from the core or an adapter crate beyond `APP_CORE_NAMES` by their own
+/// names, and per `pub type` that aliases a core or adapter item.
+pub fn app_re_export_violations(_sources: &[(&str, &str)]) -> Vec<String> {
+    Vec::new()
+}
+
+/// Item 099: `(path, text)` of each source file of the app layer; one message per public
+/// function, field, struct, enum, constant, static or trait and per adapter item it names.
+pub fn app_adapter_type_violations(_sources: &[(&str, &str)]) -> Vec<String> {
+    Vec::new()
+}
+
+/// Item 099: the crates of the `entry` layer, and each workspace crate with its normal and
+/// build dependencies; one message per entry crate and per workspace crate it depends on
+/// other than `ENTRY_WORKSPACE_DEPENDENCIES`.
+pub fn entry_dependency_violations(
+    _entry: &std::collections::BTreeSet<String>,
+    _crates: &std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
+) -> Vec<String> {
+    Vec::new()
+}

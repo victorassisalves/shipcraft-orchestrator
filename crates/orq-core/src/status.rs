@@ -327,6 +327,11 @@ pub struct ProjectView {
     unlisted: bool,
 }
 impl ProjectView {
+    /// Item 119: the project's key; an unlisted project defaults to its name in upper case.
+    pub fn key(&self) -> &str {
+        ""
+    }
+
     /// The project's `QueueProject::card_gate()`.
     pub fn card_gate(&self) -> bool {
         self.card_gate

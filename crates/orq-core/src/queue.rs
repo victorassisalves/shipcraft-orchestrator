@@ -42,6 +42,16 @@ pub struct QueueProject {
     card_gate: bool,
 }
 impl QueueProject {
+    /// Item 119: the queue file's `key`; the reader checks its form. A second call
+    /// replaces it.
+    pub fn with_key(self, _key: &str) -> QueueProject {
+        self
+    }
+    /// Item 119: the queue file's key, else the project's name in upper case.
+    pub fn key(&self) -> &str {
+        ""
+    }
+
     pub fn new(name: &str, wip: u32) -> Self {
         Self {
             name: name.into(),

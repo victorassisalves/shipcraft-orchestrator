@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.45.0](https://github.com/victorassisalves/shipmaster/compare/shipcraft-orchestrator-v0.44.0...shipcraft-orchestrator-v0.45.0) (2026-12-13)
+
+
+### Features
+
+* item 099, Entry crates reach orq only through the app layer ([#156](https://github.com/victorassisalves/shipmaster/issues/156)) ([aed3f69](https://github.com/victorassisalves/shipmaster/commit/aed3f695ccbe272c7af1f43f1048a87385a62a73))
+* item 101, Stopping a command ends every process it started ([#155](https://github.com/victorassisalves/shipmaster/issues/155)) ([7ba8638](https://github.com/victorassisalves/shipmaster/commit/7ba86386dea3cfec55a0ee92675395e2f016767e))
+* item 116, Agent sessions stream their events to a file as they run ([#158](https://github.com/victorassisalves/shipmaster/issues/158)) ([3466db0](https://github.com/victorassisalves/shipmaster/commit/3466db0da5477211656ce1d6047c6af57c93bcf0))
+* item 117, orq watch shows an item's live agent events ([#159](https://github.com/victorassisalves/shipmaster/issues/159)) ([114dd99](https://github.com/victorassisalves/shipmaster/commit/114dd995deccf259242aa13c67abcb82ae231142))
+
 ## [0.44.0](https://github.com/victorassisalves/shipmaster/compare/shipcraft-orchestrator-v0.43.0...shipcraft-orchestrator-v0.44.0) (2026-12-13)
 
 

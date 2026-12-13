@@ -683,3 +683,31 @@ fn a_multiline_pattern_keeps_its_lines_in_one_summary_line() {
         ]
     );
 }
+
+#[test]
+fn a_torn_utf8_tail_never_resets_seq() {
+    use std::io::Write;
+
+    let c = Case::new("116-torn-utf8-tail");
+    run(&c, Phase::Red);
+    let file = item(&c).join("1-red.jsonl");
+    let h = lines(&file)
+        .iter()
+        .map(|row| row["seq"].as_u64().unwrap())
+        .max()
+        .unwrap();
+    fs::OpenOptions::new()
+        .append(true)
+        .open(&file)
+        .unwrap()
+        .write_all(b"{\"seq\":999,\"kind\":\"message\",\"summary\":\"caf\xc3")
+        .unwrap();
+
+    run(&c, Phase::Red);
+    assert_eq!(names(&item(&c)), ["1-red.jsonl", "2-red.jsonl"]);
+    let rows = lines(&item(&c).join("2-red.jsonl"));
+    assert_eq!(rows[0]["seq"], h + 1);
+    for pair in rows.windows(2) {
+        assert!(pair[1]["seq"].as_u64().unwrap() > pair[0]["seq"].as_u64().unwrap());
+    }
+}

@@ -29,7 +29,55 @@ pub const EVENTS_MAX_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 /// and every session file (`<n>-<role>.jsonl` and its `.tmp`) last modified more than
 /// [`EVENTS_MAX_AGE`] before `now`, then an item folder that this leaves empty. It never
 /// follows a link, never opens a file and never fails: what cannot be removed stays.
-pub fn clean(_folder: &Path, _done: &[String], _now: SystemTime) {}
+pub fn clean(folder: &Path, done: &[String], now: SystemTime) {
+    let events = folder.join("events");
+    let real_dir = |p: &Path| fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_dir());
+    if !real_dir(&events) {
+        return;
+    }
+    for key in done {
+        if key.is_empty() || key.contains(['/', '\\']) || key.starts_with('.') {
+            continue;
+        }
+        let dir = events.join(key);
+        if real_dir(&dir) {
+            let _ = fs::remove_dir_all(&dir);
+        }
+    }
+    let Ok(items) = fs::read_dir(&events) else {
+        return;
+    };
+    for item in items.flatten() {
+        let dir = item.path();
+        if !real_dir(&dir) {
+            continue;
+        }
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        let mut removed = false;
+        for entry in entries.flatten() {
+            let Ok(name) = entry.file_name().into_string() else {
+                continue;
+            };
+            if session_number(&name, false).is_none() && session_number(&name, true).is_none() {
+                continue;
+            }
+            let path = dir.join(&name);
+            let old = fs::symlink_metadata(&path)
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|written| now.duration_since(written).ok())
+                .is_some_and(|age| age > EVENTS_MAX_AGE);
+            if old && fs::remove_file(&path).is_ok() {
+                removed = true;
+            }
+        }
+        if removed {
+            let _ = fs::remove_dir(&dir);
+        }
+    }
+}
 
 /// The words that make a variable's value, or the value after a name, a secret (choice 10).
 const SECRET_WORDS: &str = "KEY TOKEN SECRET PASSWORD PASSWD CREDENTIAL AUTH";
@@ -116,8 +164,16 @@ fn mask_values(text: &str) -> String {
     let (mut out, mut at, mut copied) = (String::with_capacity(text.len()), 0, 0);
     while at < bytes.len() {
         let starts = at == 0 || !run_byte(bytes[at - 1]);
-        if starts && bytes[at..].starts_with(b"Bearer ") {
-            let from = at + "Bearer ".len();
+        let after = at + "Bearer".len();
+        if starts
+            && bytes[at..].starts_with(b"Bearer")
+            && bytes.get(after).is_some_and(u8::is_ascii_whitespace)
+        {
+            let from = after
+                + bytes[after..]
+                    .iter()
+                    .take_while(|b| b.is_ascii_whitespace())
+                    .count();
             let end = value_end(from);
             if end > from {
                 out.push_str(&text[copied..from]);
@@ -138,7 +194,9 @@ fn mask_values(text: &str) -> String {
             continue;
         }
         let skip = |mut i: usize| {
-            while i < bytes.len() && (bytes[i] == b' ' || bytes[i] == b'"' || bytes[i] == b'\'') {
+            while i < bytes.len()
+                && (bytes[i].is_ascii_whitespace() || bytes[i] == b'"' || bytes[i] == b'\'')
+            {
                 i += 1;
             }
             i
@@ -419,14 +477,21 @@ pub(crate) struct SessionEvents {
 }
 
 impl SessionEvents {
-    /// Maps one line of the agent's stdout to its events (claude only, choice 9).
+    /// Maps one line of the agent's stdout to its events (claude: item 116's choice 9;
+    /// codex: item 122's choice 5).
     pub(crate) fn line(&self, bytes: &[u8]) {
-        if self.agent != "claude" {
-            return;
-        }
         let Ok(Value::Object(line)) = serde_json::from_slice::<Value>(bytes) else {
             return;
         };
+        if self.agent == "codex" {
+            for event in codex_events(&line) {
+                self.write(event);
+            }
+            return;
+        }
+        if self.agent != "claude" {
+            return;
+        }
         let text = |v: &Value, key: &str| v.get(key).and_then(Value::as_str).map(str::to_owned);
         let blocks = || {
             line.get("message")
@@ -559,6 +624,83 @@ impl SessionEvents {
             inner.writer = None;
         }
     }
+}
+
+/// Item 122: the event of one codex `--json` line, if any (choice 5). Never reads a command's
+/// output, reasoning, usage or a thread id.
+fn codex_events(line: &Map<String, Value>) -> Vec<Event> {
+    let text = |v: &Value, key: &str| {
+        v.get(key)
+            .and_then(Value::as_str)
+            .filter(|t| !t.trim().is_empty())
+            .map(str::to_owned)
+    };
+    let message = |body: String| {
+        let mut event = Event::new("message", body.clone());
+        event.text = Some(body);
+        event
+    };
+    let kind = line.get("type").and_then(Value::as_str);
+    let event = match kind {
+        Some("error") => {
+            text(&Value::Object(line.clone()), "message").map(|m| message(format!("error: {m}")))
+        }
+        Some("turn.completed") => Some(Event::new("result", "result: completed".into())),
+        Some("turn.failed") => {
+            let mut event = Event::new("result", "result: failed".into());
+            event.text = line.get("error").and_then(|e| text(e, "message"));
+            Some(event)
+        }
+        Some(phase @ ("item.started" | "item.completed")) => {
+            let completed = phase == "item.completed";
+            let Some(item) = line.get("item").filter(|i| i.is_object()) else {
+                return Vec::new();
+            };
+            let status_ok = item.get("status").and_then(Value::as_str) == Some("completed");
+            let outcome = |ok: bool| if ok { ": ok" } else { ": failed" };
+            match item.get("type").and_then(Value::as_str) {
+                Some("agent_message") if completed => text(item, "text").map(message),
+                Some("error") if completed => {
+                    text(item, "message").map(|m| message(format!("error: {m}")))
+                }
+                Some("command_execution") => {
+                    let command = item.get("command").and_then(Value::as_str).unwrap_or("");
+                    let first = command.lines().next().unwrap_or("");
+                    let mut event = Event::new("tool", format!("command: {first}"));
+                    if completed {
+                        let exit = item.get("exit_code").and_then(Value::as_i64);
+                        event.suffix = outcome(status_ok && exit == Some(0));
+                    }
+                    Some(event)
+                }
+                Some("file_change") => {
+                    let changes = item
+                        .get("changes")
+                        .and_then(Value::as_array)
+                        .map(|changes| {
+                            changes
+                                .iter()
+                                .map(|change| {
+                                    let field =
+                                        |k| change.get(k).and_then(Value::as_str).unwrap_or("");
+                                    format!("{} {}", field("kind"), field("path"))
+                                })
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        })
+                        .unwrap_or_default();
+                    let mut event = Event::new("tool", format!("file_change: {changes}"));
+                    if completed {
+                        event.suffix = outcome(status_ok);
+                    }
+                    Some(event)
+                }
+                _ => None,
+            }
+        }
+        _ => None,
+    };
+    event.into_iter().collect()
 }
 
 /// `<name>[: <field>]` of a `tool_use` block (choice 9).

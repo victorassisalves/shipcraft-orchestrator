@@ -13,6 +13,7 @@ use orq_core::{
     pending_waits, queue_facts_of, queue_loop, status_view,
 };
 use std::path::Path;
+use std::time::SystemTime;
 
 /// What `orq queue` read and checked before its lock: the queue file's source, its spec
 /// and its notifier.
@@ -116,9 +117,18 @@ impl QueueFacts for GatheredFacts {
             .map(|(project, item)| (project.as_str(), item.as_str()))
             .collect();
         let views = gather_projects(spec, &extra);
+        let view = status_view(spec, &views, &[], &[]);
+        // Item 122: remove the events of each item this pass sees done, and old session files.
+        let done: Vec<String> = view
+            .entries()
+            .iter()
+            .filter(|entry| entry.word() == "done")
+            .map(|entry| format!("{}-{}", entry.entry().project(), entry.entry().item()))
+            .collect();
+        orq_adapter_agent::events::clean(&spec.folder(), &done, SystemTime::now());
         let read = queue_facts_of(&views);
         if self.pending {
-            read.with_pending(pending_waits(spec, &status_view(spec, &views, &[], &[])))
+            read.with_pending(pending_waits(spec, &view))
         } else {
             read
         }

@@ -2,7 +2,7 @@
 
 Tags: spec, v0.1
 
-Working name of the command: `orq`. The name is an open question.
+Product name: Shipmaster (ADR-016). The command is `orq`.
 
 ## Behavior
 
@@ -95,4 +95,4 @@ orq writes only what this list names. `<P>` is the main checkout and `<G>` its g
 
 ## Open questions
 
-- Command name.
+- Settled on 2026-12-12: the command name. The product is Shipmaster and the command is still `orq`, per ADR-016; a `shipmaster` command is planned there, not approved.

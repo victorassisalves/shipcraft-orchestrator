@@ -1,6 +1,6 @@
 # Development documentation
 
-What the orchestrator is, why it is built this way, and what comes next. Read this before working on an item.
+What Shipmaster (the `orq` command) is, why it is built this way, and what comes next. Read this before working on an item.
 
 This folder was first taken from the planning tool on 2026-12-05 and is updated in `docs:` PRs since; the roadmap's Shipped lines name the release of each item they list, and `CHANGELOG.md` lists every release. The planning tool (Hands-off) is the source of truth for decisions and items (ADR-010); when the two differ, Hands-off wins and this folder is updated in a `docs:` PR.
 
@@ -46,6 +46,7 @@ This folder was first taken from the planning tool on 2026-12-05 and is updated 
 | `adr/adr-012-amendment-cancel.md` | Amendment: the run's cancel token lives in the support layer, and `main` returns every exit code (item 081) |
 | `adr/adr-014.md` | The mission pm: the mission as the unit of autonomy, enforced by orq |
 | `adr/adr-015.md` | Fresh items start from the fetched `origin/main`, not the local `main` |
+| `adr/adr-016.md` | The product is named Shipmaster; the command stays `orq`, and the rest of the rename is planned, not approved |
 
 Each ADR's Status line also says how much of it main implements.
 

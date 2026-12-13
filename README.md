@@ -1,6 +1,6 @@
-# Shipcraft Orchestrator
+# Shipmaster
 
-Takes a ready item to merge through the [Shipcraft](https://github.com/victorassisalves/shipcraft) flow: spec, RED, GREEN, PR, CI, review and merge. Code owns the queue and the state; a model is called only for judgement.
+Shipmaster (formerly Shipcraft Orchestrator) takes a ready item to merge through the [Shipcraft](https://github.com/victorassisalves/shipcraft) flow: spec, RED, GREEN, PR, CI, review and merge. Code owns the queue and the state; a model is called only for judgement.
 
 Status: an early pilot. `orq --version` prints the version you run; the releases are in `CHANGELOG.md`. `orq run` takes one item to merge (0.1 Pilot), and `orq queue` runs a queue of items within limits (0.2 Flow, in progress). See `docs/roadmap.md`.
 
@@ -24,8 +24,8 @@ Building orq needs the Rust toolchain pinned in `rust-toolchain.toml` (see Devel
 ## Principles
 
 - **A deterministic pipeline.** State comes from durable facts (git, Shipcraft, CI, review), never from an agent's own account of its work.
-- **A thin layer over the agent CLIs.** The orchestrator starts headless sessions of existing agents; it has no agent loop of its own.
-- **Shipcraft is the only gate.** The orchestrator talks to it through its command line and never edits locks, hooks or config.
+- **A thin layer over the agent CLIs.** Shipmaster starts headless sessions of existing agents; it has no agent loop of its own.
+- **Shipcraft is the only gate.** Shipmaster talks to it through its command line and never edits locks, hooks or config.
 - **Ports and adapters.** One core, one command interface; the command line, the board and the MCP server are thin adapters.
 
 ## Layout
@@ -39,7 +39,7 @@ Building orq needs the Rust toolchain pinned in `rust-toolchain.toml` (see Devel
 | `architecture/blueprint.toml` | Layers, their crates and what each may depend on. |
 | `docs/architecture.md` | The blueprint explained, and how to change it. |
 
-`orq` is a working name for the command.
+The product is Shipmaster (ADR-016). Its command is still `orq`; a `shipmaster` command is planned (ADR-016).
 
 ## Commands
 

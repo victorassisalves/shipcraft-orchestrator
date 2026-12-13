@@ -456,29 +456,472 @@ pub const ENTRY_WORKSPACE_DEPENDENCIES: [&str; 2] = ["orq-app", "orq-platform"];
 
 /// Item 099: `(path, text)` of each source file of the app layer; one message per
 /// `pub extern crate`.
-pub fn app_extern_crate_violations(_sources: &[(&str, &str)]) -> Vec<String> {
-    Vec::new()
+pub fn app_extern_crate_violations(sources: &[(&str, &str)]) -> Vec<String> {
+    let mut found = Vec::new();
+    for (path, text) in sources {
+        let code = code_text(text);
+        for start in bare_pub_starts(&code) {
+            let Some(rest) = code[start..].strip_prefix("extern crate ") else {
+                continue;
+            };
+            let name = rest.find(';').map_or(rest, |end| &rest[..end]);
+            found.push(format!(
+                "`{path}` has `pub extern crate {name}`, which hands an entry point a whole crate \
+                 through orq-app (ADR-012, item 099). Fix: drop `pub`."
+            ));
+        }
+    }
+    found
 }
 
 /// Item 099: `(path, text)` of each source file of the app layer; one message per binding a
 /// `pub use` re-exports from the core or an adapter crate beyond `APP_CORE_NAMES` by their own
 /// names, and per `pub type` that aliases a core or adapter item.
-pub fn app_re_export_violations(_sources: &[(&str, &str)]) -> Vec<String> {
-    Vec::new()
+pub fn app_re_export_violations(sources: &[(&str, &str)]) -> Vec<String> {
+    let mut found = Vec::new();
+    for (path, text) in sources {
+        let code = code_text(text);
+        let trees = use_trees(&code);
+        let forbidden: BTreeSet<String> = trees
+            .iter()
+            .flat_map(|(_, _, tree)| use_bindings(tree))
+            .filter(|binding| {
+                binding.adapter() || (binding.core() && !APP_CORE_NAMES.contains(&binding.last()))
+            })
+            .filter_map(|binding| binding.local)
+            .collect();
+        let mut in_file: Vec<(usize, String)> = Vec::new();
+        for (at, public, tree) in &trees {
+            if !public {
+                continue;
+            }
+            for binding in use_bindings(tree) {
+                if let Some(what) = binding.re_export() {
+                    in_file.push((
+                        *at,
+                        format!(
+                            "`{path}` has a `pub use` of {what}; orq-app re-exports only the \
+                             core names of `APP_CORE_NAMES`, each by its own name (ADR-012, item \
+                             099). Fix: keep the item private to orq-app."
+                        ),
+                    ));
+                }
+            }
+        }
+        for start in bare_pub_starts(&code) {
+            let Some(rest) = code[start..].strip_prefix("type ") else {
+                continue;
+            };
+            let alias = leading_word(rest);
+            let from = start + "type ".len() + alias.len();
+            let end = extent_end(&code, from, b";", false);
+            let first = named_items(
+                &code[from..end],
+                &forbidden,
+                &["orq_adapter_", "orq_core::"],
+            );
+            if let Some(first) = first.first() {
+                in_file.push((
+                    start,
+                    format!(
+                        "`{path}` has `pub type {alias}`, which aliases `{first}`, a core or \
+                         adapter item orq-app does not re-export (ADR-012, item 099). Fix: keep \
+                         the alias private to orq-app (`pub(crate)`)."
+                    ),
+                ));
+            }
+        }
+        in_file.sort_by_key(|(at, _)| *at);
+        found.extend(in_file.into_iter().map(|(_, message)| message));
+    }
+    found
 }
 
 /// Item 099: `(path, text)` of each source file of the app layer; one message per public
 /// function, field, struct, enum, constant, static or trait and per adapter item it names.
-pub fn app_adapter_type_violations(_sources: &[(&str, &str)]) -> Vec<String> {
-    Vec::new()
+pub fn app_adapter_type_violations(sources: &[(&str, &str)]) -> Vec<String> {
+    let mut found = Vec::new();
+    for (path, text) in sources {
+        let code = code_text(text);
+        let locals: BTreeSet<String> = use_trees(&code)
+            .iter()
+            .flat_map(|(_, _, tree)| use_bindings(tree))
+            .filter(Binding::adapter)
+            .filter_map(|binding| binding.local)
+            .collect();
+        for start in bare_pub_starts(&code) {
+            let Some((label, from, end)) = public_item(&code, start) else {
+                continue;
+            };
+            for item in named_items(&code[from..end], &locals, &["orq_adapter_"]) {
+                found.push(format!(
+                    "`{path}` names the adapter item `{item}` in {label}, which an entry point \
+                     reaches through orq-app (ADR-012, item 099). Fix: make it `pub(crate)`, or \
+                     wrap the type in an orq-app type whose field is private."
+                ));
+            }
+        }
+    }
+    found
 }
 
 /// Item 099: the crates of the `entry` layer, and each workspace crate with its normal and
 /// build dependencies; one message per entry crate and per workspace crate it depends on
 /// other than `ENTRY_WORKSPACE_DEPENDENCIES`.
 pub fn entry_dependency_violations(
-    _entry: &std::collections::BTreeSet<String>,
-    _crates: &std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
+    entry: &std::collections::BTreeSet<String>,
+    crates: &std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
 ) -> Vec<String> {
-    Vec::new()
+    let mut found = Vec::new();
+    for name in entry {
+        let Some(dependencies) = crates.get(name) else {
+            continue;
+        };
+        for dependency in dependencies {
+            if crates.contains_key(dependency)
+                && !ENTRY_WORKSPACE_DEPENDENCIES.contains(&dependency.as_str())
+            {
+                found.push(format!(
+                    "`{name}` (layer `entry`) depends on the workspace crate `{dependency}`; an \
+                     entry crate depends on `orq-app` and `orq-platform` only (ADR-012, item 099). \
+                     Fix: reach it through orq-app's use cases, or make it a dev-dependency if \
+                     only tests use it."
+                ));
+            }
+        }
+    }
+    found
+}
+
+/// A word byte of code text: an ASCII letter, digit or `_`, or any byte of a non-ASCII
+/// character, so that a slice at a non-word byte is always a character boundary.
+fn is_word_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_' || !b.is_ascii()
+}
+
+/// The positions right after each bare `pub` of `code` (and its space): `pub` with no word
+/// character before it, then a space, `&`, `[`, `*`, `:`, or a `(` that does not open a
+/// restricted visibility (`pub(crate)`, `pub(super)`, `pub(self)`, `pub(in …)`).
+fn bare_pub_starts(code: &str) -> Vec<usize> {
+    let bytes = code.as_bytes();
+    let mut starts = Vec::new();
+    for (at, _) in code.match_indices("pub") {
+        if at > 0 && bytes.get(at - 1).copied().is_some_and(is_word_byte) {
+            continue;
+        }
+        let rest = &code[at + 3..];
+        let bare = match rest.as_bytes().first() {
+            Some(b' ' | b'&' | b'[' | b'*' | b':') => true,
+            Some(b'(') => !["(crate)", "(super)", "(self)", "(in "]
+                .iter()
+                .any(|restricted| rest.starts_with(restricted)),
+            _ => false,
+        };
+        if bare {
+            starts.push(at + 3 + usize::from(rest.starts_with(' ')));
+        }
+    }
+    starts
+}
+
+/// Where the text that starts at `from` ends: the first byte of `stops` outside brackets
+/// (`(`, `[`, `{`, and `<` when `angles`, with `->` and `=>` not closing), or the end.
+fn extent_end(code: &str, from: usize, stops: &[u8], angles: bool) -> usize {
+    let bytes = code.as_bytes();
+    let mut depth = 0usize;
+    for at in from..bytes.len() {
+        let b = bytes[at];
+        if depth == 0 && stops.contains(&b) {
+            return at;
+        }
+        match b {
+            b'(' | b'[' | b'{' => depth += 1,
+            b'<' if angles => depth += 1,
+            b')' | b']' | b'}' => depth = depth.saturating_sub(1),
+            b'>' if angles && !(at > 0 && matches!(bytes[at - 1], b'-' | b'=')) => {
+                depth = depth.saturating_sub(1);
+            }
+            _ => {}
+        }
+    }
+    bytes.len()
+}
+
+/// The word that starts `text`, empty when none.
+fn leading_word(text: &str) -> &str {
+    let len = text
+        .bytes()
+        .position(|b| !is_word_byte(b))
+        .unwrap_or(text.len());
+    &text[..len]
+}
+
+/// Every `use` statement of `code`: its position, whether its visibility is a bare `pub`, and
+/// its tree up to its `;`.
+fn use_trees(code: &str) -> Vec<(usize, bool, &str)> {
+    let bytes = code.as_bytes();
+    let public_starts = bare_pub_starts(code);
+    let mut trees = Vec::new();
+    for (at, _) in code.match_indices("use") {
+        if !matches!(bytes.get(at + 3), Some(b' ' | b':')) {
+            continue;
+        }
+        let public = public_starts.contains(&at);
+        let statement = match at.checked_sub(1).and_then(|before| bytes.get(before)) {
+            None | Some(b';' | b'{' | b'}' | b']' | b')') => true,
+            Some(b' ') => public,
+            _ => false,
+        };
+        if statement {
+            let end = extent_end(code, at + 3, b";", false);
+            trees.push((at, public, &code[at + 3..end]));
+        }
+    }
+    trees
+}
+
+/// One name a `use` binds: its full path (a leading `::` dropped) and its local name (`None`
+/// for a glob, whose path is the part before `::*`).
+struct Binding {
+    path: String,
+    local: Option<String>,
+}
+
+impl Binding {
+    fn first(&self) -> &str {
+        self.path.split("::").next().unwrap_or_default()
+    }
+
+    fn last(&self) -> &str {
+        self.path.rsplit("::").next().unwrap_or_default()
+    }
+
+    fn core(&self) -> bool {
+        self.first() == "orq_core"
+    }
+
+    fn adapter(&self) -> bool {
+        self.first().starts_with("orq_adapter_")
+    }
+
+    /// What a `pub use` of this binding re-exports that orq-app may not, if anything.
+    fn re_export(&self) -> Option<String> {
+        let p = &self.path;
+        if !self.core() && !self.adapter() {
+            return None;
+        }
+        let Some(local) = &self.local else {
+            return Some(format!("`{p}::*`, a glob"));
+        };
+        if !p.contains("::") {
+            Some(format!("the whole crate `{p}`"))
+        } else if self.adapter() {
+            Some(format!("`{p}`, an adapter item"))
+        } else if local != self.last() {
+            Some(format!("`{p}` as `{local}`"))
+        } else if !APP_CORE_NAMES.contains(&self.last()) {
+            Some(format!("`{p}`"))
+        } else {
+            None
+        }
+    }
+}
+
+/// The bindings of a `use` tree in code text: groups at any depth, `self`, `as` and globs.
+fn use_bindings(tree: &str) -> Vec<Binding> {
+    let mut bindings = Vec::new();
+    tree_bindings("", tree, &mut bindings);
+    bindings
+}
+
+fn tree_bindings(prefix: &str, tree: &str, bindings: &mut Vec<Binding>) {
+    let tree = tree.trim_matches(' ');
+    let tree = if prefix.is_empty() {
+        tree.trim_start_matches(':')
+    } else {
+        tree
+    };
+    let join = |rest: &str| match (prefix.is_empty(), rest.is_empty()) {
+        (true, _) => rest.to_owned(),
+        (false, true) => prefix.to_owned(),
+        (false, false) => format!("{prefix}::{rest}"),
+    };
+    if let Some(open) = tree.find('{') {
+        let inner_prefix = join(tree[..open].trim_end_matches(':'));
+        let close = tree
+            .rfind('}')
+            .filter(|close| *close > open)
+            .unwrap_or(tree.len());
+        let inner = &tree[open + 1..close];
+        let mut at = 0;
+        while at < inner.len() {
+            let end = extent_end(inner, at, b",", false);
+            if !inner[at..end].trim_matches(' ').is_empty() {
+                tree_bindings(&inner_prefix, &inner[at..end], bindings);
+            }
+            at = end + 1;
+        }
+    } else if let Some(head) = tree.strip_suffix('*') {
+        bindings.push(Binding {
+            path: join(head.trim_end_matches(':')),
+            local: None,
+        });
+    } else if !tree.is_empty() {
+        let (target, alias) = tree
+            .split_once(" as ")
+            .map_or((tree, None), |(target, alias)| (target, Some(alias)));
+        let path = if target == "self" {
+            prefix.to_owned()
+        } else {
+            join(target)
+        };
+        let last = path.rsplit("::").next().unwrap_or_default().to_owned();
+        bindings.push(Binding {
+            path,
+            local: Some(alias.map_or(last, str::to_owned)),
+        });
+    }
+}
+
+/// The label of the public item or field whose bare `pub` ends at `start`, and the extent of
+/// its text that may not name an adapter item; `None` for what this judge does not read.
+fn public_item(code: &str, start: usize) -> Option<(String, usize, usize)> {
+    let mut at = start;
+    let mut constant = false;
+    loop {
+        let rest = &code[at..];
+        if rest.starts_with("const ") {
+            constant = true;
+            at += "const ".len();
+        } else if rest.starts_with("async ") {
+            at += "async ".len();
+        } else if rest.starts_with("unsafe ") {
+            at += "unsafe ".len();
+        } else if rest.starts_with("extern crate ") {
+            return None;
+        } else if let Some(after) = rest.strip_prefix("extern") {
+            at += "extern".len();
+            if let Some(abi) = after.strip_prefix('"') {
+                at += 1 + abi.find('"').map_or(abi.len(), |close| close + 1);
+            }
+            at += usize::from(code[at..].starts_with(' '));
+        } else {
+            break;
+        }
+    }
+    let rest = &code[at..];
+    let keyword = leading_word(rest);
+    let named = |kind: &str, skip: usize| {
+        let name_at = at + keyword.len() + 1 + skip;
+        let name = leading_word(&code[name_at..]);
+        (format!("the public {kind} `{name}`"), name_at + name.len())
+    };
+    if !keyword.is_empty() && rest[keyword.len()..].starts_with(' ') {
+        match keyword {
+            "fn" => {
+                let (label, from) = named("function", 0);
+                return Some((label, from, extent_end(code, from, b"{;", false)));
+            }
+            "struct" | "union" => {
+                let (label, from) = named(keyword, 0);
+                return Some((label, from, extent_end(code, from, b"{(;", true)));
+            }
+            "enum" | "trait" => {
+                let (label, from) = named(keyword, 0);
+                let open = extent_end(code, from, b"{;", true);
+                let end = if code[open..].starts_with('{') {
+                    (extent_end(code, open + 1, b"}", false) + 1).min(code.len())
+                } else {
+                    open
+                };
+                return Some((label, from, end));
+            }
+            "static" => {
+                let skip = if rest["static ".len()..].starts_with("mut ") {
+                    "mut ".len()
+                } else {
+                    0
+                };
+                let (label, from) = named("static", skip);
+                return Some((label, from, extent_end(code, from, b";", false)));
+            }
+            "use" | "type" | "mod" | "impl" | "macro" => return None,
+            _ => {}
+        }
+    }
+    if constant {
+        let name = leading_word(rest);
+        let from = at + name.len();
+        let label = format!("the public constant `{name}`");
+        return Some((label, from, extent_end(code, from, b";", false)));
+    }
+    if matches!(keyword, "use" | "type" | "mod") {
+        return None;
+    }
+    let after = &rest[keyword.len()..];
+    if !keyword.is_empty() && after.starts_with(':') && !after.starts_with("::") {
+        let from = at + keyword.len() + 1;
+        let label = format!("the public field `{keyword}`");
+        return Some((label, from, extent_end(code, from, b",)}", true)));
+    }
+    let label = "a public tuple field".to_owned();
+    Some((label, at, extent_end(code, at, b",)}", true)))
+}
+
+/// The paths of `text`: runs of word characters joined by `::`, each with whether it started
+/// with `::` (which is dropped, as is a trailing `::`).
+fn path_tokens(text: &str) -> Vec<(&str, bool)> {
+    let bytes = text.as_bytes();
+    let pair = |at: usize| {
+        bytes.get(at) == Some(&b':')
+            && bytes.get(at + 1) == Some(&b':')
+            && bytes.get(at + 2) != Some(&b':')
+    };
+    let mut tokens = Vec::new();
+    let mut at = 0;
+    while at < bytes.len() {
+        if !(is_word_byte(bytes[at]) || pair(at)) {
+            at += 1;
+            continue;
+        }
+        let start = at;
+        loop {
+            if bytes.get(at).copied().is_some_and(is_word_byte) {
+                at += 1;
+            } else if pair(at) {
+                at += 2;
+            } else {
+                break;
+            }
+        }
+        let token = text[start..at].trim_end_matches(':');
+        let rooted = token.starts_with("::");
+        let token = token.trim_start_matches(':');
+        if !token.is_empty() {
+            tokens.push((token, rooted));
+        }
+    }
+    tokens
+}
+
+/// The distinct items `text` names, in order: a path that starts with one of `prefixes` (a
+/// name inside it is not a second hit), or a path whose first segment is one of `locals`.
+fn named_items(text: &str, locals: &BTreeSet<String>, prefixes: &[&str]) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    for (token, rooted) in path_tokens(text) {
+        let first = token.split("::").next().unwrap_or_default();
+        let hit = if prefixes.iter().any(|prefix| token.starts_with(prefix)) {
+            Some(token)
+        } else if !rooted && locals.contains(first) {
+            Some(first)
+        } else {
+            None
+        };
+        if let Some(hit) = hit
+            && !found.iter().any(|seen| seen == hit)
+        {
+            found.push(hit.to_owned());
+        }
+    }
+    found
 }

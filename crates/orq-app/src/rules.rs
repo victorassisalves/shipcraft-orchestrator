@@ -62,7 +62,7 @@ pub struct RunRequest<'a> {
 /// What a write `orq run` takes from its checks.
 pub struct RunChecked {
     pub queue: Option<QueueSpec>,
-    pub notifier: Option<CommandNotifier>,
+    pub notifier: Option<NotifyProgram>,
     /// The item lock of a `--queue` run: its open file keeps the lock until the guard drops,
     /// and the run use case keeps it until the process exits once the run runs (items 027 and
     /// 100).
@@ -132,10 +132,15 @@ pub(crate) fn clean(text: &str) -> String {
 /// The `Next:` line of every `--notify` refusal (items 020 and 070).
 const NOTIFY_NEXT: &str = "give --notify the absolute path of an executable file outside the project and its .orq folder, or leave --notify out";
 
+/// Item 099: a `--notify` program orq can run, as [`notify_program`] judged it. Its notifier
+/// stays inside `orq-app`, so an entry point holds no adapter type.
+#[derive(Clone)]
+pub struct NotifyProgram(pub(crate) CommandNotifier);
+
 /// `--notify`'s program as `CommandNotifier::new` judges it, or its refusal (items 020 and
 /// 070); `command` names the orq command in a `Missing` detail.
-pub fn notify_program(command: &str, path: &str) -> Result<CommandNotifier, Refusal> {
-    CommandNotifier::new(Path::new(path)).map_err(|error| {
+pub fn notify_program(command: &str, path: &str) -> Result<NotifyProgram, Refusal> {
+    let notifier = CommandNotifier::new(Path::new(path)).map_err(|error| {
         let detail = match error {
             orq_core::ToolError::Failed { detail, .. } => detail,
             orq_core::ToolError::Missing { program } => {
@@ -152,11 +157,12 @@ pub fn notify_program(command: &str, path: &str) -> Result<CommandNotifier, Refu
             &clean(&detail),
             NOTIFY_NEXT,
         )
-    })
+    })?;
+    Ok(NotifyProgram(notifier))
 }
 
 /// `--notify`'s notifier, or its refusals (item 020).
-fn notify_refusal(project: &str, path: &str) -> Result<CommandNotifier, Refusal> {
+fn notify_refusal(project: &str, path: &str) -> Result<NotifyProgram, Refusal> {
     let notifier = notify_program("orq run", path)?;
     if let Ok(canonical) = std::fs::canonicalize(project) {
         // `<project>.orq` as written and as resolved: a link there must not hide its target.
@@ -170,7 +176,7 @@ fn notify_refusal(project: &str, path: &str) -> Result<CommandNotifier, Refusal>
             }
             folders.push(orq);
         }
-        let q = notifier.program();
+        let q = notifier.0.program();
         for folder in folders {
             if q.starts_with(&folder) {
                 let f = clean(&folder.display().to_string());

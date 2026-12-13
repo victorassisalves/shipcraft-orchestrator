@@ -550,10 +550,13 @@ pub fn app_adapter_type_violations(sources: &[(&str, &str)]) -> Vec<String> {
             .filter_map(|binding| binding.local)
             .collect();
         for start in bare_pub_starts(&code) {
-            let Some((label, from, end)) = public_item(&code, start) else {
+            let Some((label, extents)) = public_item(&code, start) else {
                 continue;
             };
-            for item in named_items(&code[from..end], &locals, &["orq_adapter_"]) {
+            let items = extents
+                .into_iter()
+                .flat_map(|(from, end)| named_items(&code[from..end], &locals, &["orq_adapter_"]));
+            for item in items {
                 found.push(format!(
                     "`{path}` names the adapter item `{item}` in {label}, which an entry point \
                      reaches through orq-app (ADR-012, item 099). Fix: make it `pub(crate)`, or \
@@ -783,9 +786,11 @@ fn tree_bindings(prefix: &str, tree: &str, bindings: &mut Vec<Binding>) {
     }
 }
 
-/// The label of the public item or field whose bare `pub` ends at `start`, and the extent of
-/// its text that may not name an adapter item; `None` for what this judge does not read.
-fn public_item(code: &str, start: usize) -> Option<(String, usize, usize)> {
+/// The label of the public item or field whose bare `pub` ends at `start`, and the extents of
+/// its text that may not name an adapter item; `None` for what this judge does not read. A
+/// tuple struct's header is its text before the `(` and its trailing `where` clause after the
+/// `)`, so its fields stay out of it.
+fn public_item(code: &str, start: usize) -> Option<(String, Vec<(usize, usize)>)> {
     let mut at = start;
     let mut constant = false;
     loop {
@@ -820,11 +825,17 @@ fn public_item(code: &str, start: usize) -> Option<(String, usize, usize)> {
         match keyword {
             "fn" => {
                 let (label, from) = named("function", 0);
-                return Some((label, from, extent_end(code, from, b"{;", true)));
+                return Some((label, vec![(from, extent_end(code, from, b"{;", true))]));
             }
             "struct" | "union" => {
                 let (label, from) = named(keyword, 0);
-                return Some((label, from, extent_end(code, from, b"{(;", true)));
+                let open = extent_end(code, from, b"{(;", true);
+                let mut extents = vec![(from, open)];
+                if code[open..].starts_with('(') {
+                    let after = (extent_end(code, open + 1, b")", false) + 1).min(code.len());
+                    extents.push((after, extent_end(code, after, b"{;", true)));
+                }
+                return Some((label, extents));
             }
             "enum" | "trait" => {
                 let (label, from) = named(keyword, 0);
@@ -834,7 +845,7 @@ fn public_item(code: &str, start: usize) -> Option<(String, usize, usize)> {
                 } else {
                     open
                 };
-                return Some((label, from, end));
+                return Some((label, vec![(from, end)]));
             }
             "static" => {
                 let skip = if rest["static ".len()..].starts_with("mut ") {
@@ -843,7 +854,7 @@ fn public_item(code: &str, start: usize) -> Option<(String, usize, usize)> {
                     0
                 };
                 let (label, from) = named("static", skip);
-                return Some((label, from, extent_end(code, from, b";", false)));
+                return Some((label, vec![(from, extent_end(code, from, b";", false))]));
             }
             "use" | "type" | "mod" | "impl" | "macro" => return None,
             _ => {}
@@ -853,7 +864,7 @@ fn public_item(code: &str, start: usize) -> Option<(String, usize, usize)> {
         let name = leading_word(rest);
         let from = at + name.len();
         let label = format!("the public constant `{name}`");
-        return Some((label, from, extent_end(code, from, b";", false)));
+        return Some((label, vec![(from, extent_end(code, from, b";", false))]));
     }
     if matches!(keyword, "use" | "type" | "mod") {
         return None;
@@ -862,10 +873,10 @@ fn public_item(code: &str, start: usize) -> Option<(String, usize, usize)> {
     if !keyword.is_empty() && after.starts_with(':') && !after.starts_with("::") {
         let from = at + keyword.len() + 1;
         let label = format!("the public field `{keyword}`");
-        return Some((label, from, extent_end(code, from, b",)}", true)));
+        return Some((label, vec![(from, extent_end(code, from, b",)}", true))]));
     }
     let label = "a public tuple field".to_owned();
-    Some((label, at, extent_end(code, at, b",)}", true)))
+    Some((label, vec![(at, extent_end(code, at, b",)}", true))]))
 }
 
 /// The paths of `text`: runs of word characters joined by `::`, each with whether it started

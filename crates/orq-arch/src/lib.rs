@@ -481,21 +481,26 @@ pub fn app_re_export_violations(sources: &[(&str, &str)]) -> Vec<String> {
     let mut found = Vec::new();
     for (path, text) in sources {
         let code = code_text(text);
-        let trees = use_trees(&code);
-        let forbidden: BTreeSet<String> = trees
+        let (uses, aliases) = file_uses(&code);
+        let forbidden: BTreeSet<String> = uses
             .iter()
-            .flat_map(|(_, _, tree)| use_bindings(tree))
+            .flat_map(|(_, _, bindings)| bindings)
             .filter(|binding| {
                 binding.adapter() || (binding.core() && !APP_CORE_NAMES.contains(&binding.last()))
             })
-            .filter_map(|binding| binding.local)
+            .filter_map(|binding| {
+                binding
+                    .local
+                    .as_deref()
+                    .map(|local| unraw(local).to_owned())
+            })
             .collect();
         let mut in_file: Vec<(usize, String)> = Vec::new();
-        for (at, public, tree) in &trees {
+        for (at, public, bindings) in &uses {
             if !public {
                 continue;
             }
-            for binding in use_bindings(tree) {
+            for binding in bindings {
                 if let Some(what) = binding.re_export() {
                     in_file.push((
                         *at,
@@ -518,6 +523,7 @@ pub fn app_re_export_violations(sources: &[(&str, &str)]) -> Vec<String> {
             let first = named_items(
                 &code[from..end],
                 &forbidden,
+                &aliases,
                 &["orq_adapter_", "orq_core::"],
             );
             if let Some(first) = first.first() {
@@ -543,19 +549,25 @@ pub fn app_adapter_type_violations(sources: &[(&str, &str)]) -> Vec<String> {
     let mut found = Vec::new();
     for (path, text) in sources {
         let code = code_text(text);
-        let locals: BTreeSet<String> = use_trees(&code)
+        let (uses, aliases) = file_uses(&code);
+        let locals: BTreeSet<String> = uses
             .iter()
-            .flat_map(|(_, _, tree)| use_bindings(tree))
-            .filter(Binding::adapter)
-            .filter_map(|binding| binding.local)
+            .flat_map(|(_, _, bindings)| bindings)
+            .filter(|binding| binding.adapter())
+            .filter_map(|binding| {
+                binding
+                    .local
+                    .as_deref()
+                    .map(|local| unraw(local).to_owned())
+            })
             .collect();
         for start in bare_pub_starts(&code) {
             let Some((label, extents)) = public_item(&code, start) else {
                 continue;
             };
-            let items = extents
-                .into_iter()
-                .flat_map(|(from, end)| named_items(&code[from..end], &locals, &["orq_adapter_"]));
+            let items = extents.into_iter().flat_map(|(from, end)| {
+                named_items(&code[from..end], &locals, &aliases, &["orq_adapter_"])
+            });
             for item in items {
                 found.push(format!(
                     "`{path}` names the adapter item `{item}` in {label}, which an entry point \
@@ -659,14 +671,14 @@ fn leading_word(text: &str) -> &str {
     &text[..len]
 }
 
-/// Every `use` statement of `code`: its position, whether its visibility is a bare `pub`, and
+/// Every `use` statement of `code` (a root group too: `use{…}` in code text): its position, whether its visibility is a bare `pub`, and
 /// its tree up to its `;`.
 fn use_trees(code: &str) -> Vec<(usize, bool, &str)> {
     let bytes = code.as_bytes();
     let public_starts = bare_pub_starts(code);
     let mut trees = Vec::new();
     for (at, _) in code.match_indices("use") {
-        if !matches!(bytes.get(at + 3), Some(b' ' | b':')) {
+        if !matches!(bytes.get(at + 3), Some(b' ' | b':' | b'{')) {
             continue;
         }
         let public = public_starts.contains(&at);
@@ -735,6 +747,40 @@ fn use_bindings(tree: &str) -> Vec<Binding> {
     let mut bindings = Vec::new();
     tree_bindings("", tree, &mut bindings);
     bindings
+}
+
+/// A `use` statement: its position, whether its visibility is a bare `pub`, and its bindings.
+type UseStatement = (usize, bool, Vec<Binding>);
+
+/// A name without its raw-identifier prefix (`r#Git` is `Git`).
+fn unraw(name: &str) -> &str {
+    name.strip_prefix("r#").unwrap_or(name)
+}
+
+/// The `use` statements of `code` (position, bare `pub`, bindings), each path whose first
+/// segment is a crate alias (`use orq_adapter_notify as notify;`) resolved to the crate's real
+/// name, and the set of those aliases (without a raw prefix).
+fn file_uses(code: &str) -> (Vec<UseStatement>, BTreeSet<String>) {
+    let mut uses: Vec<UseStatement> = use_trees(code)
+        .into_iter()
+        .map(|(at, public, tree)| (at, public, use_bindings(tree)))
+        .collect();
+    let crates: BTreeMap<String, String> = uses
+        .iter()
+        .flat_map(|(_, _, bindings)| bindings)
+        .filter(|binding| !binding.path.contains("::") && (binding.core() || binding.adapter()))
+        .filter_map(|binding| {
+            let local = unraw(binding.local.as_deref()?);
+            (local != binding.path).then(|| (local.to_owned(), binding.path.clone()))
+        })
+        .collect();
+    for binding in uses.iter_mut().flat_map(|(_, _, bindings)| bindings) {
+        let first = unraw(binding.first()).to_owned();
+        if let Some(real) = crates.get(&first) {
+            binding.path = format!("{real}{}", &binding.path[binding.first().len()..]);
+        }
+    }
+    (uses, crates.into_keys().collect())
 }
 
 fn tree_bindings(prefix: &str, tree: &str, bindings: &mut Vec<Binding>) {
@@ -879,14 +925,22 @@ fn public_item(code: &str, start: usize) -> Option<(String, Vec<(usize, usize)>)
     Some((label, vec![(at, extent_end(code, at, b",)}", true))]))
 }
 
-/// The paths of `text`: runs of word characters joined by `::`, each with whether it started
-/// with `::` (which is dropped, as is a trailing `::`).
+/// The paths of `text`: runs of word characters joined by `::` (a segment may be a raw
+/// identifier, `r#Git`), each with whether it started with `::` (which is dropped, as is a
+/// trailing `::`).
 fn path_tokens(text: &str) -> Vec<(&str, bool)> {
     let bytes = text.as_bytes();
     let pair = |at: usize| {
         bytes.get(at) == Some(&b':')
             && bytes.get(at + 1) == Some(&b':')
             && bytes.get(at + 2) != Some(&b':')
+    };
+    let raw_hash = |at: usize| {
+        bytes.get(at) == Some(&b'#')
+            && at > 0
+            && bytes[at - 1] == b'r'
+            && (at < 2 || !is_word_byte(bytes[at - 2]))
+            && bytes.get(at + 1).copied().is_some_and(is_word_byte)
     };
     let mut tokens = Vec::new();
     let mut at = 0;
@@ -897,7 +951,7 @@ fn path_tokens(text: &str) -> Vec<(&str, bool)> {
         }
         let start = at;
         loop {
-            if bytes.get(at).copied().is_some_and(is_word_byte) {
+            if bytes.get(at).copied().is_some_and(is_word_byte) || raw_hash(at) {
                 at += 1;
             } else if pair(at) {
                 at += 2;
@@ -916,14 +970,23 @@ fn path_tokens(text: &str) -> Vec<(&str, bool)> {
 }
 
 /// The distinct items `text` names, in order: a path that starts with one of `prefixes` (a
-/// name inside it is not a second hit), or a path whose first segment is one of `locals`.
-fn named_items(text: &str, locals: &BTreeSet<String>, prefixes: &[&str]) -> Vec<String> {
+/// name inside it is not a second hit), a path whose first segment is one of `aliases` (a
+/// crate alias: the whole path), or a path whose first segment is one of `locals` (that
+/// segment). A raw identifier (`r#Git`) matches its plain name and is reported as written.
+fn named_items(
+    text: &str,
+    locals: &BTreeSet<String>,
+    aliases: &BTreeSet<String>,
+    prefixes: &[&str],
+) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
     for (token, rooted) in path_tokens(text) {
         let first = token.split("::").next().unwrap_or_default();
-        let hit = if prefixes.iter().any(|prefix| token.starts_with(prefix)) {
+        let hit = if prefixes.iter().any(|prefix| token.starts_with(prefix))
+            || (!rooted && aliases.contains(unraw(first)))
+        {
             Some(token)
-        } else if !rooted && locals.contains(first) {
+        } else if !rooted && locals.contains(unraw(first)) {
             Some(first)
         } else {
             None

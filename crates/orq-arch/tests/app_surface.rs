@@ -578,3 +578,37 @@ fn a_raw_identifier_alias_is_matched() {
         vec![adapter_type(RULES, "r#Git", "the public function `f`")]
     );
 }
+
+#[test]
+fn a_core_crate_alias_names_no_adapter_item() {
+    let source =
+        "use orq_core as core;\npub fn inspect(_: core::QueueSpec) {}\npub use core::QueueSpec;";
+    assert_eq!(
+        app_adapter_type_violations(&[(RULES, source)]),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        app_re_export_violations(&[(RULES, source)]),
+        vec![re_export(RULES, "`orq_core::QueueSpec`")]
+    );
+}
+
+#[test]
+fn a_chained_crate_alias_is_resolved() {
+    let source = "use git as git2;\nuse orq_adapter_git as git;\npub use git2::GitCli;\npub fn f(_: git2::GitCli) {}";
+    assert_eq!(
+        app_re_export_violations(&[(RULES, source)]),
+        vec![re_export(
+            RULES,
+            "`orq_adapter_git::GitCli`, an adapter item"
+        )]
+    );
+    assert_eq!(
+        app_adapter_type_violations(&[(RULES, source)]),
+        vec![adapter_type(
+            RULES,
+            "git2::GitCli",
+            "the public function `f`"
+        )]
+    );
+}

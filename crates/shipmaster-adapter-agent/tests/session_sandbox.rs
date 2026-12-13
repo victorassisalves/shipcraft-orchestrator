@@ -146,7 +146,7 @@ fn claude_settings_turn_on_a_strict_sandbox() {
         settings["permissions"],
         json!({"deny": [
             "Bash(git push:*)", "Bash(gh:*)", "Bash(shipcraft pr:*)",
-            "Bash(shipcraft merge:*)", "Bash(shipcraft red:*)", "Bash(orq:*)",
+            "Bash(shipcraft merge:*)", "Bash(shipcraft red:*)", "Bash(shipmaster:*)", "Bash(orq:*)",
             "WebFetch", "WebSearch", "SendMessage", "ListAgents", "RemoteTrigger",
             "CronCreate", "PushNotification"
         ]})

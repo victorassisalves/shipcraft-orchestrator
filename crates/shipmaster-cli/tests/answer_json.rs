@@ -227,7 +227,7 @@ fn error_document(command: &str, code: &str, r: &shipmaster_core::Refusal, args:
         .skip(1)
         .find_map(|l| l.strip_prefix("Next: "))
         .unwrap();
-    json!({"schema":"orq-error","version":1,"command":command,"code":code,"by":r.by(),"what":r.what(),"why":why,"next":next,"text":r.text(),"lines":lines,"args":args})
+    json!({"schema":"orq-error","version":1,"command":command,"code":code,"by":if r.by() == "shipmaster" { "orq" } else { r.by() },"what":r.what(),"why":why,"next":next,"text":r.text(),"lines":lines,"args":args})
 }
 fn error(out: &Output, command: &str, code: &str, r: &shipmaster_core::Refusal, args: Value) {
     let v = document(out, 1);

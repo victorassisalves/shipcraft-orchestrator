@@ -592,13 +592,22 @@ fn github_evidence(
             runs.push(run);
         }
     }
-    let (Some((_, github)), false) = (ports.github, runs.is_empty()) else {
+    // Every failed check needs its Actions run's log; one without a run refuses the round.
+    let why = if runs.is_empty() {
+        Some("no failed check names a GitHub Actions run")
+    } else if checks.iter().any(|c| c.run().is_none()) {
+        Some("a failed check names no GitHub Actions run")
+    } else {
+        None
+    };
+    let (Some((_, github)), None) = (ports.github, why) else {
         return Err(Refusal::new(
             "orq",
             &format!("no GitHub CI log at {h}"),
             &format!(
-                "{} at {h}, and no failed check names a GitHub Actions run",
-                safe(round.status.description())
+                "{} at {h}, and {}",
+                safe(round.status.description()),
+                why.unwrap_or("no failed check names a GitHub Actions run")
             ),
             &next,
         ));

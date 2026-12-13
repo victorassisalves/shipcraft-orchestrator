@@ -253,6 +253,7 @@ The lines and refusals of `orq run` in recheck mode (`<h>` the judged head, `<n>
 - No log (exit 1, no fix session, no fix row):
   - `gh run view` failing gives item 015's port refusal: `orq refused: gh run view failed`, `Why: <exit and gh's last stderr line>`, `Next: read the failed check on <url>, fix it on <branch> as AGENTS.md says, then run shipcraft pr on <branch> and merge it yourself with shipcraft merge <n>`.
   - With no Actions run: `orq refused: no GitHub CI log at <h>`, `Why: GitHub check <names> failed at <h>, and no failed check names a GitHub Actions run`, with the same Next.
+  - With a failed check that names no Actions run beside one that does: `orq refused: no GitHub CI log at <h>`, `Why: GitHub check <names> failed at <h>, and a failed check names no GitHub Actions run`, with the same Next. orq checks this before any `gh run view` call, so it writes no log.
 
 Unchanged: every line, refusal, row and exit code of `orq run` in `Status` mode; `ShipcraftFix`, `ReviewNotes`, `Hosting`, `PrPorts`, `FixPorts::new` and every other builder; item 015's `CiRecord`, its evidence and its refusals; the replay cap's text; `RunEvent`; the journal's rows and their fields; `architecture/blueprint.toml`; every manifest and `Cargo.lock`. The tests call `CiConfig::ci_mode`, `GithubChecks::check_runs` and `failed_log`, `CheckRun`, `GITHUB_LOG_BYTES`, `FixEvidence::github` and `FixPrompt`, and drive `orq run` through the binary.
 

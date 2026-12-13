@@ -325,8 +325,15 @@ pub struct ProjectView {
     card_gate: bool,
     /// A project the queue file does not name, gathered from its held item locks (item 064).
     unlisted: bool,
+    key: String,
 }
 impl ProjectView {
+    /// Item 119: the project's `QueueProject::key()`; for a project the queue file does
+    /// not name, its name in upper case.
+    pub fn key(&self) -> &str {
+        &self.key
+    }
+
     /// The project's `QueueProject::card_gate()`.
     pub fn card_gate(&self) -> bool {
         self.card_gate
@@ -648,6 +655,7 @@ pub fn gather_project(
         base_error: None,
         card_gate: project.card_gate(),
         unlisted: false,
+        key: project.key().into(),
     };
     match read_project(project, ids, ports) {
         Ok(read) => {
@@ -737,6 +745,7 @@ pub fn gather_unlisted(name: &str, ids: &[&str], locks: &dyn ItemLocks) -> Proje
         base_error: None,
         card_gate: false,
         unlisted: true,
+        key: crate::queue::default_key(name),
     }
 }
 

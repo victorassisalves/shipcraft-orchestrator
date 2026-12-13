@@ -40,14 +40,32 @@ pub struct QueueProject {
     wip: u32,
     path: Option<PathBuf>,
     card_gate: bool,
+    key: String,
+}
+/// Item 119: a project's default key, its name in upper case.
+pub(crate) fn default_key(name: &str) -> String {
+    name.to_ascii_uppercase()
 }
 impl QueueProject {
+    /// Item 119: the queue file's `key`; the reader checks its form. A second call
+    /// replaces it.
+    pub fn with_key(mut self, key: &str) -> QueueProject {
+        self.key = key.into();
+        self
+    }
+    /// Item 119: the key shown before the project's item ids: the queue file's `key`,
+    /// else the project's name in upper case.
+    pub fn key(&self) -> &str {
+        &self.key
+    }
+
     pub fn new(name: &str, wip: u32) -> Self {
         Self {
             name: name.into(),
             wip,
             path: None,
             card_gate: false,
+            key: default_key(name),
         }
     }
     /// The queue file's `card_gate = true`: a fresh item of this project needs a complete card.

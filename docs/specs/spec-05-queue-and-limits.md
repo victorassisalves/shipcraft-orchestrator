@@ -15,6 +15,7 @@ Tags: spec, v0.2
 - The only run flags the file can pass are `--pack`, `--draft`, `--ci-cap`, `--review-cap`, `--merge-wait` and `--notify`. Each child checks their values with its own usage rules (item 020). `orq queue` also checks `--notify` at its start and runs it for each new wait (item 070). The reader also checks `--merge-wait`'s value with `orq run`'s rule before any child starts, so a bad one makes the file invalid (item 072).
 - Item 050: a `--draft` run under the queue holds a session slot for its draft only when a second slot is free for the RED, and never waits for one.
 - orq keeps its locks and logs for the file in a folder next to it, `<file>.orq/`.
+- Item 119: a project's table may set `key`, the short name shown before its item ids, for example `key = "SM"` gives item 099 the label `SM-099`. It is 1 to 8 of A to Z and 0 to 9, starting with a letter; a project with no `key` has its name in upper case. Any other value is refused in three lines (`projects.<name>.key must be a string`, or that it `is not 1 to 8 of A to Z and 0 to 9, starting with a letter`), and so are two projects with one key. The key is a label only: queue entries, the journal, locks, branches and logs still name the project and the id.
 
 ### Areas
 

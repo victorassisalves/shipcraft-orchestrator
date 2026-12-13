@@ -1,3 +1,5 @@
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_core::*;
 const P: &str = "docs/items/item-002-rounds-and-sha.md";
 const MP: &str = "docs/items/item-901-readme-word.md";
@@ -237,8 +239,9 @@ fn behavior_fix_has_green_brief_ci_evidence_and_closed_lock_rule() {
     assert_eq!(
         p.text(),
         format!(
-            "{prefix}Fix what CI reported at {H} on the checked-out branch: ci round 1 of 2.\nThis is a fix after the lock closed: start from {H} on the checked-out branch, not from the RED commit; the tests the lock listed are protected as the lines below say.\n\nshipcraft/ci is failure at {H}: on this machine: shipcraft ci failed (exit code 1)\nFailing cases in Shipcraft's run record: t::a, t::b\nShipcraft's CI log: /w/.git/shipcraft/output/ci.log (read it there; orq does not copy it)\n\n{}\n\nEnvironment variables (names only): X\nDo this fix only, and start no other session.",
-            fix_rules(&old)
+            "{prefix}Fix what CI reported at {H} on the checked-out branch: ci round 1 of 2.\nThis is a fix after the lock closed: start from {H} on the checked-out branch, not from the RED commit; the tests the lock listed are protected as the lines below say.\n\nshipcraft/ci is failure at {H}: on this machine: shipcraft ci failed (exit code 1)\nFailing cases in Shipcraft's run record: t::a, t::b\nShipcraft's CI log: /w/.git/shipcraft/output/ci.log (read it there; {me} does not copy it)\n\n{}\n\nEnvironment variables (names only): X\nDo this fix only, and start no other session.",
+            fix_rules(&old),
+            me = me!()
         )
     );
 }

@@ -1,4 +1,6 @@
 //! Item 059: real git can fail after making a branch or worktree.
+include!("fixtures/me.rs");
+
 #[allow(dead_code)]
 #[path = "fixtures/run_support.rs"]
 mod support;
@@ -58,7 +60,10 @@ fn prepare(c: &Case) {
     fs::create_dir(c.root.join("tmp")).unwrap();
 }
 fn invoke(c: &Case, args: &[&str]) -> Output {
-    let mut cmd = c.clean_command(Path::new(env!("CARGO_BIN_EXE_orq")), &c.project);
+    let mut cmd = c.clean_command(
+        Path::new(env!(concat!("CARGO_BIN_EXE_", me!()))),
+        &c.project,
+    );
     cmd.env(
         "PATH",
         format!(
@@ -108,7 +113,7 @@ fn failing_hook_after_switch_gives_the_after_branch_next_on_both_lanes() {
         );
         if nothing {
             let lines: Vec<_> = text(&out.stderr).lines().collect();
-            assert_eq!(lines[0], "orq refused: git switch failed");
+            assert_eq!(lines[0], concat!(me!(), " refused: git switch failed"));
             assert!(lines[1].starts_with("Why: exit 128: "), "{out:?}");
             assert_eq!(
                 lines[2],
@@ -116,8 +121,9 @@ fn failing_hook_after_switch_gives_the_after_branch_next_on_both_lanes() {
             );
         } else {
             let expected = format!(
-                "orq refused: git switch failed\nWhy: exit 1: post-checkout: lfs smudge failed\n{}\n",
-                recovery(branch)
+                "{me} refused: git switch failed\nWhy: exit 1: post-checkout: lfs smudge failed\n{}\n",
+                recovery(branch),
+                me = me!()
             );
             if text(&out.stderr) != expected {
                 failures.push((item.to_owned(), text(&out.stderr).to_owned(), expected));
@@ -143,7 +149,8 @@ fn failing_hook_after_worktree_add_names_what_git_made() {
     assert_eq!(
         text(&out.stderr),
         format!(
-            "orq refused: git worktree add failed\nWhy: exit 1: post-checkout: lfs smudge failed\nNext: git made the worktree {w} for {B} before it failed; fix what git worktree add reported, then run orq run {project} 002 --worktree again to go on in {w}, or, to undo it: git worktree remove {w} && git branch -D {B} (this drops every commit on {B})\n"
+            "{me} refused: git worktree add failed\nWhy: exit 1: post-checkout: lfs smudge failed\nNext: git made the worktree {w} for {B} before it failed; fix what git worktree add reported, then run {me} run {project} 002 --worktree again to go on in {w}, or, to undo it: git worktree remove {w} && git branch -D {B} (this drops every commit on {B})\n",
+            me = me!()
         )
     );
 }

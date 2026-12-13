@@ -1,3 +1,5 @@
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_adapter_journal::JournalFiles;
 use shipmaster_core::*;
 use std::fs;
@@ -138,7 +140,11 @@ fn unreadable_file_and_newer_row_are_read_failures() {
         JournalFiles::new().read(&d),
         Err(ToolError::Failed {
             what: "journal".into(),
-            detail: format!("line 2 of {} was written by a newer orq (v 2)", p.display())
+            detail: format!(
+                "line 2 of {} was written by a newer {me} (v 2)",
+                p.display(),
+                me = me!()
+            )
         })
     );
     assert_eq!(fs::read_to_string(&p).unwrap(), bytes);

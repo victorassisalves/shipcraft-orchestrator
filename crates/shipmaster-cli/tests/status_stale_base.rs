@@ -1,4 +1,6 @@
 //! Item 031: status reads last fetched refs and never writes or fetches.
+include!("fixtures/me.rs");
+
 #[path = "fixtures/run_support.rs"]
 #[allow(dead_code)]
 mod support;
@@ -10,11 +12,14 @@ use std::{
     process::Output,
 };
 use support::{Case, quote, text};
-const BIN: &str = env!("CARGO_BIN_EXE_orq");
+const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
 const T0: &str = "2026-12-06T14:03:07.120Z";
-const SB: &str = "stale base: not checked; orq status never fetches";
-const CHECKED: &str =
-    "stale base: checked against the last fetched origin/main; orq status never fetches";
+const SB: &str = concat!("stale base: not checked; ", me!(), " status never fetches");
+const CHECKED: &str = concat!(
+    "stale base: checked against the last fetched origin/main; ",
+    me!(),
+    " status never fetches"
+);
 #[derive(Debug, PartialEq, Eq)]
 struct Stamp {
     path: PathBuf,
@@ -225,7 +230,7 @@ impl Fixture {
     }
     fn expected(&self) -> Vec<String> {
         vec![
-            format!("orq status of {}", self.q.display()),
+            format!("{me} status of {}", self.q.display(), me = me!()),
             "limits: work in progress 1 of 4, sessions 0 of 2, runners 0 of 1".into(),
             format!(
                 "project p1 {}: work in progress 1 of 2: 902 (*); stale base: main is 2 commits behind the last fetched origin/main",

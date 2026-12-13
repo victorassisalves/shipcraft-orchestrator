@@ -1,4 +1,6 @@
 #![allow(dead_code)] // Locked resume helpers copied unchanged for process isolation.
+include!("fixtures/me.rs");
+
 #[allow(dead_code)]
 #[path = "fixtures/run_support.rs"]
 mod support;
@@ -18,7 +20,7 @@ mod behavior {
     use std::fs;
     use std::path::Path;
     use std::process::{Command, Output};
-    pub(super) const BIN: &str = env!("CARGO_BIN_EXE_orq");
+    pub(super) const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
     pub(super) const ITEM: &str = "docs/items/item-002-rounds-and-sha.md";
     pub(super) const BRANCH: &str = "item/002-rounds-and-sha";
     pub(super) const LOCK: &str = ".shipcraft/locks/66a3beb6a1da.json";
@@ -244,32 +246,42 @@ esac
     }
     pub(super) fn base_lines() -> Vec<String> {
         vec![
-            format!("orq: item 002: {TITLE}"),
-            format!("orq: branch {BRANCH} created from main"),
-            "orq: red started: codex (gpt-6.1-sol, effort medium)".into(),
-            "orq: red ended: exit 0".into(),
-            format!("orq: shipcraft red: locked {LOCK}"),
-            "orq: commit: test: RED for item 002".into(),
-            format!("orq: red committed: lock {LOCK}"),
-            "orq: green started: claude".into(),
-            "orq: green ended: exit 0".into(),
-            format!("orq: green committed: lock {LOCK} closed"),
-            format!("orq: shipcraft pr started: feat: item 002, {TITLE}"),
+            format!("{me}: item 002: {TITLE}", me = me!()),
+            format!("{me}: branch {BRANCH} created from main", me = me!()),
+            concat!(me!(), ": red started: codex (gpt-6.1-sol, effort medium)").into(),
+            concat!(me!(), ": red ended: exit 0").into(),
+            format!("{me}: shipcraft red: locked {LOCK}", me = me!()),
+            concat!(me!(), ": commit: test: RED for item 002").into(),
+            format!("{me}: red committed: lock {LOCK}", me = me!()),
+            concat!(me!(), ": green started: claude").into(),
+            concat!(me!(), ": green ended: exit 0").into(),
+            format!("{me}: green committed: lock {LOCK} closed", me = me!()),
+            format!(
+                "{me}: shipcraft pr started: feat: item 002, {TITLE}",
+                me = me!()
+            ),
         ]
     }
     pub(super) fn waiting() -> String {
         format!(
-            "orq: waiting for your merge of PR #13 (shipcraft merge 13, or the button on {U}); orq never merges"
+            "{me}: waiting for your merge of PR #13 (shipcraft merge 13, or the button on {U}); {me} never merges",
+            me = me!()
         )
     }
     pub(super) fn approved(c: &Case) -> Vec<String> {
         let g = c.git(&["rev-parse", "HEAD"]);
         let mut p = base_lines();
         p.extend([
-            "orq: shipcraft pr ended: exit 0".into(),
-            format!("orq: pr #13 {U} at {g}"),
-            format!("orq: ci passed at {g}: on this machine: CI passed"),
-            format!("orq: review approved at {g}: on this machine: APPROVE, Blocking 0 (codex)"),
+            concat!(me!(), ": shipcraft pr ended: exit 0").into(),
+            format!("{me}: pr #13 {U} at {g}", me = me!()),
+            format!(
+                "{me}: ci passed at {g}: on this machine: CI passed",
+                me = me!()
+            ),
+            format!(
+                "{me}: review approved at {g}: on this machine: APPROVE, Blocking 0 (codex)",
+                me = me!()
+            ),
             waiting(),
         ]);
         p
@@ -335,9 +347,9 @@ impl<'a> Guard<'a> {
         }
     }
     fn running(&mut self, label: &str) {
-        if let Some(status) = self.child.try_wait().expect("try_wait orq") {
+        if let Some(status) = self.child.try_wait().expect(concat!("try_wait ", me!())) {
             self.reaped = true;
-            panic!("{label}: orq exited early: {status}");
+            panic!("{label}: {me} exited early: {status}", me = me!());
         }
     }
     fn ready(&mut self, name: &str) -> u32 {
@@ -364,11 +376,11 @@ impl<'a> Guard<'a> {
     fn finish(&mut self) -> Output {
         let deadline = Instant::now() + Duration::from_secs(15);
         let status = loop {
-            if let Some(status) = self.child.try_wait().expect("try_wait orq") {
+            if let Some(status) = self.child.try_wait().expect(concat!("try_wait ", me!())) {
                 self.reaped = true;
                 break status;
             }
-            assert!(Instant::now() < deadline, "orq exit deadline");
+            assert!(Instant::now() < deadline, "{me} exit deadline", me = me!());
             thread::sleep(Duration::from_millis(50));
         };
         Output {
@@ -646,43 +658,59 @@ fn pr_count(c: &Case) -> usize {
 fn prefix_to_round(g: &str, reason: &str) -> Vec<String> {
     let mut p = behavior::base_lines();
     p.extend([
-        "orq: shipcraft pr ended: refused".into(),
-        format!("orq: pr #13 {U} at {g}"),
+        concat!(me!(), ": shipcraft pr ended: refused").into(),
+        format!("{me}: pr #13 {U} at {g}", me = me!()),
     ]);
     if reason == "review" {
-        p.push(format!("orq: ci passed at {g}: on this machine: CI passed"));
+        p.push(format!(
+            "{me}: ci passed at {g}: on this machine: CI passed",
+            me = me!()
+        ));
     }
-    p.push("orq: shipcraft pr refused:".into());
+    p.push(concat!(me!(), ": shipcraft pr refused:").into());
     p.extend(
         if reason == "ci" { CI_REFUSAL } else { C }
             .lines()
-            .map(|s| format!("orq: > {s}")),
+            .map(|s| format!("{me}: > {s}", me = me!())),
     );
     p.push(format!(
-        "orq: {} at {g}: {} (round 1 of 2)",
+        "{me}: {} at {g}: {} (round 1 of 2)",
         if reason == "ci" {
             "ci failed"
         } else {
             "review requested changes"
         },
-        if reason == "ci" { CI_DESC } else { REVIEW_DESC }
+        if reason == "ci" { CI_DESC } else { REVIEW_DESC },
+        me = me!()
     ));
     p
 }
 fn review_success(g: &str, f: &str) -> Vec<String> {
     let mut p = prefix_to_round(g, "review");
     p.extend([
-        format!("orq: fix started: claude (review round 1 of 2) at {g}"),
-        "orq: fix ended: exit 0".into(),
-        format!("orq: fix committed at {f}"),
-        format!("orq: shipcraft pr started: feat: item 002, {TITLE}"),
-        "orq: shipcraft pr ended: exit 0".into(),
-        format!("orq: pr #13 {U} at {f}"),
-        format!("orq: ci passed at {f}: on this machine: CI passed"),
-        format!("orq: review approved at {f}: on this machine: APPROVE, Blocking 0 (codex)"),
+        format!(
+            "{me}: fix started: claude (review round 1 of 2) at {g}",
+            me = me!()
+        ),
+        concat!(me!(), ": fix ended: exit 0").into(),
+        format!("{me}: fix committed at {f}", me = me!()),
+        format!(
+            "{me}: shipcraft pr started: feat: item 002, {TITLE}",
+            me = me!()
+        ),
+        concat!(me!(), ": shipcraft pr ended: exit 0").into(),
+        format!("{me}: pr #13 {U} at {f}", me = me!()),
+        format!(
+            "{me}: ci passed at {f}: on this machine: CI passed",
+            me = me!()
+        ),
+        format!(
+            "{me}: review approved at {f}: on this machine: APPROVE, Blocking 0 (codex)",
+            me = me!()
+        ),
         behavior::waiting(),
-        format!("orq: merged {M}"),
-        "orq: done: item 002".into(),
+        format!("{me}: merged {M}", me = me!()),
+        concat!(me!(), ": done: item 002").into(),
     ]);
     p
 }
@@ -698,7 +726,8 @@ fn fix_end_json(at: &Value, result: &str, f: Option<&str>, interrupted: bool) ->
 }
 fn ci_cap(f: &str) -> String {
     format!(
-        "orq refused: item 002 reached its CI round cap on PR #13 (2 failures in a row)\nWhy: shipcraft/ci is failure at {f}: {CI_DESC}; orq starts no fix session past the cap, and the item waits for a person\nNext: read Shipcraft's CI log (shipcraft/output/ci.log in this checkout's git dir) and fix the failure on {BRANCH} as AGENTS.md says, then run shipcraft pr on {BRANCH} and merge it yourself with shipcraft merge 13\n"
+        "{me} refused: item 002 reached its CI round cap on PR #13 (2 failures in a row)\nWhy: shipcraft/ci is failure at {f}: {CI_DESC}; {me} starts no fix session past the cap, and the item waits for a person\nNext: read Shipcraft's CI log (shipcraft/output/ci.log in this checkout's git dir) and fix the failure on {BRANCH} as AGENTS.md says, then run shipcraft pr on {BRANCH} and merge it yourself with shipcraft merge 13\n",
+        me = me!()
     )
 }
 
@@ -727,7 +756,7 @@ fn ci_cap_one_notifies_then_a_plain_rerun_spends_the_default_fix_round() {
     let mut want = prefix_to_round(&g, "ci");
     let last = want.last_mut().unwrap();
     *last = last.replace("(round 1 of 2)", "(round 1 of 1)");
-    want.push("orq: notified: ci-cap".into());
+    want.push(concat!(me!(), ": notified: ci-cap").into());
     assert_eq!(text(&out.stdout), behavior::lines(&want));
     assert_eq!(
         text(&out.stderr),
@@ -753,20 +782,36 @@ fn ci_cap_one_notifies_then_a_plain_rerun_spends_the_default_fix_round() {
     assert_eq!(out.status.code(), Some(1), "{out:?}");
     let (_, f) = heads(&c);
     let mut want = vec![
-        format!("orq: item 002: {TITLE}"),
-        format!("orq: resuming item 002 at pr on {BRANCH}"),
-        format!("orq: pr #13 {U} at {g}"),
-        format!("orq: ci failed at {g}: {CI_DESC} (round 1 of 2)"),
-        format!("orq: fix started: claude (ci round 1 of 2) at {g}"),
-        "orq: fix ended: exit 0".into(),
-        format!("orq: fix committed at {f}"),
-        format!("orq: shipcraft pr started: feat: item 002, {TITLE}"),
-        "orq: shipcraft pr ended: refused".into(),
-        format!("orq: pr #13 {U} at {f}"),
-        "orq: shipcraft pr refused:".into(),
+        format!("{me}: item 002: {TITLE}", me = me!()),
+        format!("{me}: resuming item 002 at pr on {BRANCH}", me = me!()),
+        format!("{me}: pr #13 {U} at {g}", me = me!()),
+        format!(
+            "{me}: ci failed at {g}: {CI_DESC} (round 1 of 2)",
+            me = me!()
+        ),
+        format!(
+            "{me}: fix started: claude (ci round 1 of 2) at {g}",
+            me = me!()
+        ),
+        concat!(me!(), ": fix ended: exit 0").into(),
+        format!("{me}: fix committed at {f}", me = me!()),
+        format!(
+            "{me}: shipcraft pr started: feat: item 002, {TITLE}",
+            me = me!()
+        ),
+        concat!(me!(), ": shipcraft pr ended: refused").into(),
+        format!("{me}: pr #13 {U} at {f}", me = me!()),
+        concat!(me!(), ": shipcraft pr refused:").into(),
     ];
-    want.extend(CI_REFUSAL.lines().map(|s| format!("orq: > {s}")));
-    want.push(format!("orq: ci failed at {f}: {CI_DESC} (round 2 of 2)"));
+    want.extend(
+        CI_REFUSAL
+            .lines()
+            .map(|s| format!("{me}: > {s}", me = me!())),
+    );
+    want.push(format!(
+        "{me}: ci failed at {f}: {CI_DESC} (round 2 of 2)",
+        me = me!()
+    ));
     assert_eq!(text(&out.stdout), behavior::lines(&want));
     assert_eq!(text(&out.stderr), ci_cap(&f));
     assert_eq!(read(&c, "claude.runs"), "run\nrun\n");
@@ -794,7 +839,8 @@ fn review_cap_one_stops_before_comment_or_fix() {
     assert_eq!(
         text(&out.stderr),
         format!(
-            "orq refused: item 002 reached its review round cap on PR #13 (1 review with Blocking findings)\nWhy: shipcraft/review is failure at {g}: {REVIEW_DESC}; orq starts no fix session past the cap, and the item waits for a person\nNext: read the review on {U} and start a review round on {BRANCH} as AGENTS.md says (a new RED, then a GREEN), then run shipcraft pr on {BRANCH} and merge it yourself with shipcraft merge 13\n"
+            "{me} refused: item 002 reached its review round cap on PR #13 (1 review with Blocking findings)\nWhy: shipcraft/review is failure at {g}: {REVIEW_DESC}; {me} starts no fix session past the cap, and the item waits for a person\nNext: read the review on {U} and start a review round on {BRANCH} as AGENTS.md says (a new RED, then a GREEN), then run shipcraft pr on {BRANCH} and merge it yourself with shipcraft merge 13\n",
+            me = me!()
         )
     );
     assert_eq!(read(&c, "claude.runs"), "run\n");

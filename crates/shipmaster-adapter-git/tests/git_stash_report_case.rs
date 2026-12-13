@@ -1,3 +1,5 @@
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 #[allow(dead_code)]
 #[path = "fixtures/run_support.rs"]
 mod support;
@@ -5,7 +7,10 @@ use shipmaster_adapter_git::GitCli;
 use shipmaster_core::{Sha, VcsStash};
 use std::fs;
 use support::Case;
-const MSG: &str = "orq: item 002 green 1 set aside for a wrong-test repair";
+const MSG: &str = concat!(
+    me!(),
+    ": item 002 green 1 set aside for a wrong-test repair"
+);
 
 #[test] // criterion 4
 fn cased_staged_moved_report_stays_out_of_stash_while_nested_report_is_restored() {

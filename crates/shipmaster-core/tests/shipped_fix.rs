@@ -1,3 +1,5 @@
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_core::*;
 use std::path::PathBuf;
 
@@ -9,7 +11,8 @@ fn fix() -> ShippedFix {
 }
 fn line(cmd: &str) -> String {
     format!(
-        "This item fixes behavior a release already shipped, so its lock must record that: lock it with exactly `{cmd}`, never with plain `shipcraft red`, or leave the tests and stubs uncommitted with no lock, and orq runs that command and commits them. If Shipcraft refuses that command, do not change its arguments or the item file: leave the tests and stubs uncommitted with no lock, and say why."
+        "This item fixes behavior a release already shipped, so its lock must record that: lock it with exactly `{cmd}`, never with plain `shipcraft red`, or leave the tests and stubs uncommitted with no lock, and {me} runs that command and commits them. If Shipcraft refuses that command, do not change its arguments or the item file: leave the tests and stubs uncommitted with no lock, and say why.",
+        me = me!()
     )
 }
 
@@ -342,8 +345,11 @@ fn plan_adds_fix_command_only_on_behavior_lane() {
     assert_eq!(
         plan(spec().with_shipped_fix(fix())),
         plain.replacen(
-            "orq: lane behavior\n",
-            &format!("orq: lane behavior\norq: fixes a shipped release: {CMD}\n"),
+            concat!(me!(), ": lane behavior\n"),
+            &format!(
+                "{me}: lane behavior\n{me}: fixes a shipped release: {CMD}\n",
+                me = me!()
+            ),
             1
         )
     );

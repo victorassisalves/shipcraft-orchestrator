@@ -1,3 +1,5 @@
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_core::*;
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -342,19 +344,21 @@ fn next() -> String {
 }
 fn wait() -> String {
     format!(
-        "orq: waiting for your merge of PR #13 (shipcraft merge 13, or the button on {U}); orq never merges"
+        "{me}: waiting for your merge of PR #13 (shipcraft merge 13, or the button on {U}); {me} never merges",
+        me = me!()
     )
 }
 fn wait_next() -> String {
     format!(
-        "PR #13 stays open at {U}; merge it yourself with shipcraft merge 13 once you checked it; orq run does not resume"
+        "PR #13 stays open at {U}; merge it yourself with shipcraft merge 13 once you checked it; {me} run does not resume",
+        me = me!()
     )
 }
 fn err(f: &Fake, what: &str, why: &str, next: &str) -> Vec<String> {
     let (r, p) = f.pr_run();
     assert_eq!(
         r.unwrap_err(),
-        Refusal::new("orq", what, why, next),
+        Refusal::new(me!(), what, why, next),
         "{what}"
     );
     p
@@ -364,22 +368,22 @@ fn no_wait(f: &Fake) {
     assert_eq!(f.count("sleep"), 0);
 }
 fn quote_lines() -> Vec<String> {
-    std::iter::once("orq: shipcraft pr refused:".into())
-        .chain(C.lines().map(|s| format!("orq: > {s}")))
+    std::iter::once(concat!(me!(), ": shipcraft pr refused:").into())
+        .chain(C.lines().map(|s| format!("{me}: > {s}", me = me!())))
         .collect()
 }
 fn prefix() -> Vec<String> {
     vec![
-        "orq: item 002: A title".into(),
-        format!("orq: branch {BRANCH} created from main"),
-        format!("orq: red started: {}", codex()),
-        "orq: red ended: exit 0".into(),
-        format!("orq: shipcraft red: locked {LOCK}"),
-        "orq: commit: test: RED for item 002".into(),
-        format!("orq: red committed: lock {LOCK}"),
-        "orq: green started: claude".into(),
-        "orq: green ended: exit 0".into(),
-        format!("orq: green committed: lock {LOCK} closed"),
+        concat!(me!(), ": item 002: A title").into(),
+        format!("{me}: branch {BRANCH} created from main", me = me!()),
+        format!("{me}: red started: {}", codex(), me = me!()),
+        concat!(me!(), ": red ended: exit 0").into(),
+        format!("{me}: shipcraft red: locked {LOCK}", me = me!()),
+        concat!(me!(), ": commit: test: RED for item 002").into(),
+        format!("{me}: red committed: lock {LOCK}", me = me!()),
+        concat!(me!(), ": green started: claude").into(),
+        concat!(me!(), ": green ended: exit 0").into(),
+        format!("{me}: green committed: lock {LOCK} closed", me = me!()),
     ]
 }
 #[test] // AC 1
@@ -408,28 +412,30 @@ fn approved_path_uses_head_facts_exact_progress_and_frozen_pr_request() {
         assert_eq!(r.merge_commit(), sha(M));
         let mut want = prefix();
         want.extend([
-            "orq: shipcraft pr started: feat: item 002, A title".into(),
-            "orq: shipcraft pr ended: exit 0".into(),
-            format!("orq: pr #13 {U} at {H}"),
+            concat!(me!(), ": shipcraft pr started: feat: item 002, A title").into(),
+            concat!(me!(), ": shipcraft pr ended: exit 0").into(),
+            format!("{me}: pr #13 {U} at {H}", me = me!()),
             format!(
-                "orq: ci passed at {H}: {}",
+                "{me}: ci passed at {H}: {}",
                 if n == 2 {
                     "ab"
                 } else {
                     "on this machine: CI passed"
-                }
+                },
+                me = me!()
             ),
             format!(
-                "orq: review approved at {H}: {}",
+                "{me}: review approved at {H}: {}",
                 if n == 1 {
                     "on this machine: verdict from codex reused (same file versions)"
                 } else {
                     "on this machine: APPROVE, Blocking 0 (codex)"
-                }
+                },
+                me = me!()
             ),
             wait(),
-            format!("orq: merged {M}"),
-            "orq: done: item 002".into(),
+            format!("{me}: merged {M}", me = me!()),
+            concat!(me!(), ": done: item 002").into(),
         ]);
         assert_eq!(p, want, "subcase {n}");
         assert_eq!(
@@ -437,7 +443,8 @@ fn approved_path_uses_head_facts_exact_progress_and_frozen_pr_request() {
             [(
                 "feat: item 002, A title".into(),
                 format!(
-                    "Item 002: A title\n\nItem file: {PATH}\nOpened by orq run on {BRANCH}. orq never merges; the owner does (ADR-009).\n"
+                    "Item 002: A title\n\nItem file: {PATH}\nOpened by {me} run on {BRANCH}. {me} never merges; the owner does (ADR-009).\n",
+                    me = me!()
                 )
             )]
         );
@@ -459,7 +466,7 @@ fn approved_path_uses_head_facts_exact_progress_and_frozen_pr_request() {
         assert_eq!(
             calls[at..]
                 .iter()
-                .filter(|s| !s.starts_with("orq:"))
+                .filter(|s| !s.starts_with(concat!(me!(), ":")))
                 .cloned()
                 .collect::<Vec<_>>(),
             paths(&[
@@ -499,11 +506,13 @@ fn ci_failure_and_error_stop_and_quote_shipcraft_only_when_needed() {
         };
         let remedy = if error {
             format!(
-                "read .git/shipcraft/output/ci.log, fix what made CI refuse, then run shipcraft pr on {BRANCH} again and merge it yourself with shipcraft merge 13; orq run does not run fix rounds yet"
+                "read .git/shipcraft/output/ci.log, fix what made CI refuse, then run shipcraft pr on {BRANCH} again and merge it yourself with shipcraft merge 13; {me} run does not run fix rounds yet",
+                me = me!()
             )
         } else {
             format!(
-                "read .git/shipcraft/output/ci.log (Shipcraft's CI log), fix the failure on {BRANCH} as AGENTS.md says (a behavior fix takes a new RED and GREEN), then run shipcraft pr on {BRANCH} and merge it yourself with shipcraft merge 13; orq run does not run fix rounds yet"
+                "read .git/shipcraft/output/ci.log (Shipcraft's CI log), fix the failure on {BRANCH} as AGENTS.md says (a behavior fix takes a new RED and GREEN), then run shipcraft pr on {BRANCH} and merge it yourself with shipcraft merge 13; {me} run does not run fix rounds yet",
+                me = me!()
             )
         };
         let p = err(
@@ -515,10 +524,10 @@ fn ci_failure_and_error_stop_and_quote_shipcraft_only_when_needed() {
             ),
             &remedy,
         );
-        let mut tail = vec![format!("orq: pr #13 {U} at {H}")];
+        let mut tail = vec![format!("{me}: pr #13 {U} at {H}", me = me!())];
         if n == 1 {
             tail.extend(quote_lines());
-            assert!(p.contains(&"orq: shipcraft pr ended: refused".into()));
+            assert!(p.contains(&concat!(me!(), ": shipcraft pr ended: refused").into()));
         }
         assert!(p.ends_with(&tail), "subcase {n}");
         no_wait(&f);
@@ -547,11 +556,13 @@ fn review_failure_opens_manual_round_but_error_retries_shipcraft() {
         );
         let remedy = if n == 0 {
             format!(
-                "read the review on {U} and start a review round on {BRANCH} as AGENTS.md says (only Blocking findings open one: a new RED, then a GREEN), then run shipcraft pr on {BRANCH} and merge it yourself with shipcraft merge 13; orq run does not run review rounds yet"
+                "read the review on {U} and start a review round on {BRANCH} as AGENTS.md says (only Blocking findings open one: a new RED, then a GREEN), then run shipcraft pr on {BRANCH} and merge it yourself with shipcraft merge 13; {me} run does not run review rounds yet",
+                me = me!()
             )
         } else {
             format!(
-                "run shipcraft pr on {BRANCH} again (Shipcraft runs the review again); if it errors again, change the reviewer or the timeout as Shipcraft says, then merge it yourself with shipcraft merge 13; orq run does not run review rounds yet"
+                "run shipcraft pr on {BRANCH} again (Shipcraft runs the review again); if it errors again, change the reviewer or the timeout as Shipcraft says, then merge it yourself with shipcraft merge 13; {me} run does not run review rounds yet",
+                me = me!()
             )
         };
         let p = err(
@@ -567,7 +578,10 @@ fn review_failure_opens_manual_round_but_error_retries_shipcraft() {
             ),
             &remedy,
         );
-        let mut tail = vec![format!("orq: ci passed at {H}: on this machine: CI passed")];
+        let mut tail = vec![format!(
+            "{me}: ci passed at {H}: on this machine: CI passed",
+            me = me!()
+        )];
         if n == 0 {
             tail.extend(quote_lines());
         }
@@ -607,8 +621,9 @@ fn missing_pending_refused_and_duplicate_statuses_follow_table() {
                 &f,
                 &format!("no shipcraft/{layer} result on PR #13 at {H}"),
                 &format!(
-                    "shipcraft pr exited 0, but shipcraft/{layer} is {} at {H} (orq 0.1 needs that layer to run on this machine)",
-                    if n == 0 { "missing" } else { "pending" }
+                    "shipcraft pr exited 0, but shipcraft/{layer} is {} at {H} ({me} 0.1 needs that layer to run on this machine)",
+                    if n == 0 { "missing" } else { "pending" },
+                    me = me!()
                 ),
                 &next(),
             );
@@ -618,7 +633,7 @@ fn missing_pending_refused_and_duplicate_statuses_follow_table() {
                 assert!(r.is_ok(), "{r:?}");
             } else {
                 assert_eq!(r.unwrap_err().text(), C);
-                assert!(!p.iter().any(|s| s.contains("orq: >")));
+                assert!(!p.iter().any(|s| s.contains(concat!(me!(), ": >"))));
             }
         }
         if n != 5 {
@@ -649,7 +664,7 @@ fn pr_tool_errors_and_absent_pr_stop_at_first_failed_port() {
             let (what, why): (String, String) = match n {
                 0 => (
                     "shipcraft is not installed or not on PATH".into(),
-                    "orq run starts shipcraft and could not find it".into(),
+                    concat!(me!(), " run starts shipcraft and could not find it").into(),
                 ),
                 1 => ("shipcraft pr failed".into(), "exit 97".into()),
                 _ => (
@@ -661,7 +676,7 @@ fn pr_tool_errors_and_absent_pr_stop_at_first_failed_port() {
             if n < 2 {
                 assert_eq!(
                     p.last().unwrap(),
-                    "orq: shipcraft pr started: feat: item 002, A title"
+                    concat!(me!(), ": shipcraft pr started: feat: item 002, A title")
                 );
             }
         }
@@ -679,7 +694,11 @@ fn invalid_initial_pr_and_head_refuse_before_statuses_with_quotes() {
                 f.lookup = Ok(Some(pr(PrState::Open, N, None)));
                 (
                     format!("PR #13 head {N} is not HEAD {H} of {BRANCH}"),
-                    "orq reads CI and review only for the commit whose lock closed".into(),
+                    concat!(
+                        me!(),
+                        " reads CI and review only for the commit whose lock closed"
+                    )
+                    .into(),
                 )
             }
             1 | 2 => {
@@ -697,7 +716,11 @@ fn invalid_initial_pr_and_head_refuse_before_statuses_with_quotes() {
                         "PR #13 for {BRANCH} is {}, not open",
                         if n == 1 { "closed" } else { "merged" }
                     ),
-                    "orq waits for the merge only on an open PR whose CI and review it read".into(),
+                    concat!(
+                        me!(),
+                        " waits for the merge only on an open PR whose CI and review it read"
+                    )
+                    .into(),
                 )
             }
             3 | 5 => {
@@ -708,7 +731,7 @@ fn invalid_initial_pr_and_head_refuse_before_statuses_with_quotes() {
                 f.heads = queue(vec![Ok(R.into()), Ok(H.into()), Ok("zz".into())]);
                 (
                     format!("HEAD of {BRANCH} is not a commit id: zz"),
-                    "orq reads CI and review only for a full commit id".into(),
+                    concat!(me!(), " reads CI and review only for a full commit id").into(),
                 )
             }
         };
@@ -725,7 +748,7 @@ fn invalid_initial_pr_and_head_refuse_before_statuses_with_quotes() {
         let p = err(&f, &what, &why, &remedy);
         assert_eq!(f.count("statuses"), 0);
         no_wait(&f);
-        assert!(!p.iter().any(|s| s.starts_with("orq: pr #")));
+        assert!(!p.iter().any(|s| s.starts_with(concat!(me!(), ": pr #"))));
         if n >= 5 {
             assert!(p.ends_with(&quote_lines()), "subcase {n}");
         }
@@ -753,11 +776,12 @@ fn wait_rejects_closed_and_changed_heads_and_waits_for_merge_commit() {
                 "PR #13 was closed without a merge".into(),
                 "gh pr view 13 says CLOSED and gives no merge commit".into(),
                 format!(
-                    "reopen it at {U} and merge it yourself with shipcraft merge 13, or start the item over as AGENTS.md says; orq run does not resume"
+                    "reopen it at {U} and merge it yourself with shipcraft merge 13, or start the item over as AGENTS.md says; {me} run does not resume",
+                    me = me!()
                 ),
             ),
             1 => (
-                format!("PR #13 has a new head {N} while orq waited"),
+                format!("PR #13 has a new head {N} while {me} waited", me = me!()),
                 format!(
                     "shipcraft/ci and shipcraft/review were read at {H}, and nothing has judged {N} yet"
                 ),
@@ -767,7 +791,10 @@ fn wait_rejects_closed_and_changed_heads_and_waits_for_merge_commit() {
             ),
             _ => (
                 format!("PR #13 was merged at {N}, not at {H}"),
-                format!("orq read shipcraft/ci and shipcraft/review at {H} only"),
+                format!(
+                    "{me} read shipcraft/ci and shipcraft/review at {H} only",
+                    me = me!()
+                ),
                 format!("check the statuses of {N} on {U} and main after the merge commit {M}"),
             ),
         };
@@ -778,7 +805,10 @@ fn wait_rejects_closed_and_changed_heads_and_waits_for_merge_commit() {
         } else {
             let (r, p) = f.pr_run();
             assert!(r.is_ok(), "{r:?}");
-            assert!(p.ends_with(&[format!("orq: merged {M}"), "orq: done: item 002".into()]));
+            assert!(p.ends_with(&[
+                format!("{me}: merged {M}", me = me!()),
+                concat!(me!(), ": done: item 002").into()
+            ]));
             assert_eq!(f.count("sleep"), 2);
         }
     }
@@ -803,7 +833,11 @@ fn failed_wait_reads_retry_four_times_reset_on_success_and_refuse_missing() {
         let p = if n == 1 {
             err(
                 &f,
-                "gh pr view failed 5 times in a row while orq waited",
+                concat!(
+                    "gh pr view failed 5 times in a row while ",
+                    me!(),
+                    " waited"
+                ),
                 "exit 1: offline",
                 &wait_next(),
             )
@@ -811,7 +845,7 @@ fn failed_wait_reads_retry_four_times_reset_on_success_and_refuse_missing() {
             err(
                 &f,
                 "gh is not installed or not on PATH",
-                "orq run starts gh and could not find it",
+                concat!(me!(), " run starts gh and could not find it"),
                 &wait_next(),
             )
         } else {
@@ -828,7 +862,11 @@ fn failed_wait_reads_retry_four_times_reset_on_success_and_refuse_missing() {
         };
         assert_eq!(
             p.iter()
-                .filter(|s| *s == "orq: gh pr view failed: exit 1: offline; reading again in 30 s")
+                .filter(|s| *s
+                    == concat!(
+                        me!(),
+                        ": gh pr view failed: exit 1: offline; reading again in 30 s"
+                    ))
                 .count(),
             retries,
             "subcase {n}"
@@ -884,13 +922,15 @@ fn interrupted_pr_refusals_name_open_pr_or_running_shipcraft() {
     assert_eq!(
         interrupted_pr_refusal("SIGINT", BRANCH, Some((13, U))).to_string(),
         format!(
-            "orq refused: orq run was interrupted\nWhy: orq got SIGINT after shipcraft pr opened PR #13\nNext: PR #13 stays open at {U}; merge it yourself with shipcraft merge 13 once shipcraft/ci and shipcraft/review pass at its head, or start a review round as AGENTS.md says; orq never merges"
+            "{me} refused: {me} run was interrupted\nWhy: {me} got SIGINT after shipcraft pr opened PR #13\nNext: PR #13 stays open at {U}; merge it yourself with shipcraft merge 13 once shipcraft/ci and shipcraft/review pass at its head, or start a review round as AGENTS.md says; {me} never merges",
+            me = me!()
         )
     );
     assert_eq!(
         interrupted_pr_refusal("SIGTERM", BRANCH, None).to_string(),
         format!(
-            "orq refused: orq run was interrupted\nWhy: orq got SIGTERM while shipcraft pr ran on {BRANCH}\nNext: check whether shipcraft pr still runs and gh pr view {BRANCH}, then run shipcraft pr on {BRANCH} again and merge the PR yourself"
+            "{me} refused: {me} run was interrupted\nWhy: {me} got SIGTERM while shipcraft pr ran on {BRANCH}\nNext: check whether shipcraft pr still runs and gh pr view {BRANCH}, then run shipcraft pr on {BRANCH} again and merge the PR yourself",
+            me = me!()
         )
     );
 }
@@ -916,8 +956,17 @@ fn a_timed_out_merge_read_is_counted_as_a_failed_read() {
     let (r, p) = f.pr_run();
     assert!(r.is_ok(), "{r:?}");
     assert!(
-        p.contains(&"orq: gh pr view failed: timed out after 300 s; reading again in 30 s".into())
+        p.contains(
+            &concat!(
+                me!(),
+                ": gh pr view failed: timed out after 300 s; reading again in 30 s"
+            )
+            .into()
+        )
     );
-    assert!(p.ends_with(&[format!("orq: merged {M}"), "orq: done: item 002".into()]));
+    assert!(p.ends_with(&[
+        format!("{me}: merged {M}", me = me!()),
+        concat!(me!(), ": done: item 002").into()
+    ]));
     assert_eq!(f.count("sleep"), 1);
 }

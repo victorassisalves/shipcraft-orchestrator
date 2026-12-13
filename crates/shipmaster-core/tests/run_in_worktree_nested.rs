@@ -1,4 +1,6 @@
 //! Item 017 review round 2: nested paths and id arguments reach the inner run.
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_core::*;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -184,7 +186,7 @@ impl ItemCheckout for Fake {
             r.base(),
             r.isolated()
         ));
-        progress("orq: inner");
+        progress(concat!(me!(), ": inner"));
         pop(&self.runs)
     }
 }
@@ -203,7 +205,7 @@ fn gone() -> Vec<String> {
         "list".into(),
         format!("remove:{W}"),
         "release".into(),
-        format!("say:orq: worktree {W} removed; {B} stays"),
+        format!("say:{me}: worktree {W} removed; {B} stays", me = me!()),
     ]
 }
 
@@ -214,9 +216,9 @@ fn check_nested_argument(arg: &str, inner: &str) {
         format!("load:{arg}"),
         "root".into(),
         "list".into(),
-        format!("say:orq: worktree {W} reused for {B}"),
+        format!("say:{me}: worktree {W} reused for {B}", me = me!()),
         format!("run:{W}:{inner}:main:true"),
-        "say:orq: inner".into(),
+        concat!("say:", me!(), ": inner").into(),
     ];
     want.extend(locked());
     want.extend(gone());

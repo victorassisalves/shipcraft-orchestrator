@@ -1,3 +1,5 @@
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_core::*;
 const H: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 const F1: &str = "ffffffffffffffffffffffffffffffffffffffff";
@@ -56,23 +58,33 @@ fn fix_phase_reason_rows_and_ci_record_accessors() {
 fn interrupted_fix_has_exact_recovery_with_and_without_agent() {
     let branch = "item/002-rounds-and-sha";
     let next = format!(
-        "Next: PR #13 stays open at {U}; the fix is not pushed: set its files aside with git stash push --include-untracked and, if git log {H}..HEAD lists commits, drop them with git reset --keep {H}, then run orq run again; or check git diff --name-only {H} HEAD for test files, .shipcraft.toml and .shipcraft/, finish the fix by hand, run shipcraft pr on {branch} and merge it yourself with shipcraft merge 13"
+        "Next: PR #13 stays open at {U}; the fix is not pushed: set its files aside with git stash push --include-untracked and, if git log {H}..HEAD lists commits, drop them with git reset --keep {H}, then run {me} run again; or check git diff --name-only {H} HEAD for test files, .shipcraft.toml and .shipcraft/, finish the fix by hand, run shipcraft pr on {branch} and merge it yourself with shipcraft merge 13",
+        me = me!()
     );
     for (signal, session, why) in [
         (
             "SIGINT",
             Some((Phase::Fix, "claude")),
-            "orq got SIGINT during the fix session (claude) for PR #13 and stopped that session's process group",
+            concat!(
+                me!(),
+                " got SIGINT during the fix session (claude) for PR #13 and stopped that session's process group"
+            ),
         ),
         (
             "SIGTERM",
             None,
-            "orq got SIGTERM during a fix round for PR #13, while no agent session ran",
+            concat!(
+                me!(),
+                " got SIGTERM during a fix round for PR #13, while no agent session ran"
+            ),
         ),
     ] {
         assert_eq!(
             interrupted_fix_refusal(signal, branch, (13, U), &sha(H), session).to_string(),
-            format!("orq refused: orq run was interrupted\nWhy: {why}\n{next}")
+            format!(
+                "{me} refused: {me} run was interrupted\nWhy: {why}\n{next}",
+                me = me!()
+            )
         );
     }
 }

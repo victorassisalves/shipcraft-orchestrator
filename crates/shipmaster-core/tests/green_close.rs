@@ -1,4 +1,6 @@
 #![allow(dead_code)]
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_core::*;
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -291,7 +293,7 @@ fn first(f: &Fake, want: &str) -> (Refusal, Vec<String>) {
     assert_eq!(e.text().lines().count(), 3, "{want}");
     assert_eq!(
         e.text().lines().next(),
-        Some(format!("orq refused: {want}").as_str()),
+        Some(format!("{me} refused: {want}", me = me!()).as_str()),
         "{want}"
     );
     (e, p)
@@ -310,23 +312,32 @@ fn red_only(f: &Fake, label: &str) {
 }
 fn expected(files: bool) -> Vec<String> {
     let mut p = vec![
-        "orq: item 002: A title".into(),
-        format!("orq: branch {BRANCH} created from main"),
-        format!("orq: red started: {}", codex()),
-        "orq: red ended: exit 0".into(),
-        format!("orq: shipcraft red: locked {LOCK}"),
-        "orq: commit: test: RED for item 002".into(),
-        format!("orq: red committed: lock {LOCK}"),
-        "orq: green started: claude".into(),
-        "orq: green ended: exit 0".into(),
+        concat!(me!(), ": item 002: A title").into(),
+        format!("{me}: branch {BRANCH} created from main", me = me!()),
+        format!("{me}: red started: {}", codex(), me = me!()),
+        concat!(me!(), ": red ended: exit 0").into(),
+        format!("{me}: shipcraft red: locked {LOCK}", me = me!()),
+        concat!(me!(), ": commit: test: RED for item 002").into(),
+        format!("{me}: red committed: lock {LOCK}", me = me!()),
+        concat!(me!(), ": green started: claude").into(),
+        concat!(me!(), ": green ended: exit 0").into(),
     ];
     if files {
-        p.push("orq: commit: feat: GREEN for item 002".into());
+        p.push(concat!(me!(), ": commit: feat: GREEN for item 002").into());
     }
     p.extend([
-        format!("orq: green committed: lock {LOCK} closed"),
-        "orq: stopped at pr: orq run opens the PR in a later version".into(),
-        format!("orq: next: run shipcraft pr on {BRANCH} to open the PR"),
+        format!("{me}: green committed: lock {LOCK} closed", me = me!()),
+        concat!(
+            me!(),
+            ": stopped at pr: ",
+            me!(),
+            " run opens the PR in a later version"
+        )
+        .into(),
+        format!(
+            "{me}: next: run shipcraft pr on {BRANCH} to open the PR",
+            me = me!()
+        ),
     ]);
     p
 }
@@ -337,8 +348,10 @@ impl ShipcraftCheck for Fake {
         pop(&self.checks)
     }
 }
-const STILL: &str =
-    "orq refused: lock .shipcraft/locks/66a3beb6a1da.json is still open after the green commit";
+const STILL: &str = concat!(
+    me!(),
+    " refused: lock .shipcraft/locks/66a3beb6a1da.json is still open after the green commit"
+);
 const WHY: &str =
     "Why: Shipcraft's commit hook keeps a lock open while one of its locked cases fails";
 const CLOSE: &str = "commit:chore(shipcraft): close lock 66a3beb6a1da";
@@ -365,12 +378,19 @@ fn refusal(r: Result<GreenRun, Refusal>, first: &str, why: &str, next: &str) {
 }
 fn no_close(f: &Fake, p: &[String]) {
     assert_eq!(f.count(CLOSE), 0);
-    assert!(!p.iter().any(|s| s.starts_with("orq: shipcraft check") || s.starts_with("orq: green committed")));
+    assert!(
+        !p.iter()
+            .any(|s| s.starts_with(concat!(me!(), ": shipcraft check"))
+                || s.starts_with(concat!(me!(), ": green committed")))
+    );
 }
 fn close_lines() -> Vec<String> {
     paths(&[
-        "orq: shipcraft check: lock .shipcraft/locks/66a3beb6a1da.json closes",
-        "orq: commit: chore(shipcraft): close lock 66a3beb6a1da",
+        concat!(
+            me!(),
+            ": shipcraft check: lock .shipcraft/locks/66a3beb6a1da.json closes"
+        ),
+        concat!(me!(), ": commit: chore(shipcraft): close lock 66a3beb6a1da"),
     ])
 }
 #[test]
@@ -405,7 +425,7 @@ fn rescue_committed_green_and_every_agent() {
         assert_eq!(&calls[check + 1..commit], &["changed_paths"]);
         let after: Vec<_> = calls[commit + 1..]
             .iter()
-            .filter(|s| !s.starts_with("orq: "))
+            .filter(|s| !s.starts_with(concat!(me!(), ": ")))
             .take(3)
             .cloned()
             .collect();
@@ -452,9 +472,9 @@ fn nonmatching_check_verdict_keeps_refusal_and_final_message() {
         assert_eq!(
             &p[p.len() - 3..],
             &paths(&[
-                "orq: green ended: exit 0",
-                "orq: green final message:",
-                "orq: > done"
+                concat!(me!(), ": green ended: exit 0"),
+                concat!(me!(), ": green final message:"),
+                concat!(me!(), ": > done")
             ])
         );
     }
@@ -507,7 +527,8 @@ fn no_check_after_orq_commit_failed_exit_or_timeout() {
                 Ok(ProjectStatus::new(BRANCH, &[LOCK])),
             ]);
             format!(
-                "Next: HEAD is orq's commit feat: GREEN for item 002 with the green session's files; if the session reported a wrong test, undo that commit with git reset --soft HEAD~1 and repair the test as AGENTS.md says, otherwise fix the code on {BRANCH} and commit again"
+                "Next: HEAD is {me}'s commit feat: GREEN for item 002 with the green session's files; if the session reported a wrong test, undo that commit with git reset --soft HEAD~1 and repair the test as AGENTS.md says, otherwise fix the code on {BRANCH} and commit again",
+                me = me!()
             )
         } else {
             f.green_end(Ok(match n {
@@ -542,7 +563,10 @@ fn no_check_with_foreign_or_multiple_open_locks() {
         } else {
             assert_eq!(
                 r.unwrap_err().text().lines().next(),
-                Some("orq refused: open locks after the green commit: .shipcraft/locks/b.json")
+                Some(concat!(
+                    me!(),
+                    " refused: open locks after the green commit: .shipcraft/locks/b.json"
+                ))
             );
         }
         no_close(&f, &p);
@@ -564,11 +588,13 @@ fn check_must_leave_exactly_the_red_lock_changed() {
         refusal(
             r,
             &format!(
-                "orq refused: shipcraft check did not leave only lock {LOCK} changed on {BRANCH}"
+                "{me} refused: shipcraft check did not leave only lock {LOCK} changed on {BRANCH}",
+                me = me!()
             ),
             &format!(
-                "Why: orq commits only the closed lock that shipcraft check staged; git lists {} changed path(s){suffix}",
-                dirty.len()
+                "Why: {me} commits only the closed lock that shipcraft check staged; git lists {} changed path(s){suffix}",
+                dirty.len(),
+                me = me!()
             ),
             &recovery(),
         );
@@ -599,16 +625,15 @@ fn close_commit_errors_preserve_hook_refusal() {
         } else {
             refusal(
                 r,
-                "orq refused: git commit failed",
+                concat!(me!(), " refused: git commit failed"),
                 "Why: exit 1: boom",
                 &recovery(),
             );
         }
         assert_eq!(f.count(CLOSE), 1);
-        assert!(
-            !p.iter()
-                .any(|s| close_lines().contains(s) || s.starts_with("orq: green committed"))
-        );
+        assert!(!p.iter().any(
+            |s| close_lines().contains(s) || s.starts_with(concat!(me!(), ": green committed"))
+        ));
     }
 }
 #[test]
@@ -630,7 +655,8 @@ fn closed_facts_are_checked_again_without_retrying_check() {
                 r.unwrap_err().text().lines().next(),
                 Some(
                     format!(
-                        "orq refused: HEAD on {BRANCH} is not the commit that closed lock {LOCK}"
+                        "{me} refused: HEAD on {BRANCH} is not the commit that closed lock {LOCK}",
+                        me = me!()
                     )
                     .as_str()
                 )

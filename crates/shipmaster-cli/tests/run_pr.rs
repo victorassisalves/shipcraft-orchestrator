@@ -1,3 +1,5 @@
+include!("fixtures/me.rs");
+
 #[allow(dead_code)]
 #[path = "fixtures/run_support.rs"]
 mod support;
@@ -8,7 +10,7 @@ use std::process::{Child, Command, Output, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 use support::*;
-const BIN: &str = env!("CARGO_BIN_EXE_orq");
+const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
 const ITEM: &str = "docs/items/item-002-rounds-and-sha.md";
 const BRANCH: &str = "item/002-rounds-and-sha";
 const LOCK: &str = ".shipcraft/locks/66a3beb6a1da.json";
@@ -234,32 +236,42 @@ fn invoke(c: &Case) -> Output {
 }
 fn base_lines() -> Vec<String> {
     vec![
-        format!("orq: item 002: {TITLE}"),
-        format!("orq: branch {BRANCH} created from main"),
-        "orq: red started: codex (gpt-6.1-sol, effort medium)".into(),
-        "orq: red ended: exit 0".into(),
-        format!("orq: shipcraft red: locked {LOCK}"),
-        "orq: commit: test: RED for item 002".into(),
-        format!("orq: red committed: lock {LOCK}"),
-        "orq: green started: claude".into(),
-        "orq: green ended: exit 0".into(),
-        format!("orq: green committed: lock {LOCK} closed"),
-        format!("orq: shipcraft pr started: feat: item 002, {TITLE}"),
+        format!("{me}: item 002: {TITLE}", me = me!()),
+        format!("{me}: branch {BRANCH} created from main", me = me!()),
+        concat!(me!(), ": red started: codex (gpt-6.1-sol, effort medium)").into(),
+        concat!(me!(), ": red ended: exit 0").into(),
+        format!("{me}: shipcraft red: locked {LOCK}", me = me!()),
+        concat!(me!(), ": commit: test: RED for item 002").into(),
+        format!("{me}: red committed: lock {LOCK}", me = me!()),
+        concat!(me!(), ": green started: claude").into(),
+        concat!(me!(), ": green ended: exit 0").into(),
+        format!("{me}: green committed: lock {LOCK} closed", me = me!()),
+        format!(
+            "{me}: shipcraft pr started: feat: item 002, {TITLE}",
+            me = me!()
+        ),
     ]
 }
 fn waiting() -> String {
     format!(
-        "orq: waiting for your merge of PR #13 (shipcraft merge 13, or the button on {U}); orq never merges"
+        "{me}: waiting for your merge of PR #13 (shipcraft merge 13, or the button on {U}); {me} never merges",
+        me = me!()
     )
 }
 fn approved(c: &Case) -> Vec<String> {
     let g = c.git(&["rev-parse", "HEAD"]);
     let mut p = base_lines();
     p.extend([
-        "orq: shipcraft pr ended: exit 0".into(),
-        format!("orq: pr #13 {U} at {g}"),
-        format!("orq: ci passed at {g}: on this machine: CI passed"),
-        format!("orq: review approved at {g}: on this machine: APPROVE, Blocking 0 (codex)"),
+        concat!(me!(), ": shipcraft pr ended: exit 0").into(),
+        format!("{me}: pr #13 {U} at {g}", me = me!()),
+        format!(
+            "{me}: ci passed at {g}: on this machine: CI passed",
+            me = me!()
+        ),
+        format!(
+            "{me}: review approved at {g}: on this machine: APPROVE, Blocking 0 (codex)",
+            me = me!()
+        ),
         waiting(),
     ]);
     p
@@ -294,7 +306,10 @@ fn approved_pr_waits_for_owner_merge_and_never_runs_a_merge_command() {
     assert_eq!(out.status.code(), Some(0), "{out:?}");
     assert!(out.stderr.is_empty(), "{out:?}");
     let mut p = approved(&c);
-    p.extend([format!("orq: merged {M}"), "orq: done: item 002".into()]);
+    p.extend([
+        format!("{me}: merged {M}", me = me!()),
+        concat!(me!(), ": done: item 002").into(),
+    ]);
     assert_eq!(text(&out.stdout), lines(&p));
     let g = c.git(&["rev-parse", "HEAD"]);
     assert_eq!(
@@ -323,7 +338,8 @@ fn approved_pr_waits_for_owner_merge_and_never_runs_a_merge_command() {
     assert_eq!(
         read(&c, "pr-body.txt"),
         format!(
-            "Item 002: {TITLE}\n\nItem file: {ITEM}\nOpened by orq run on {BRANCH}. orq never merges; the owner does (ADR-009).\n"
+            "Item 002: {TITLE}\n\nItem file: {ITEM}\nOpened by {me} run on {BRANCH}. {me} never merges; the owner does (ADR-009).\n",
+            me = me!()
         )
     );
     assert_eq!(c.git(&["branch", "--show-current"]), BRANCH);
@@ -344,18 +360,22 @@ fn review_changes_requested_quote_shipcraft_and_stop_before_wait() {
     let g = c.git(&["rev-parse", "HEAD"]);
     let mut p = base_lines();
     p.extend([
-        "orq: shipcraft pr ended: refused".into(),
-        format!("orq: pr #13 {U} at {g}"),
-        format!("orq: ci passed at {g}: on this machine: CI passed"),
-        "orq: shipcraft pr refused:".into(),
+        concat!(me!(), ": shipcraft pr ended: refused").into(),
+        format!("{me}: pr #13 {U} at {g}", me = me!()),
+        format!(
+            "{me}: ci passed at {g}: on this machine: CI passed",
+            me = me!()
+        ),
+        concat!(me!(), ": shipcraft pr refused:").into(),
     ]);
-    p.extend(C.lines().map(|s| format!("orq: > {s}")));
-    p.push(format!("orq: review requested changes at {g}: on this machine: CHANGES REQUESTED, Blocking 1 (codex) (round 1 of 2)"));
+    p.extend(C.lines().map(|s| format!("{me}: > {s}", me = me!())));
+    p.push(format!("{me}: review requested changes at {g}: on this machine: CHANGES REQUESTED, Blocking 1 (codex) (round 1 of 2)", me = me!()));
     assert_eq!(text(&out.stdout), lines(&p));
     assert_eq!(
         text(&out.stderr),
         format!(
-            "orq refused: gh pr view failed\nWhy: exit 97\nNext: check gh pr view {BRANCH} (shipcraft pr may have pushed the branch and opened its PR), fix what failed, then run shipcraft pr on {BRANCH} again and merge the PR yourself\n"
+            "{me} refused: gh pr view failed\nWhy: exit 97\nNext: check gh pr view {BRANCH} (shipcraft pr may have pushed the branch and opened its PR), fix what failed, then run shipcraft pr on {BRANCH} again and merge the PR yourself\n",
+            me = me!()
         )
     );
     assert_eq!(read(&c, "gh.views"), "view\n");
@@ -379,7 +399,8 @@ fn closed_pr_refuses_after_waiting_line_without_a_merge() {
     assert_eq!(
         text(&out.stderr),
         format!(
-            "orq refused: PR #13 was closed without a merge\nWhy: gh pr view 13 says CLOSED and gives no merge commit\nNext: reopen it at {U} and merge it yourself with shipcraft merge 13, or start the item over as AGENTS.md says; orq run does not resume\n"
+            "{me} refused: PR #13 was closed without a merge\nWhy: gh pr view 13 says CLOSED and gives no merge commit\nNext: reopen it at {U} and merge it yourself with shipcraft merge 13, or start the item over as AGENTS.md says; {me} run does not resume\n",
+            me = me!()
         )
     );
     assert_eq!(read(&c, "gh.views"), "view\nview\n");
@@ -418,11 +439,11 @@ impl<'a> Guard<'a> {
         }
     }
     fn running(&mut self, label: &str) {
-        match self.child.try_wait().expect("try_wait orq") {
+        match self.child.try_wait().expect(concat!("try_wait ", me!())) {
             None => {}
             Some(status) => {
                 self.reaped = true;
-                panic!("{label}: orq exited early: {status}");
+                panic!("{label}: {me} exited early: {status}", me = me!());
             }
         }
     }
@@ -458,7 +479,7 @@ impl<'a> Guard<'a> {
         kill_own_group: bool,
     ) -> (std::process::ExitStatus, String, String, Instant) {
         let status = loop {
-            if let Some(status) = self.child.try_wait().expect("try_wait orq") {
+            if let Some(status) = self.child.try_wait().expect(concat!("try_wait ", me!())) {
                 self.reaped = true;
                 // The no-session fake still owns this group: kill before any assertion.
                 if kill_own_group {
@@ -469,7 +490,7 @@ impl<'a> Guard<'a> {
                 }
                 break status;
             }
-            assert!(Instant::now() < deadline, "orq exit deadline");
+            assert!(Instant::now() < deadline, "{me} exit deadline", me = me!());
             thread::sleep(Duration::from_millis(50));
         };
         let exited = Instant::now();
@@ -531,7 +552,8 @@ fn signals_in_merge_wait_and_shipcraft_pr_preserve_pr_guidance() {
             assert_eq!(
                 stderr,
                 format!(
-                    "orq refused: orq run was interrupted\nWhy: orq got SIGINT after shipcraft pr opened PR #13\nNext: PR #13 stays open at {U}; merge it yourself with shipcraft merge 13 once shipcraft/ci and shipcraft/review pass at its head, or start a review round as AGENTS.md says; orq never merges\n"
+                    "{me} refused: {me} run was interrupted\nWhy: {me} got SIGINT after shipcraft pr opened PR #13\nNext: PR #13 stays open at {U}; merge it yourself with shipcraft merge 13 once shipcraft/ci and shipcraft/review pass at its head, or start a review round as AGENTS.md says; {me} never merges\n",
+                    me = me!()
                 )
             );
             assert_eq!(read(&c, "gh.views"), "view\nview\n");
@@ -540,7 +562,8 @@ fn signals_in_merge_wait_and_shipcraft_pr_preserve_pr_guidance() {
             assert_eq!(
                 stderr,
                 format!(
-                    "orq refused: orq run was interrupted\nWhy: orq got SIGTERM while shipcraft pr ran on {BRANCH}\nNext: check whether shipcraft pr still runs and gh pr view {BRANCH}, then run shipcraft pr on {BRANCH} again and merge the PR yourself\n"
+                    "{me} refused: {me} run was interrupted\nWhy: {me} got SIGTERM while shipcraft pr ran on {BRANCH}\nNext: check whether shipcraft pr still runs and gh pr view {BRANCH}, then run shipcraft pr on {BRANCH} again and merge the PR yourself\n",
+                    me = me!()
                 )
             );
             assert!(!c.root.join("gh.calls").exists());

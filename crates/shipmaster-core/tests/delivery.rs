@@ -1,4 +1,6 @@
 //! Item 041 acceptance contract. All inputs are plain data; no external tool runs.
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_core::Phase::{Green, Red};
 use shipmaster_core::*;
 use std::{
@@ -6,10 +8,18 @@ use std::{
     path::{Path, PathBuf},
     rc::Rc,
 };
-const NO_LOCK: &str = "orq recorded no lock for this item";
-const NO_ROW: &str = "shipcraft report has no line orq reads for this lock";
+const NO_LOCK: &str = concat!(me!(), " recorded no lock for this item");
+const NO_ROW: &str = concat!(
+    "shipcraft report has no line ",
+    me!(),
+    " reads for this lock"
+);
 const BAD_PATH: &str = "not a lock path of the form .shipcraft/locks/<id>.json";
-const NO_CONFIG: &str = "the project has no .shipcraft.toml, so orq did not run shipcraft report";
+const NO_CONFIG: &str = concat!(
+    "the project has no .shipcraft.toml, so ",
+    me!(),
+    " did not run shipcraft report"
+);
 const MISSING: &str = "shipcraft is not installed or not on PATH";
 const USAGE2: &str = "shipcraft: error: invalid arguments: report --json; usage: shipcraft --version | shipcraft init [--lang python|node|go] [--github]";
 const USAGE2B: &str =
@@ -229,7 +239,10 @@ fn measured_text_and_skipped_notices_match_the_literal_contract() {
     );
     assert_eq!(
         n.notices(),
-        [7, 8, 9].map(|n| format!("orq: shipcraft report: skipped line {n}: not a line orq reads"))
+        [7, 8, 9].map(|n| format!(
+            "{me}: shipcraft report: skipped line {n}: not a line {me} reads",
+            me = me!()
+        ))
     );
 }
 #[test] // 2 boundary: journal notices precede Shipcraft notices even for no-lock items.
@@ -248,8 +261,18 @@ fn one_item_without_lock_keeps_notice_order_and_placement() {
     assert_eq!(
         n.notices(),
         [
-            "orq: journal: skipped line 4 of /j/orq/journal.jsonl: not a row orq reads",
-            "orq: shipcraft report: skipped line 7: not a line orq reads"
+            concat!(
+                me!(),
+                ": journal: skipped line 4 of /j/orq/journal.jsonl: not a row ",
+                me!(),
+                " reads"
+            ),
+            concat!(
+                me!(),
+                ": shipcraft report: skipped line 7: not a line ",
+                me!(),
+                " reads"
+            )
         ]
     );
     assert_eq!(n.to_string(), ins(&b.to_string(), &[INS_014]));
@@ -296,7 +319,11 @@ fn absent_config_and_missing_tool_have_distinct_report_states() {
 #[test] // 3 boundary: whole-read failures and verbatim refusal notices.
 fn failures_fold_lines_and_refusals_keep_their_notices() {
     let b = Numbers::of(&j(), None);
-    let version = "its meta line has version 2; this orq reads lines with no version or version 1";
+    let version = concat!(
+        "its meta line has version 2; this ",
+        me!(),
+        " reads lines with no version or version 1"
+    );
     for detail in [
         format!("exited with 2; stderr: {USAGE2}\n{USAGE2B}"),
         version.into(),
@@ -441,20 +468,38 @@ const INS_017: &str = r#"  shipcraft lock 2f681901527c: feature; merged; redos 0
   shipcraft lock dd9d9491528a (not recorded for this item): feature; merged; redos 0; reviews passed 1, refused 0, error 0; first review approved yes; red to merge 6m 47s
   shipcraft pr 24: review rounds 3, changes requested 2, first round approved no; red to merge 45m 37s; locks 2f681901527c, 607770c8f440, dd9d9491528a"#;
 
-const INS_034: &str = r#"  shipcraft lock 0f3aa6f2593d: fix of shipcraft-orchestrator-v0.2.0; merged; redos 0; reviews passed 1, refused 1, error 0; first review approved no; red to merge 1h 24m 55s
-  shipcraft lock ea925b199643 (not recorded for this item): not measured: shipcraft report has no line orq reads for this lock
-  shipcraft pr 37: review rounds 2, changes requested 1, first round approved no; red to merge 1h 24m 55s; locks 0f3aa6f2593d, ea925b199643"#;
+const INS_034: &str = concat!(
+    r#"  shipcraft lock 0f3aa6f2593d: fix of shipcraft-orchestrator-v0.2.0; merged; redos 0; reviews passed 1, refused 1, error 0; first review approved no; red to merge 1h 24m 55s
+  shipcraft lock ea925b199643 (not recorded for this item): not measured: shipcraft report has no line "#,
+    me!(),
+    r#" reads for this lock
+  shipcraft pr 37: review rounds 2, changes requested 1, first round approved no; red to merge 1h 24m 55s; locks 0f3aa6f2593d, ea925b199643"#
+);
 
-const INS_031: &str = r#"  shipcraft lock acf9929eea0f: feature; merged; redos 0; reviews passed 1, refused 2, error 1; first review approved no; red to merge 39m 25s
-  shipcraft lock aa6acb09db07 (not recorded for this item): not measured: shipcraft report has no line orq reads for this lock
-  shipcraft lock ff68a7b4abca (not recorded for this item): not measured: shipcraft report has no line orq reads for this lock
-  shipcraft pr 46: review rounds 3, changes requested 2, first round approved no; red to merge 39m 25s; locks aa6acb09db07, acf9929eea0f, ff68a7b4abca"#;
+const INS_031: &str = concat!(
+    r#"  shipcraft lock acf9929eea0f: feature; merged; redos 0; reviews passed 1, refused 2, error 1; first review approved no; red to merge 39m 25s
+  shipcraft lock aa6acb09db07 (not recorded for this item): not measured: shipcraft report has no line "#,
+    me!(),
+    r#" reads for this lock
+  shipcraft lock ff68a7b4abca (not recorded for this item): not measured: shipcraft report has no line "#,
+    me!(),
+    r#" reads for this lock
+  shipcraft pr 46: review rounds 3, changes requested 2, first round approved no; red to merge 39m 25s; locks aa6acb09db07, acf9929eea0f, ff68a7b4abca"#
+);
 
-const INS_050: &str = r#"  shipcraft lock 123456789abc: not measured: shipcraft report has no line orq reads for this lock
+const INS_050: &str = concat!(
+    r#"  shipcraft lock 123456789abc: not measured: shipcraft report has no line "#,
+    me!(),
+    r#" reads for this lock
   shipcraft lock locks/x.json: not measured: not a lock path of the form .shipcraft/locks/<id>.json
-  shipcraft pr: not measured: shipcraft report lists no merged pull request with these locks (not merged, or merged where this machine's run log did not see it)"#;
+  shipcraft pr: not measured: shipcraft report lists no merged pull request with these locks (not merged, or merged where this machine's run log did not see it)"#
+);
 
 const INS_060: &str = r#"  shipcraft lock 0123456789ab: fix of an unknown release; merge_not_observed; redos 2; reviews passed 0, refused 0, error 0; first review approved unknown; red to merge unknown; unobserved red, close
   shipcraft pr: not measured: shipcraft report lists no merged pull request with these locks (not merged, or merged where this machine's run log did not see it)"#;
 
-const INS_014: &str = "  shipcraft: not measured: orq recorded no lock for this item";
+const INS_014: &str = concat!(
+    "  shipcraft: not measured: ",
+    me!(),
+    " recorded no lock for this item"
+);

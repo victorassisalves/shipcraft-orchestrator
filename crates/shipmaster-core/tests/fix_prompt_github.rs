@@ -1,3 +1,5 @@
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_core::*;
 const H: &str = "68d2538787714139583150e290eeaac5d4742506";
 #[test]
@@ -30,7 +32,7 @@ fn the_fix_prompt_names_githubs_failed_checks_and_their_logs() {
     let prompt =
         FixPrompt::new(&item, "docs/items/item-901-readme-word.md", &evidence, 1, 2).to_string();
     assert!(prompt.starts_with(&format!("You are the FIX session, with the GREEN role. Fix what CI reported at {H} on the checked-out branch: ci round 1 of 2.\n")));
-    assert!(prompt.contains(&format!("\n\nGitHub check suite failed at {H}: https://github.com/o/r/actions/runs/4242/job/301\nGitHub check lint[2K failed at {H}: https://example.invalid/x\nGitHub's CI log of Actions run 4242: /w/.git/orq/github-ci-4242.log (its failed steps, as gh run view 4242 --log-failed prints them; read it there; orq does not copy it)\n\nA fix changes product code")), "{prompt}");
+    assert!(prompt.contains(&format!("\n\nGitHub check suite failed at {H}: https://github.com/o/r/actions/runs/4242/job/301\nGitHub check lint[2K failed at {H}: https://example.invalid/x\nGitHub's CI log of Actions run 4242: /w/.git/orq/github-ci-4242.log (its failed steps, as gh run view 4242 --log-failed prints them; read it there; {me} does not copy it)\n\nA fix changes product code", me = me!())), "{prompt}");
     assert!(!prompt.contains("Shipcraft's CI log"));
     assert!(!prompt.contains("shipcraft/ci is"));
 }

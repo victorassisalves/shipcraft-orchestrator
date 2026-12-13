@@ -1,3 +1,5 @@
+include!("fixtures/me.rs");
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -51,7 +53,7 @@ fn fake(temp: &Temp, stdout: &str, stderr: &str, code: i32) -> PathBuf {
     program
 }
 use std::process::{Command, Output};
-const BIN: &str = env!("CARGO_BIN_EXE_orq");
+const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
 fn project(temp: &Temp) -> PathBuf {
     temp.write(
         "project with spaces/.shipcraft.toml",
@@ -132,15 +134,20 @@ fn live_project_prints_the_ordered_plan_with_dry_run_in_either_position() {
         ordered(
             text(&output.stdout),
             &[
-                "orq: item 002: CI and review rounds, tied to the commit SHA (0.1 Pilot)".into(),
+                concat!(
+                    me!(),
+                    ": item 002: CI and review rounds, tied to the commit SHA (0.1 Pilot)"
+                )
+                .into(),
                 format!(
-                    "orq: project {project_arg}, branch item/002-rounds-and-sha, open locks: none"
+                    "{me}: project {project_arg}, branch item/002-rounds-and-sha, open locks: none",
+                    me = me!()
                 ),
-                "orq: lane behavior".into(),
-                "orq: red: codex (gpt-6.1-sol, effort medium)".into(),
-                "orq: green: claude".into(),
-                "orq: review: codex (gpt-6.1-sol, effort medium)".into(),
-                "orq: dry run: no session started".into(),
+                concat!(me!(), ": lane behavior").into(),
+                concat!(me!(), ": red: codex (gpt-6.1-sol, effort medium)").into(),
+                concat!(me!(), ": green: claude").into(),
+                concat!(me!(), ": review: codex (gpt-6.1-sol, effort medium)").into(),
+                concat!(me!(), ": dry run: no session started").into(),
             ],
         );
         assert_eq!(snapshot(&project), before);
@@ -173,8 +180,9 @@ fn missing_config_and_shipcraft_refusal_exit_one_without_stdout() {
     refusal(
         &output,
         &format!(
-            "orq refused: {} does not use Shipcraft (no .shipcraft.toml)",
-            project.display()
+            "{me} refused: {} does not use Shipcraft (no .shipcraft.toml)",
+            project.display(),
+            me = me!()
         ),
     );
     assert!(!temp.root.join("args").exists());
@@ -203,7 +211,7 @@ fn missing_shipcraft_on_child_path_is_an_orq_refusal() {
         .unwrap();
     refusal(
         &output,
-        "orq refused: shipcraft is not installed or not on PATH",
+        concat!(me!(), " refused: shipcraft is not installed or not on PATH"),
     );
 }
 #[test] // AC 24 passing usage control.
@@ -223,7 +231,7 @@ fn incomplete_unknown_command_and_unknown_flag_are_usage_errors() {
         assert_eq!(output.status.code(), Some(2), "{output:?}");
         assert!(output.stdout.is_empty(), "{output:?}");
         assert!(
-            text(&output.stderr).starts_with("orq: usage:"),
+            text(&output.stderr).starts_with(concat!(me!(), ": usage:")),
             "{output:?}"
         );
     }
@@ -237,6 +245,10 @@ fn version_keeps_the_existing_product_version() {
     assert!(output.stderr.is_empty());
     assert_eq!(
         text(&output.stdout),
-        format!("orq {}\n", include_str!("../../../version.txt").trim())
+        format!(
+            "{me} {}\n",
+            include_str!("../../../version.txt").trim(),
+            me = me!()
+        )
     );
 }

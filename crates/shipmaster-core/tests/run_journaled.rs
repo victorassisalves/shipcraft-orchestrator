@@ -1,4 +1,6 @@
 #![allow(dead_code)] // Helpers copied unchanged from run_item.rs.
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_core::*;
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -365,30 +367,34 @@ fn recovery() -> String {
 }
 fn lane_next() -> String {
     format!(
-        "set aside the session's files (git stash push --include-untracked), then git switch main && git branch -D {BRANCH}, move the item to the behavior lane (drop its Lane: mechanical line, add a ## Frozen interface section, commit it on main) and run orq run again"
+        "set aside the session's files (git stash push --include-untracked), then git switch main && git branch -D {BRANCH}, move the item to the behavior lane (drop its Lane: mechanical line, add a ## Frozen interface section, commit it on main) and run {me} run again",
+        me = me!()
     )
 }
 fn prefix() -> Vec<String> {
     paths(&[
-        "orq: item 901: Fix a word",
-        &format!("orq: branch {BRANCH} created from main"),
-        "orq: mechanical lane: no RED and no lock; the green session makes the change",
-        "orq: green started: claude",
-        "orq: green ended: exit 0",
-        "orq: green committed: mechanical change, no lock",
+        concat!(me!(), ": item 901: Fix a word"),
+        &format!("{me}: branch {BRANCH} created from main", me = me!()),
+        concat!(
+            me!(),
+            ": mechanical lane: no RED and no lock; the green session makes the change"
+        ),
+        concat!(me!(), ": green started: claude"),
+        concat!(me!(), ": green ended: exit 0"),
+        concat!(me!(), ": green committed: mechanical change, no lock"),
     ])
 }
 fn expected() -> Vec<String> {
     let mut p = prefix();
     p.extend(paths(&[
-        "orq: shipcraft pr started: chore: item 901, Fix a word",
-        "orq: shipcraft pr ended: exit 0",
-        &format!("orq: pr #13 {U} at {H}"),
-        &format!("orq: ci passed at {H}: on this machine: CI passed"),
-        &format!("orq: review approved at {H}: on this machine: APPROVE, Blocking 0 (codex)"),
-        &format!("orq: waiting for your merge of PR #13 (shipcraft merge 13, or the button on {U}); orq never merges"),
-        &format!("orq: merged {M}"),
-        "orq: done: item 901",
+        concat!(me!(), ": shipcraft pr started: chore: item 901, Fix a word"),
+        concat!(me!(), ": shipcraft pr ended: exit 0"),
+        &format!("{me}: pr #13 {U} at {H}", me = me!()),
+        &format!("{me}: ci passed at {H}: on this machine: CI passed", me = me!()),
+        &format!("{me}: review approved at {H}: on this machine: APPROVE, Blocking 0 (codex)", me = me!()),
+        &format!("{me}: waiting for your merge of PR #13 (shipcraft merge 13, or the button on {U}); {me} never merges", me = me!()),
+        &format!("{me}: merged {M}", me = me!()),
+        concat!(me!(), ": done: item 901"),
     ]));
     p
 }
@@ -396,7 +402,7 @@ fn err(f: &Fake, what: &str, why: &str, next: &str, label: &str) -> Vec<String> 
     let (r, p) = f.item_run();
     assert_eq!(
         r.unwrap_err(),
-        Refusal::new("orq", what, why, next),
+        Refusal::new(me!(), what, why, next),
         "{label}"
     );
     p
@@ -714,15 +720,20 @@ fn mechanical_journal_matches_twin_and_inserts_rows_between_facts() {
     );
     between(&f, "load", "journal:git_dir", "root");
     between(&f, "status", "journal:acquire", "root");
-    between(&f, "orq: green started: claude", "journal:append:0", "run");
     between(
         &f,
-        "orq: green committed: mechanical change, no lock",
+        concat!(me!(), ": green started: claude"),
+        "journal:append:0",
+        "run",
+    );
+    between(
+        &f,
+        concat!(me!(), ": green committed: mechanical change, no lock"),
         "journal:append:1",
         "head",
     );
     let c = f.calls();
-    assert!(at(&c, "orq: done: item 901", 0) < at(&c, "journal:release", 0));
+    assert!(at(&c, concat!(me!(), ": done: item 901"), 0) < at(&c, "journal:release", 0));
     j.released();
     assert_eq!(j.times.get(), 3);
 }
@@ -749,7 +760,7 @@ fn behavior_rows_capture_red_fact_even_on_exit_one_or_head_failure() {
         let old = setup();
         let j = JournalFake::new(&f);
         let p = twin(&j, &old);
-        assert!(p.iter().any(|s| s == "orq: red ended: exit 1"));
+        assert!(p.iter().any(|s| s == concat!(me!(), ": red ended: exit 1")));
         let red = SessionEnd::new(Some(1), false)
             .with_session_id("s-red")
             .with_tokens(Tokens::new(1, 2, 3, 4, 5))
@@ -771,13 +782,23 @@ fn behavior_rows_capture_red_fact_even_on_exit_one_or_head_failure() {
                     ),
                 ),
             ]);
-            between(&f, "head", "journal:append:1", "orq: green started: claude");
-            between(&f, "orq: green started: claude", "journal:append:2", "run");
+            between(
+                &f,
+                "head",
+                "journal:append:1",
+                concat!(me!(), ": green started: claude"),
+            );
+            between(
+                &f,
+                concat!(me!(), ": green started: claude"),
+                "journal:append:2",
+                "run",
+            );
             let c = f.calls();
             assert!(at(&c, "journal:append:2", 0) < at(&c, "run", 1));
             between(
                 &f,
-                &format!("orq: green committed: lock {LOCK} closed"),
+                &format!("{me}: green committed: lock {LOCK} closed", me = me!()),
                 "journal:append:3",
                 "head",
             );
@@ -788,7 +809,7 @@ fn behavior_rows_capture_red_fact_even_on_exit_one_or_head_failure() {
         assert!(at(&c, "journal:append:0", 0) < at(&c, "run", 0));
         between(
             &f,
-            "orq: red started: codex (gpt-6.1-sol, effort medium)",
+            concat!(me!(), ": red started: codex (gpt-6.1-sol, effort medium)"),
             "journal:append:0",
             "run",
         );
@@ -830,7 +851,12 @@ fn numbering_uses_both_row_kinds_for_only_this_item_and_phase_and_reports_skips(
         same_result(r, old_r);
         let mut want_p: Vec<_> = skips
             .iter()
-            .map(|n| format!("orq: journal: skipped line {n} of {JOURNAL}: not a row orq reads"))
+            .map(|n| {
+                format!(
+                    "{me}: journal: skipped line {n} of {JOURNAL}: not a row {me} reads",
+                    me = me!()
+                )
+            })
             .collect();
         want_p.extend(old_p);
         assert_eq!(p, want_p, "subcase {n}");
@@ -892,7 +918,10 @@ fn refused_and_failed_phases_close_attempt_after_progress_preserving_original_re
             assert_eq!(&p[..p.len() - 1], old_p);
             assert_eq!(
                 p.last().unwrap(),
-                "orq: journal: the end row of green attempt 1 of item 901 was not written: cannot write X: boom"
+                concat!(
+                    me!(),
+                    ": journal: the end row of green attempt 1 of item 901 was not written: cannot write X: boom"
+                )
             );
         } else {
             assert_eq!(p, old_p, "subcase {n}");
@@ -979,39 +1008,55 @@ fn lock_refusals_precede_common_dir_and_every_write_without_release() {
                         .with_since(Timestamp::from_unix_millis(1796565700000)),
                 ));
                 Refusal::new(
-                    "orq",
-                    "another orq run holds this checkout (pid 4242, item 012, since 2026-12-06T14:01:40.000Z)",
-                    &format!(
-                        "one orq run per checkout or worktree; it holds the run lock {RUN_LOCK}"
+                    me!(),
+                    concat!(
+                        "another ",
+                        me!(),
+                        " run holds this checkout (pid 4242, item 012, since 2026-12-06T14:01:40.000Z)"
                     ),
-                    "wait for that run to end, or stop it with kill -INT 4242 (it stops its session and records the attempt as interrupted), then run orq run again; if it refuses because the item's branch exists, follow its Next line",
+                    &format!(
+                        "one {me} run per checkout or worktree; it holds the run lock {RUN_LOCK}",
+                        me = me!()
+                    ),
+                    concat!(
+                        "wait for that run to end, or stop it with kill -INT 4242 (it stops its session and records the attempt as interrupted), then run ",
+                        me!(),
+                        " run again; if it refuses because the item's branch exists, follow its Next line"
+                    ),
                 )
             }
             1 => {
                 j.holder = Ok(Some(holder));
                 Refusal::new(
-                    "orq",
-                    "another orq run holds this checkout",
+                    me!(),
+                    concat!("another ", me!(), " run holds this checkout"),
                     &format!(
-                        "one orq run per checkout or worktree; it holds the run lock {RUN_LOCK}, whose holder is not written yet"
+                        "one {me} run per checkout or worktree; it holds the run lock {RUN_LOCK}, whose holder is not written yet",
+                        me = me!()
                     ),
-                    "wait for that run to end, then run orq run again",
+                    concat!("wait for that run to end, then run ", me!(), " run again"),
                 )
             }
             2 => {
                 let detail = format!("cannot take {RUN_LOCK}: Not a directory (os error 20)");
                 j.holder = Err(fail("run lock", &detail));
                 Refusal::new(
-                    "orq",
+                    me!(),
                     "the run lock cannot be taken",
                     &detail,
-                    "fix what the Why line says (orq keeps its run lock in the checkout's git dir), then run orq run again",
+                    concat!(
+                        "fix what the Why line says (",
+                        me!(),
+                        " keeps its run lock in the checkout's git dir), then run ",
+                        me!(),
+                        " run again"
+                    ),
                 )
             }
             3 => {
                 j.dirs = Err(fail("git rev-parse", "exit 128: not a git repository"));
                 Refusal::new(
-                    "orq",
+                    me!(),
                     "git rev-parse failed",
                     "exit 128: not a git repository",
                     "fix what git rev-parse reported, then run again",
@@ -1054,14 +1099,20 @@ fn journal_open_and_append_errors_stop_before_next_side_effect_and_release_last(
             let detail = format!("cannot open {JOURNAL}: Is a directory (os error 21)");
             j.read = Err(fail("journal", &detail));
             Refusal::new(
-                "orq",
+                me!(),
                 "the attempt journal cannot be opened",
                 &detail,
-                "fix what the Why line says (orq keeps its attempt journal in the repository's git common dir), then run orq run again",
+                concat!(
+                    "fix what the Why line says (",
+                    me!(),
+                    " keeps its attempt journal in the repository's git common dir), then run ",
+                    me!(),
+                    " run again"
+                ),
             )
         } else {
             j.append_error = Some(n - 1);
-            Refusal::new("orq", "journal append failed", j.append_detail, &recovery())
+            Refusal::new(me!(), "journal append failed", j.append_detail, &recovery())
         };
         let (r, p) = j.run();
         assert_eq!(r.unwrap_err(), expected, "subcase {n}");
@@ -1077,9 +1128,9 @@ fn journal_open_and_append_errors_stop_before_next_side_effect_and_release_last(
             assert_eq!(
                 p.last().map(String::as_str),
                 Some(if n == 1 {
-                    "orq: green started: claude"
+                    concat!(me!(), ": green started: claude")
                 } else {
-                    "orq: green committed: mechanical change, no lock"
+                    concat!(me!(), ": green committed: mechanical change, no lock")
                 })
             );
             assert_eq!(f.count("run"), n - 1);

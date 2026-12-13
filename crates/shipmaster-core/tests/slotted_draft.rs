@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 //! Item 026: decorators tested through ports, without real sleeps.
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_core::*;
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -182,9 +184,20 @@ impl Fixture {
 const T: &str = "take session 2 /p/.git";
 const TR: &str = "take runner 1 /p/.git";
 const S: &str = "sleep 5000";
-const WS: &str = "notice orq: no free session slot in /q.toml (limit 2); orq run waits and tries again every 5 s";
-const WR: &str =
-    "notice orq: no free runner slot in /q.toml (limit 1); orq run waits and tries again every 5 s";
+const WS: &str = concat!(
+    "notice ",
+    me!(),
+    ": no free session slot in /q.toml (limit 2); ",
+    me!(),
+    " run waits and tries again every 5 s"
+);
+const WR: &str = concat!(
+    "notice ",
+    me!(),
+    ": no free runner slot in /q.toml (limit 1); ",
+    me!(),
+    " run waits and tries again every 5 s"
+);
 
 struct FakeDraft {
     log: Log,

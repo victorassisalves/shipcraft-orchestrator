@@ -1,4 +1,6 @@
 #![allow(dead_code)] // Item 017 mechanical fakes and guarded process helpers copied.
+include!("fixtures/me.rs");
+
 #[allow(dead_code)]
 #[path = "fixtures/run_support.rs"]
 mod support;
@@ -19,7 +21,7 @@ mod mechanical {
     use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
     use std::process::{Command, Output};
-    pub(super) const BIN: &str = env!("CARGO_BIN_EXE_orq");
+    pub(super) const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
     pub(super) const ITEM: &str = "docs/items/item-901-readme-word.md";
     pub(super) const BRANCH: &str = "item/901-readme-word";
     pub(super) const LOCK: &str = ".shipcraft/locks/66a3beb6a1da.json";
@@ -265,24 +267,28 @@ esac
     }
     pub(super) fn prefix() -> Vec<String> {
         vec![
-            format!("orq: item 901: {TITLE}"),
-            format!("orq: branch {BRANCH} created from main"),
-            "orq: mechanical lane: no RED and no lock; the green session makes the change".into(),
-            "orq: green started: claude".into(),
-            "orq: green ended: exit 0".into(),
+            format!("{me}: item 901: {TITLE}", me = me!()),
+            format!("{me}: branch {BRANCH} created from main", me = me!()),
+            concat!(
+                me!(),
+                ": mechanical lane: no RED and no lock; the green session makes the change"
+            )
+            .into(),
+            concat!(me!(), ": green started: claude").into(),
+            concat!(me!(), ": green ended: exit 0").into(),
         ]
     }
     pub(super) fn expected(_c: &Case, g: &str) -> Vec<String> {
         let mut p = prefix();
         p.extend([
-        "orq: green committed: mechanical change, no lock".into(),
-        format!("orq: shipcraft pr started: chore: item 901, {TITLE}"),
-        "orq: shipcraft pr ended: exit 0".into(),
-        format!("orq: pr #13 {U} at {g}"),
-        format!("orq: ci passed at {g}: on this machine: CI passed"),
-        format!("orq: review approved at {g}: on this machine: APPROVE, Blocking 0 (codex)"),
-        format!("orq: waiting for your merge of PR #13 (shipcraft merge 13, or the button on {U}); orq never merges"),
-        format!("orq: merged {M}"),"orq: done: item 901".into(),
+        concat!(me!(), ": green committed: mechanical change, no lock").into(),
+        format!("{me}: shipcraft pr started: chore: item 901, {TITLE}", me = me!()),
+        concat!(me!(), ": shipcraft pr ended: exit 0").into(),
+        format!("{me}: pr #13 {U} at {g}", me = me!()),
+        format!("{me}: ci passed at {g}: on this machine: CI passed", me = me!()),
+        format!("{me}: review approved at {g}: on this machine: APPROVE, Blocking 0 (codex)", me = me!()),
+        format!("{me}: waiting for your merge of PR #13 (shipcraft merge 13, or the button on {U}); {me} never merges", me = me!()),
+        format!("{me}: merged {M}", me = me!()),concat!(me!(), ": done: item 901").into(),
     ]);
         p
     }
@@ -325,9 +331,9 @@ impl<'a> Guard<'a> {
         }
     }
     fn running(&mut self, label: &str) {
-        if let Some(status) = self.child.try_wait().expect("try_wait orq") {
+        if let Some(status) = self.child.try_wait().expect(concat!("try_wait ", me!())) {
             self.reaped = true;
-            panic!("{label}: orq exited early: {status}");
+            panic!("{label}: {me} exited early: {status}", me = me!());
         }
     }
     fn ready(&mut self, name: &str) -> u32 {
@@ -354,11 +360,11 @@ impl<'a> Guard<'a> {
     fn finish(&mut self) -> Output {
         let deadline = Instant::now() + Duration::from_secs(15);
         let status = loop {
-            if let Some(status) = self.child.try_wait().expect("try_wait orq") {
+            if let Some(status) = self.child.try_wait().expect(concat!("try_wait ", me!())) {
                 self.reaped = true;
                 break status;
             }
-            assert!(Instant::now() < deadline, "orq exit deadline");
+            assert!(Instant::now() < deadline, "{me} exit deadline", me = me!());
             thread::sleep(Duration::from_millis(50));
         };
         Output {
@@ -472,10 +478,18 @@ fn removed(c: &Case) {
     );
 }
 fn created(c: &Case) -> String {
-    format!("orq: worktree {} created for {B} from main", w(c).display())
+    format!(
+        "{me}: worktree {} created for {B} from main",
+        w(c).display(),
+        me = me!()
+    )
 }
 fn removed_line(c: &Case) -> String {
-    format!("orq: worktree {} removed; {B} stays", w(c).display())
+    format!(
+        "{me}: worktree {} removed; {B} stays",
+        w(c).display(),
+        me = me!()
+    )
 }
 fn succeeded(out: &Output, want: &[String]) {
     assert_eq!(out.status.code(), Some(0), "{out:?}");
@@ -503,14 +517,15 @@ fn kept_pack(c: &Case) -> (String, std::path::PathBuf) {
 }
 fn pack_line(c: &Case, v: &str) -> String {
     format!(
-        "orq: pack {v} for mechanical: {}/.git/orq/items/901/packs/{v}.txt",
-        c.project.display()
+        "{me}: pack {v} for mechanical: {}/.git/orq/items/901/packs/{v}.txt",
+        c.project.display(),
+        me = me!()
     )
 }
 fn insert_pack(c: &Case, want: &mut Vec<String>, v: &str) {
     let at = want
         .iter()
-        .position(|s| s == "orq: green started: claude")
+        .position(|s| s == concat!(me!(), ": green started: claude"))
         .unwrap();
     want.insert(at + 1, pack_line(c, v));
 }
@@ -563,8 +578,8 @@ fn worktree_pack_reads_worktree_and_survives_its_removal() {
     let (v, p) = kept_pack(&c);
     let mut want = vec![
         created(&c),
-        format!("orq: item 901: {TITLE}"),
-        format!("orq: resuming item 901 at green on {B}"),
+        format!("{me}: item 901: {TITLE}", me = me!()),
+        format!("{me}: resuming item 901 at green on {B}", me = me!()),
     ];
     want.extend(mechanical::expected(&c, &g)[2..].iter().cloned());
     want.push(removed_line(&c));
@@ -597,7 +612,14 @@ fn pack_flag_composes_with_dry_run_and_nearby_spelling_is_usage_error() {
     assert!(out.stdout.is_empty());
     assert_eq!(
         text(&out.stderr),
-        "orq: usage: orq run <project> <item> [--dry-run] | orq --version\n"
+        concat!(
+            me!(),
+            ": usage: ",
+            me!(),
+            " run <project> <item> [--dry-run] | ",
+            me!(),
+            " --version\n"
+        )
     );
     for flags in [["--pack", "--dry-run"], ["--dry-run", "--pack"]] {
         let mut cmd = mechanical::command(&c);

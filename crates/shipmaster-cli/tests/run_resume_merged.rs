@@ -1,4 +1,6 @@
 #![allow(dead_code)] // Guard copied unchanged from run_worktree.rs.
+include!("fixtures/me.rs");
+
 #[path = "fixtures/run_support.rs"]
 mod support;
 use std::fs;
@@ -47,9 +49,9 @@ impl<'a> Guard<'a> {
         }
     }
     fn running(&mut self, label: &str) {
-        if let Some(status) = self.child.try_wait().expect("try_wait orq") {
+        if let Some(status) = self.child.try_wait().expect(concat!("try_wait ", me!())) {
             self.reaped = true;
-            panic!("{label}: orq exited early: {status}");
+            panic!("{label}: {me} exited early: {status}", me = me!());
         }
     }
     fn ready(&mut self, name: &str) -> u32 {
@@ -76,11 +78,11 @@ impl<'a> Guard<'a> {
     fn finish(&mut self) -> Output {
         let deadline = Instant::now() + Duration::from_secs(15);
         let status = loop {
-            if let Some(status) = self.child.try_wait().expect("try_wait orq") {
+            if let Some(status) = self.child.try_wait().expect(concat!("try_wait ", me!())) {
                 self.reaped = true;
                 break status;
             }
-            assert!(Instant::now() < deadline, "orq exit deadline");
+            assert!(Instant::now() < deadline, "{me} exit deadline", me = me!());
             thread::sleep(Duration::from_millis(50));
         };
         Output {
@@ -218,7 +220,10 @@ head=$(git rev-parse HEAD) || exit 97
     fs::create_dir(c.root.join("tmp")).unwrap();
 }
 fn invoke(c: &Case) -> Output {
-    let mut cmd = c.clean_command(Path::new(env!("CARGO_BIN_EXE_orq")), &c.project);
+    let mut cmd = c.clean_command(
+        Path::new(env!(concat!("CARGO_BIN_EXE_", me!()))),
+        &c.project,
+    );
     cmd.env(
         "PATH",
         format!(
@@ -255,7 +260,8 @@ fn merged_outside_orq_after_close_finishes_and_removes_worktree() {
     assert_eq!(
         text(&out.stdout),
         format!(
-            "orq: worktree {worktree} reused for {B}\norq: item 002: {TITLE}\norq: resuming item 002 at pr on {B}\norq: merged {M}\norq: done: item 002\norq: worktree {worktree} removed; {B} stays\n"
+            "{me}: worktree {worktree} reused for {B}\n{me}: item 002: {TITLE}\n{me}: resuming item 002 at pr on {B}\n{me}: merged {M}\n{me}: done: item 002\n{me}: worktree {worktree} removed; {B} stays\n",
+            me = me!()
         )
     );
     assert!(!w(&c).exists());
@@ -298,7 +304,8 @@ fn open_pr_after_close_keeps_refusal_and_worktree_but_reads_pr_once() {
     assert_eq!(
         text(&out.stderr),
         format!(
-            "orq refused: {B} has commits after lock {L} closed\nWhy: Shipcraft's hook judges no commit made after a lock closes, and orq opens a PR only at the commit that closed the lock\nNext: check git log main..{B}; move the later commits to a new RED and GREEN as AGENTS.md says, or drop them, then run orq run again\n"
+            "{me} refused: {B} has commits after lock {L} closed\nWhy: Shipcraft's hook judges no commit made after a lock closes, and {me} opens a PR only at the commit that closed the lock\nNext: check git log main..{B}; move the later commits to a new RED and GREEN as AGENTS.md says, or drop them, then run {me} run again\n",
+            me = me!()
         )
     );
     let worktree = w(&c);
@@ -307,7 +314,8 @@ fn open_pr_after_close_keeps_refusal_and_worktree_but_reads_pr_once() {
     assert_eq!(
         text(&out.stdout),
         format!(
-            "orq: worktree {worktree} reused for {B}\norq: worktree {worktree} kept for {B}; run the Next line's commands in {worktree} (git switch main fails there), then go on with orq run {project} 002 --worktree; to start over, once no orq run or session uses it: git worktree remove {worktree} && git branch -D {B} (this drops every commit on {B})\n"
+            "{me}: worktree {worktree} reused for {B}\n{me}: worktree {worktree} kept for {B}; run the Next line's commands in {worktree} (git switch main fails there), then go on with {me} run {project} 002 --worktree; to start over, once no {me} run or session uses it: git worktree remove {worktree} && git branch -D {B} (this drops every commit on {B})\n",
+            me = me!()
         )
     );
     assert!(w(&c).exists());

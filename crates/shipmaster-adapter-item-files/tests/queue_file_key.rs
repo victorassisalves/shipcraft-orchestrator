@@ -1,4 +1,6 @@
 //! Item 119: real queue files; no external tools.
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_adapter_item_files::QueueFile;
 use shipmaster_core::*;
 use std::fs;
@@ -49,8 +51,9 @@ impl Drop for Temp {
 }
 fn invalid(t: &Temp, why: &str) -> String {
     format!(
-        "orq refused: queue file {} is not valid\nWhy: {why}\nNext: fix the queue file and run again",
-        t.p("queues/queue.toml").display()
+        "{me} refused: queue file {} is not valid\nWhy: {why}\nNext: fix the queue file and run again",
+        t.p("queues/queue.toml").display(),
+        me = me!()
     )
 }
 fn refused(t: &Temp, text: &str) -> String {

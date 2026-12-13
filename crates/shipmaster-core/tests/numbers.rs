@@ -1,7 +1,15 @@
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 // Literal acceptance examples from item 019.
-const TEXT_E: &str = r#"orq report: journal <path>
-orq report: items 2, attempts 8, skipped lines 4, 9
-item 901: red attempts 2, green attempts 2, fix attempts 3; orq fix rounds: ci 1, review 1
+const TEXT_E: &str = concat!(
+    me!(),
+    r#" report: journal <path>
+"#,
+    me!(),
+    r#" report: items 2, attempts 8, skipped lines 4, 9
+item 901: red attempts 2, green attempts 2, fix attempts 3; "#,
+    me!(),
+    r#" fix rounds: ci 1, review 1
   red 1: codex (gpt-6.1-sol, effort medium); interrupted; attempt time unknown; cost unknown; tokens not reported
   red 2: codex (gpt-6.1-sol, effort medium); ok; attempt time 1m 00s; cost unknown; tokens input 100, cache_read 40, cache_write 0, output 10, reasoning 2
   green 1: claude; ok; attempt time unknown; cost $0.25; tokens input 5, cache_read 1000, cache_write 200, output 50, reasoning 7
@@ -14,27 +22,52 @@ item 901: red attempts 2, green attempts 2, fix attempts 3; orq fix rounds: ci 1
   phase fix: attempts 3 (ok 1, failed 1, open 1); attempt time 3m 30s for 2 of 2 attempts; cost $0.30 for 2 of 2 attempts; tokens claude input 5, cache_read 500, cache_write 50, output 30, reasoning 5
   ci fix round at bbbbbbbbbbbb: fix attempts 2, last fix ok, fix commit cccccccccccc
   review fix round at cccccccccccc: fix attempts 1, last fix open
-  locks orq recorded: .shipcraft/locks/66a3beb6a1da.json
+  locks "#,
+    me!(),
+    r#" recorded: .shipcraft/locks/66a3beb6a1da.json
   total: attempts 7 (ok 4, failed 1, interrupted 1, open 1); attempt time 4m 30s for 3 of 6 attempts; cost $0.55 for 3 of 6 attempts; tokens codex input 100, cache_read 40, cache_write 0, output 10, reasoning 2; claude input 10, cache_read 1500, cache_write 250, output 80, reasoning 12; unknown input 1, cache_read 10, cache_write 1, output 1, reasoning 0
   human minutes: not measured
-item 902: red attempts 0, green attempts 1, fix attempts 0; orq fix rounds: ci 0, review 0
+item 902: red attempts 0, green attempts 1, fix attempts 0; "#,
+    me!(),
+    r#" fix rounds: ci 0, review 0
   green 1: claude; ok; attempt time 2m 20s; cost $0.50; tokens input 4, cache_read 400, cache_write 40, output 40, reasoning 4
   phase green: attempts 1 (ok 1); attempt time 2m 20s for 1 of 1 attempts; cost $0.50 for 1 of 1 attempts; tokens claude input 4, cache_read 400, cache_write 40, output 40, reasoning 4
-  locks orq recorded: none
+  locks "#,
+    me!(),
+    r#" recorded: none
   total: attempts 1 (ok 1); attempt time 2m 20s for 1 of 1 attempts; cost $0.50 for 1 of 1 attempts; tokens claude input 4, cache_read 400, cache_write 40, output 40, reasoning 4
   human minutes: not measured
 not measured: human minutes: the journal records no person's action; the merge, a round run by hand and the time between runs have no row
-not measured: sessions with no row: the review sessions shipcraft pr starts (orq runs shipcraft pr but writes no row for it), CI, and a RED, GREEN or fix run by hand, so their time, tokens and cost are in none of these sums
-not measured: items delivered without orq run: they have no row and are not listed
-not measured: rounds outside orq: a CI or review return handled by hand, and a shipcraft red run by hand (a new lock or --redo), write no row; shipcraft report counts review rounds per PR and redos per lock
-not measured: a round that reached its cap: orq starts no session for it and writes no row
-not measured: cost of attempts with no cost_usd: codex reports none, and orq keeps no price table; claude's cost_usd is claude's own estimate at list price, not a bill
-not measured: tokens across agents, and tokens orq could not read: codex's input includes its cache reads and claude's does not, so the report sums tokens per agent only; a session that timed out, failed before its result or never started is recorded with 0 tokens, so a 0 may mean not reported
-not measured: lead time and finished items: the journal has no row for the PR, CI, review, the waits for them or the merge"#;
+not measured: sessions with no row: the review sessions shipcraft pr starts ("#,
+    me!(),
+    r#" runs shipcraft pr but writes no row for it), CI, and a RED, GREEN or fix run by hand, so their time, tokens and cost are in none of these sums
+not measured: items delivered without "#,
+    me!(),
+    r#" run: they have no row and are not listed
+not measured: rounds outside "#,
+    me!(),
+    r#": a CI or review return handled by hand, and a shipcraft red run by hand (a new lock or --redo), write no row; shipcraft report counts review rounds per PR and redos per lock
+not measured: a round that reached its cap: "#,
+    me!(),
+    r#" starts no session for it and writes no row
+not measured: cost of attempts with no cost_usd: codex reports none, and "#,
+    me!(),
+    r#" keeps no price table; claude's cost_usd is claude's own estimate at list price, not a bill
+not measured: tokens across agents, and tokens "#,
+    me!(),
+    r#" could not read: codex's input includes its cache reads and claude's does not, so the report sums tokens per agent only; a session that timed out, failed before its result or never started is recorded with 0 tokens, so a 0 may mean not reported
+not measured: lead time and finished items: the journal has no row for the PR, CI, review, the waits for them or the merge"#
+);
 
-const TEXT_REAL_017: &str = r#"orq report: journal <path>
-orq report: items 1, attempts 3, skipped lines none
-item 017: red attempts 1, green attempts 1, fix attempts 1; orq fix rounds: ci 0, review 1
+const TEXT_REAL_017: &str = concat!(
+    me!(),
+    r#" report: journal <path>
+"#,
+    me!(),
+    r#" report: items 1, attempts 3, skipped lines none
+item 017: red attempts 1, green attempts 1, fix attempts 1; "#,
+    me!(),
+    r#" fix rounds: ci 0, review 1
   red 1: codex (gpt-6.1-sol, effort medium); ok; attempt time 9m 22s; cost unknown; tokens input 1732101, cache_read 1653376, cache_write 0, output 19709, reasoning 2726
   green 1: claude; ok; attempt time 11m 45s; cost $7.76; tokens input 76, cache_read 6375154, cache_write 198380, output 30394, reasoning 9902
   fix 1 (review at a199a10cdcee): claude; refused; attempt time 28s; cost $0.63; tokens input 10, cache_read 327145, cache_write 65204, output 2007, reasoning 683
@@ -42,39 +75,88 @@ item 017: red attempts 1, green attempts 1, fix attempts 1; orq fix rounds: ci 0
   phase green: attempts 1 (ok 1); attempt time 11m 45s for 1 of 1 attempts; cost $7.76 for 1 of 1 attempts; tokens claude input 76, cache_read 6375154, cache_write 198380, output 30394, reasoning 9902
   phase fix: attempts 1 (refused 1); attempt time 28s for 1 of 1 attempts; cost $0.63 for 1 of 1 attempts; tokens claude input 10, cache_read 327145, cache_write 65204, output 2007, reasoning 683
   review fix round at a199a10cdcee: fix attempts 1, last fix refused
-  locks orq recorded: .shipcraft/locks/2f681901527c.json
+  locks "#,
+    me!(),
+    r#" recorded: .shipcraft/locks/2f681901527c.json
   total: attempts 3 (ok 2, refused 1); attempt time 21m 36s for 3 of 3 attempts; cost $8.39 for 2 of 3 attempts; tokens codex input 1732101, cache_read 1653376, cache_write 0, output 19709, reasoning 2726; claude input 86, cache_read 6702299, cache_write 263584, output 32401, reasoning 10585
   human minutes: not measured
 not measured: human minutes: the journal records no person's action; the merge, a round run by hand and the time between runs have no row
-not measured: sessions with no row: the review sessions shipcraft pr starts (orq runs shipcraft pr but writes no row for it), CI, and a RED, GREEN or fix run by hand, so their time, tokens and cost are in none of these sums
-not measured: items delivered without orq run: they have no row and are not listed
-not measured: rounds outside orq: a CI or review return handled by hand, and a shipcraft red run by hand (a new lock or --redo), write no row; shipcraft report counts review rounds per PR and redos per lock
-not measured: a round that reached its cap: orq starts no session for it and writes no row
-not measured: cost of attempts with no cost_usd: codex reports none, and orq keeps no price table; claude's cost_usd is claude's own estimate at list price, not a bill
-not measured: tokens across agents, and tokens orq could not read: codex's input includes its cache reads and claude's does not, so the report sums tokens per agent only; a session that timed out, failed before its result or never started is recorded with 0 tokens, so a 0 may mean not reported
-not measured: lead time and finished items: the journal has no row for the PR, CI, review, the waits for them or the merge"#;
+not measured: sessions with no row: the review sessions shipcraft pr starts ("#,
+    me!(),
+    r#" runs shipcraft pr but writes no row for it), CI, and a RED, GREEN or fix run by hand, so their time, tokens and cost are in none of these sums
+not measured: items delivered without "#,
+    me!(),
+    r#" run: they have no row and are not listed
+not measured: rounds outside "#,
+    me!(),
+    r#": a CI or review return handled by hand, and a shipcraft red run by hand (a new lock or --redo), write no row; shipcraft report counts review rounds per PR and redos per lock
+not measured: a round that reached its cap: "#,
+    me!(),
+    r#" starts no session for it and writes no row
+not measured: cost of attempts with no cost_usd: codex reports none, and "#,
+    me!(),
+    r#" keeps no price table; claude's cost_usd is claude's own estimate at list price, not a bill
+not measured: tokens across agents, and tokens "#,
+    me!(),
+    r#" could not read: codex's input includes its cache reads and claude's does not, so the report sums tokens per agent only; a session that timed out, failed before its result or never started is recorded with 0 tokens, so a 0 may mean not reported
+not measured: lead time and finished items: the journal has no row for the PR, CI, review, the waits for them or the merge"#
+);
 
-const BLOCKS_B: &str = r#"item 903: red attempts 1, green attempts 0, fix attempts 0; orq fix rounds: ci 0, review 0
+const BLOCKS_B: &str = concat!(
+    r#"item 903: red attempts 1, green attempts 0, fix attempts 0; "#,
+    me!(),
+    r#" fix rounds: ci 0, review 0
   red 1: codex (gpt-6.1-sol, effort medium); interrupted; attempt time unknown; cost unknown; tokens not reported
   phase red: attempts 1 (interrupted 1); attempt time unknown for 0 of 1 attempts; cost unknown for 0 of 1 attempts; tokens none reported
-  locks orq recorded: none
+  locks "#,
+    me!(),
+    r#" recorded: none
   total: attempts 1 (interrupted 1); attempt time unknown for 0 of 1 attempts; cost unknown for 0 of 1 attempts; tokens none reported
   human minutes: not measured
-item 904: red attempts 1, green attempts 0, fix attempts 0; orq fix rounds: ci 0, review 0
+item 904: red attempts 1, green attempts 0, fix attempts 0; "#,
+    me!(),
+    r#" fix rounds: ci 0, review 0
   red 1: codex (gpt-6.1-sol, effort medium); open since 2026-12-06T11:00:00.000Z
   phase red: attempts 1 (open 1); attempt time unknown for 0 of 0 attempts; cost unknown for 0 of 0 attempts; tokens none reported
-  locks orq recorded: none
+  locks "#,
+    me!(),
+    r#" recorded: none
   total: attempts 1 (open 1); attempt time unknown for 0 of 0 attempts; cost unknown for 0 of 0 attempts; tokens none reported
-  human minutes: not measured"#;
+  human minutes: not measured"#
+);
 
 const UNMEASURED: &[&str] = &[
     "human minutes: the journal records no person's action; the merge, a round run by hand and the time between runs have no row",
-    "sessions with no row: the review sessions shipcraft pr starts (orq runs shipcraft pr but writes no row for it), CI, and a RED, GREEN or fix run by hand, so their time, tokens and cost are in none of these sums",
-    "items delivered without orq run: they have no row and are not listed",
-    "rounds outside orq: a CI or review return handled by hand, and a shipcraft red run by hand (a new lock or --redo), write no row; shipcraft report counts review rounds per PR and redos per lock",
-    "a round that reached its cap: orq starts no session for it and writes no row",
-    "cost of attempts with no cost_usd: codex reports none, and orq keeps no price table; claude's cost_usd is claude's own estimate at list price, not a bill",
-    "tokens across agents, and tokens orq could not read: codex's input includes its cache reads and claude's does not, so the report sums tokens per agent only; a session that timed out, failed before its result or never started is recorded with 0 tokens, so a 0 may mean not reported",
+    concat!(
+        "sessions with no row: the review sessions shipcraft pr starts (",
+        me!(),
+        " runs shipcraft pr but writes no row for it), CI, and a RED, GREEN or fix run by hand, so their time, tokens and cost are in none of these sums"
+    ),
+    concat!(
+        "items delivered without ",
+        me!(),
+        " run: they have no row and are not listed"
+    ),
+    concat!(
+        "rounds outside ",
+        me!(),
+        ": a CI or review return handled by hand, and a shipcraft red run by hand (a new lock or --redo), write no row; shipcraft report counts review rounds per PR and redos per lock"
+    ),
+    concat!(
+        "a round that reached its cap: ",
+        me!(),
+        " starts no session for it and writes no row"
+    ),
+    concat!(
+        "cost of attempts with no cost_usd: codex reports none, and ",
+        me!(),
+        " keeps no price table; claude's cost_usd is claude's own estimate at list price, not a bill"
+    ),
+    concat!(
+        "tokens across agents, and tokens ",
+        me!(),
+        " could not read: codex's input includes its cache reads and claude's does not, so the report sums tokens per agent only; a session that timed out, failed before its result or never started is recorded with 0 tokens, so a 0 may mean not reported"
+    ),
     "lead time and finished items: the journal has no row for the PR, CI, review, the waits for them or the merge",
 ];
 
@@ -240,8 +322,18 @@ fn definitions_preserve_rows_and_first_seen_attempts() {
     assert_eq!(
         n.notices(),
         [
-            "orq: journal: skipped line 4 of /j/orq/journal.jsonl: not a row orq reads",
-            "orq: journal: skipped line 9 of /j/orq/journal.jsonl: not a row orq reads"
+            concat!(
+                me!(),
+                ": journal: skipped line 4 of /j/orq/journal.jsonl: not a row ",
+                me!(),
+                " reads"
+            ),
+            concat!(
+                me!(),
+                ": journal: skipped line 9 of /j/orq/journal.jsonl: not a row ",
+                me!(),
+                " reads"
+            )
         ]
     );
     assert_eq!(
@@ -555,8 +647,9 @@ fn filtering_keeps_notices_and_empty_journal_keeps_limits() {
     assert_eq!(
         n.to_string(),
         format!(
-            "orq report: journal /j/orq/journal.jsonl\norq report: items 1, attempts 1, skipped lines 4, 9\nitem 902:{block}\n{}",
-            suffix()
+            "{me} report: journal /j/orq/journal.jsonl\n{me} report: items 1, attempts 1, skipped lines 4, 9\nitem 902:{block}\n{}",
+            suffix(),
+            me = me!()
         )
     );
     let missing = Numbers::of(&e(), Some("90"));
@@ -569,8 +662,9 @@ fn filtering_keeps_notices_and_empty_journal_keeps_limits() {
     assert_eq!(
         empty.to_string(),
         format!(
-            "orq report: journal /j/orq/journal.jsonl\norq report: items 0, attempts 0, skipped lines none\n{}",
-            suffix()
+            "{me} report: journal /j/orq/journal.jsonl\n{me} report: items 0, attempts 0, skipped lines none\n{}",
+            suffix(),
+            me = me!()
         )
     );
 }
@@ -579,8 +673,9 @@ fn interrupted_and_open_only_text_reports_unknown_not_zero() {
     assert_eq!(
         Numbers::of(&b(), None).to_string(),
         format!(
-            "orq report: journal /j/orq/journal.jsonl\norq report: items 2, attempts 2, skipped lines none\n{BLOCKS_B}\n{}",
-            suffix()
+            "{me} report: journal /j/orq/journal.jsonl\n{me} report: items 2, attempts 2, skipped lines none\n{BLOCKS_B}\n{}",
+            suffix(),
+            me = me!()
         )
     );
 }
@@ -616,7 +711,7 @@ fn text_and_notices_drop_terminal_control_characters() {
     let text = n.to_string();
     assert_eq!(
         text.lines().next(),
-        Some("orq report: journal /j/orq/journal.jsonl")
+        Some(concat!(me!(), " report: journal /j/orq/journal.jsonl"))
     );
     assert!(text.lines().any(|s| s.starts_with("item 9[0m01: ")));
     assert!(
@@ -625,12 +720,17 @@ fn text_and_notices_drop_terminal_control_characters() {
     );
     assert!(
         text.lines()
-            .any(|s| s == "  locks orq recorded: .shipcraft/locks/ab.json")
+            .any(|s| s == concat!("  locks ", me!(), " recorded: .shipcraft/locks/ab.json"))
     );
     assert!(text.chars().all(|c| !c.is_control() || c == '\n'));
     assert_eq!(
         n.notices(),
-        ["orq: journal: skipped line 3 of /j/orq/journal.jsonl: not a row orq reads"]
+        [concat!(
+            me!(),
+            ": journal: skipped line 3 of /j/orq/journal.jsonl: not a row ",
+            me!(),
+            " reads"
+        )]
     );
 }
 
@@ -782,12 +882,16 @@ fn journal_numbers_reads_common_dir_and_passes_the_exact_filter() {
 #[test] // 6b: exact refusals and no reader call after git failure.
 fn journal_numbers_refusals_are_three_lines_and_stop_at_the_failed_port() {
     let detail = "/w is not the top folder of a git checkout: fatal: not a git repository (or any of the parent directories): .git";
-    let newer = "line 1 of /w/.git/orq/journal.jsonl was written by a newer orq (v 2)";
+    let newer = concat!(
+        "line 1 of /w/.git/orq/journal.jsonl was written by a newer ",
+        me!(),
+        " (v 2)"
+    );
     let cases = [
-        (Some(ToolError::Failed { what:"git rev-parse".into(),detail:detail.into() }),Ok(Some(e())),format!("orq refused: git rev-parse failed\nWhy: {detail}\nNext: give orq report the top folder of a git checkout, then run it again")),
-        (Some(ToolError::Missing { program:"git".into() }),Ok(Some(e())),"orq refused: git is not installed or not on PATH\nWhy: orq report finds the journal through git\nNext: install git or put it on PATH, then run orq report again".into()),
-        (None,Ok(None),"orq refused: no attempt journal at /w/.git/orq/journal.jsonl\nWhy: orq run writes the journal when it starts an item in this repository, and no orq run has started one here\nNext: start an item with orq run, then run orq report /w again".into()),
-        (None,Err(ToolError::Failed { what:"journal".into(),detail:newer.into() }),format!("orq refused: the attempt journal cannot be read\nWhy: {newer}\nNext: run the orq that wrote it, or fix what the Why line names, then run orq report again")),
+        (Some(ToolError::Failed { what:"git rev-parse".into(),detail:detail.into() }),Ok(Some(e())),format!("{me} refused: git rev-parse failed\nWhy: {detail}\nNext: give {me} report the top folder of a git checkout, then run it again", me = me!())),
+        (Some(ToolError::Missing { program:"git".into() }),Ok(Some(e())),concat!(me!(), " refused: git is not installed or not on PATH\nWhy: ", me!(), " report finds the journal through git\nNext: install git or put it on PATH, then run ", me!(), " report again").into()),
+        (None,Ok(None),concat!(me!(), " refused: no attempt journal at /w/.git/orq/journal.jsonl\nWhy: ", me!(), " run writes the journal when it starts an item in this repository, and no ", me!(), " run has started one here\nNext: start an item with ", me!(), " run, then run ", me!(), " report /w again").into()),
+        (None,Err(ToolError::Failed { what:"journal".into(),detail:newer.into() }),format!("{me} refused: the attempt journal cannot be read\nWhy: {newer}\nNext: run the {me} that wrote it, or fix what the Why line names, then run {me} report again", me = me!())),
     ];
     for (error, result, want) in cases {
         let git_failed = error.is_some();
@@ -812,7 +916,12 @@ fn journal_numbers_unknown_item_and_empty_journal_boundaries() {
             journal_numbers("/w", Some(id), &d, &r)
                 .unwrap_err()
                 .to_string(),
-            "orq refused: no attempt of item 17 in /j/orq/journal.jsonl\nWhy: the journal holds attempts of items 901, 902\nNext: give an item id as the journal writes it, or start that item with orq run"
+            concat!(
+                me!(),
+                " refused: no attempt of item 17 in /j/orq/journal.jsonl\nWhy: the journal holds attempts of items 901, 902\nNext: give an item id as the journal writes it, or start that item with ",
+                me!(),
+                " run"
+            )
         );
     }
     let read = JournalRead::new("/j/orq/journal.jsonl", vec![], vec![]);
@@ -821,7 +930,12 @@ fn journal_numbers_unknown_item_and_empty_journal_boundaries() {
         journal_numbers("/w", Some("901"), &d, &r)
             .unwrap_err()
             .to_string(),
-        "orq refused: no attempt of item 901 in /j/orq/journal.jsonl\nWhy: the journal holds no attempt\nNext: give an item id as the journal writes it, or start that item with orq run"
+        concat!(
+            me!(),
+            " refused: no attempt of item 901 in /j/orq/journal.jsonl\nWhy: the journal holds no attempt\nNext: give an item id as the journal writes it, or start that item with ",
+            me!(),
+            " run"
+        )
     );
     assert_eq!(
         journal_numbers("/w", None, &d, &r),

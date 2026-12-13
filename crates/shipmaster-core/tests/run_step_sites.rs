@@ -1,3 +1,5 @@
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use std::path::Path;
 fn sources() -> Vec<(String, String)> {
     fn visit(root: &Path, dir: &Path, out: &mut Vec<(String, String)>) {
@@ -32,13 +34,20 @@ fn only_run_event_spells_the_step_lines() {
         if name == "run_event.rs" {
             continue;
         }
-        let source = source.replace(r#"starts_with("orq: waiting for your merge of PR #")"#, "");
+        let source = source.replace(
+            concat!(
+                r#"starts_with(""#,
+                me!(),
+                r#": waiting for your merge of PR #")"#
+            ),
+            "",
+        );
         for (index, line) in source.lines().enumerate() {
             if [
-                r#""orq: red started: "#,
-                r#""orq: repair red started: "#,
-                r#""orq: draft: waiting for the draft session""#,
-                r#""orq: waiting for your merge of PR #"#,
+                concat!(r#"""#, me!(), r#": red started: "#),
+                concat!(r#"""#, me!(), r#": repair red started: "#),
+                concat!(r#"""#, me!(), r#": draft: waiting for the draft session""#),
+                concat!(r#"""#, me!(), r#": waiting for your merge of PR #"#),
             ]
             .iter()
             .any(|text| line.contains(text))

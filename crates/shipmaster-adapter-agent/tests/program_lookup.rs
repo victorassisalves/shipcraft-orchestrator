@@ -1,3 +1,5 @@
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 #[allow(dead_code)]
 #[path = "fixtures/support.rs"]
 mod support;
@@ -76,7 +78,11 @@ fn child(name: &str, root: &Path, cwd: &Path, path: Option<&str>) {
         String::from_utf8_lossy(&output.stdout).contains("1 passed"),
         "the exact child test must actually run: {output:?}"
     );
-    assert!(!ran(root).contains("DECOY"), "orq searched its own PATH");
+    assert!(
+        !ran(root).contains("DECOY"),
+        "{me} searched its own PATH",
+        me = me!()
+    );
 }
 
 #[test]

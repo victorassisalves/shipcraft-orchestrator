@@ -1,4 +1,6 @@
 //! Item 042, criterion 5: discarded slot files unlock before close, including at fork.
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_adapter_journal::SlotFiles;
 use shipmaster_core::{LiveSession, SessionProbe, SlotKind, Slots, ToolError};
 use std::fs::{self, OpenOptions, TryLockError};
@@ -119,8 +121,9 @@ fn check_discarded(c: &Case, malformed: bool) {
     let expected = ToolError::Failed {
         what: "slot".into(),
         detail: format!(
-            "cannot read {}: not a slot holder orq wrote; empty it once no orq run holds it",
-            p.display()
+            "cannot read {}: not a slot holder {me} wrote; empty it once no {me} run holds it",
+            p.display(),
+            me = me!()
         ),
     };
     let mut spawner = Spawner::new();

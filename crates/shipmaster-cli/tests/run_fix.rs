@@ -1,4 +1,6 @@
 #![allow(dead_code)] // Locked resume helpers copied unchanged for process isolation.
+include!("fixtures/me.rs");
+
 #[allow(dead_code)]
 #[path = "fixtures/run_support.rs"]
 mod support;
@@ -18,7 +20,7 @@ mod mechanical {
     use std::fs;
     use std::path::Path;
     use std::process::{Command, Output};
-    pub(super) const BIN: &str = env!("CARGO_BIN_EXE_orq");
+    pub(super) const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
     pub(super) const ITEM: &str = "docs/items/item-901-readme-word.md";
     pub(super) const BRANCH: &str = "item/901-readme-word";
     pub(super) const LOCK: &str = ".shipcraft/locks/66a3beb6a1da.json";
@@ -237,29 +239,33 @@ esac
     }
     pub(super) fn prefix() -> Vec<String> {
         vec![
-            format!("orq: item 901: {TITLE}"),
-            format!("orq: branch {BRANCH} created from main"),
-            "orq: mechanical lane: no RED and no lock; the green session makes the change".into(),
-            "orq: green started: claude".into(),
-            "orq: green ended: exit 0".into(),
+            format!("{me}: item 901: {TITLE}", me = me!()),
+            format!("{me}: branch {BRANCH} created from main", me = me!()),
+            concat!(
+                me!(),
+                ": mechanical lane: no RED and no lock; the green session makes the change"
+            )
+            .into(),
+            concat!(me!(), ": green started: claude").into(),
+            concat!(me!(), ": green ended: exit 0").into(),
         ]
     }
     pub(super) fn expected(c: &Case, files: bool) -> Vec<String> {
         let g = c.git(&["rev-parse", "HEAD"]);
         let mut p = prefix();
         if files {
-            p[3] = "orq: green started: codex (gpt-6.1-sol, effort medium)".into();
-            p.push("orq: commit: chore: mechanical change for item 901".into());
+            p[3] = concat!(me!(), ": green started: codex (gpt-6.1-sol, effort medium)").into();
+            p.push(concat!(me!(), ": commit: chore: mechanical change for item 901").into());
         }
         p.extend([
-        "orq: green committed: mechanical change, no lock".into(),
-        format!("orq: shipcraft pr started: chore: item 901, {TITLE}"),
-        "orq: shipcraft pr ended: exit 0".into(),
-        format!("orq: pr #13 {U} at {g}"),
-        format!("orq: ci passed at {g}: on this machine: CI passed"),
-        format!("orq: review approved at {g}: on this machine: APPROVE, Blocking 0 (codex)"),
-        format!("orq: waiting for your merge of PR #13 (shipcraft merge 13, or the button on {U}); orq never merges"),
-        format!("orq: merged {M}"),"orq: done: item 901".into(),
+        concat!(me!(), ": green committed: mechanical change, no lock").into(),
+        format!("{me}: shipcraft pr started: chore: item 901, {TITLE}", me = me!()),
+        concat!(me!(), ": shipcraft pr ended: exit 0").into(),
+        format!("{me}: pr #13 {U} at {g}", me = me!()),
+        format!("{me}: ci passed at {g}: on this machine: CI passed", me = me!()),
+        format!("{me}: review approved at {g}: on this machine: APPROVE, Blocking 0 (codex)", me = me!()),
+        format!("{me}: waiting for your merge of PR #13 (shipcraft merge 13, or the button on {U}); {me} never merges", me = me!()),
+        format!("{me}: merged {M}", me = me!()),concat!(me!(), ": done: item 901").into(),
     ]);
         p
     }
@@ -270,7 +276,8 @@ esac
     }
     pub(super) fn lane_next() -> String {
         format!(
-            "Next: set aside the session's files (git stash push --include-untracked), then git switch main && git branch -D {BRANCH}, move the item to the behavior lane (drop its Lane: mechanical line, add a ## Frozen interface section, commit it on main) and run orq run again"
+            "Next: set aside the session's files (git stash push --include-untracked), then git switch main && git branch -D {BRANCH}, move the item to the behavior lane (drop its Lane: mechanical line, add a ## Frozen interface section, commit it on main) and run {me} run again",
+            me = me!()
         )
     }
     pub(super) fn success(c: &Case, files: bool) {
@@ -310,7 +317,7 @@ mod behavior {
     use std::fs;
     use std::path::Path;
     use std::process::{Command, Output};
-    pub(super) const BIN: &str = env!("CARGO_BIN_EXE_orq");
+    pub(super) const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
     pub(super) const ITEM: &str = "docs/items/item-002-rounds-and-sha.md";
     pub(super) const BRANCH: &str = "item/002-rounds-and-sha";
     pub(super) const LOCK: &str = ".shipcraft/locks/66a3beb6a1da.json";
@@ -536,32 +543,42 @@ esac
     }
     pub(super) fn base_lines() -> Vec<String> {
         vec![
-            format!("orq: item 002: {TITLE}"),
-            format!("orq: branch {BRANCH} created from main"),
-            "orq: red started: codex (gpt-6.1-sol, effort medium)".into(),
-            "orq: red ended: exit 0".into(),
-            format!("orq: shipcraft red: locked {LOCK}"),
-            "orq: commit: test: RED for item 002".into(),
-            format!("orq: red committed: lock {LOCK}"),
-            "orq: green started: claude".into(),
-            "orq: green ended: exit 0".into(),
-            format!("orq: green committed: lock {LOCK} closed"),
-            format!("orq: shipcraft pr started: feat: item 002, {TITLE}"),
+            format!("{me}: item 002: {TITLE}", me = me!()),
+            format!("{me}: branch {BRANCH} created from main", me = me!()),
+            concat!(me!(), ": red started: codex (gpt-6.1-sol, effort medium)").into(),
+            concat!(me!(), ": red ended: exit 0").into(),
+            format!("{me}: shipcraft red: locked {LOCK}", me = me!()),
+            concat!(me!(), ": commit: test: RED for item 002").into(),
+            format!("{me}: red committed: lock {LOCK}", me = me!()),
+            concat!(me!(), ": green started: claude").into(),
+            concat!(me!(), ": green ended: exit 0").into(),
+            format!("{me}: green committed: lock {LOCK} closed", me = me!()),
+            format!(
+                "{me}: shipcraft pr started: feat: item 002, {TITLE}",
+                me = me!()
+            ),
         ]
     }
     pub(super) fn waiting() -> String {
         format!(
-            "orq: waiting for your merge of PR #13 (shipcraft merge 13, or the button on {U}); orq never merges"
+            "{me}: waiting for your merge of PR #13 (shipcraft merge 13, or the button on {U}); {me} never merges",
+            me = me!()
         )
     }
     pub(super) fn approved(c: &Case) -> Vec<String> {
         let g = c.git(&["rev-parse", "HEAD"]);
         let mut p = base_lines();
         p.extend([
-            "orq: shipcraft pr ended: exit 0".into(),
-            format!("orq: pr #13 {U} at {g}"),
-            format!("orq: ci passed at {g}: on this machine: CI passed"),
-            format!("orq: review approved at {g}: on this machine: APPROVE, Blocking 0 (codex)"),
+            concat!(me!(), ": shipcraft pr ended: exit 0").into(),
+            format!("{me}: pr #13 {U} at {g}", me = me!()),
+            format!(
+                "{me}: ci passed at {g}: on this machine: CI passed",
+                me = me!()
+            ),
+            format!(
+                "{me}: review approved at {g}: on this machine: APPROVE, Blocking 0 (codex)",
+                me = me!()
+            ),
             waiting(),
         ]);
         p
@@ -627,9 +644,9 @@ impl<'a> Guard<'a> {
         }
     }
     fn running(&mut self, label: &str) {
-        if let Some(status) = self.child.try_wait().expect("try_wait orq") {
+        if let Some(status) = self.child.try_wait().expect(concat!("try_wait ", me!())) {
             self.reaped = true;
-            panic!("{label}: orq exited early: {status}");
+            panic!("{label}: {me} exited early: {status}", me = me!());
         }
     }
     fn ready(&mut self, name: &str) -> u32 {
@@ -656,11 +673,11 @@ impl<'a> Guard<'a> {
     fn finish(&mut self) -> Output {
         let deadline = Instant::now() + Duration::from_secs(15);
         let status = loop {
-            if let Some(status) = self.child.try_wait().expect("try_wait orq") {
+            if let Some(status) = self.child.try_wait().expect(concat!("try_wait ", me!())) {
                 self.reaped = true;
                 break status;
             }
-            assert!(Instant::now() < deadline, "orq exit deadline");
+            assert!(Instant::now() < deadline, "{me} exit deadline", me = me!());
             thread::sleep(Duration::from_millis(50));
         };
         Output {
@@ -938,43 +955,59 @@ fn pr_count(c: &Case) -> usize {
 fn prefix_to_round(g: &str, reason: &str) -> Vec<String> {
     let mut p = behavior::base_lines();
     p.extend([
-        "orq: shipcraft pr ended: refused".into(),
-        format!("orq: pr #13 {U} at {g}"),
+        concat!(me!(), ": shipcraft pr ended: refused").into(),
+        format!("{me}: pr #13 {U} at {g}", me = me!()),
     ]);
     if reason == "review" {
-        p.push(format!("orq: ci passed at {g}: on this machine: CI passed"));
+        p.push(format!(
+            "{me}: ci passed at {g}: on this machine: CI passed",
+            me = me!()
+        ));
     }
-    p.push("orq: shipcraft pr refused:".into());
+    p.push(concat!(me!(), ": shipcraft pr refused:").into());
     p.extend(
         if reason == "ci" { CI_REFUSAL } else { C }
             .lines()
-            .map(|s| format!("orq: > {s}")),
+            .map(|s| format!("{me}: > {s}", me = me!())),
     );
     p.push(format!(
-        "orq: {} at {g}: {} (round 1 of 2)",
+        "{me}: {} at {g}: {} (round 1 of 2)",
         if reason == "ci" {
             "ci failed"
         } else {
             "review requested changes"
         },
-        if reason == "ci" { CI_DESC } else { REVIEW_DESC }
+        if reason == "ci" { CI_DESC } else { REVIEW_DESC },
+        me = me!()
     ));
     p
 }
 fn review_success(g: &str, f: &str) -> Vec<String> {
     let mut p = prefix_to_round(g, "review");
     p.extend([
-        format!("orq: fix started: claude (review round 1 of 2) at {g}"),
-        "orq: fix ended: exit 0".into(),
-        format!("orq: fix committed at {f}"),
-        format!("orq: shipcraft pr started: feat: item 002, {TITLE}"),
-        "orq: shipcraft pr ended: exit 0".into(),
-        format!("orq: pr #13 {U} at {f}"),
-        format!("orq: ci passed at {f}: on this machine: CI passed"),
-        format!("orq: review approved at {f}: on this machine: APPROVE, Blocking 0 (codex)"),
+        format!(
+            "{me}: fix started: claude (review round 1 of 2) at {g}",
+            me = me!()
+        ),
+        concat!(me!(), ": fix ended: exit 0").into(),
+        format!("{me}: fix committed at {f}", me = me!()),
+        format!(
+            "{me}: shipcraft pr started: feat: item 002, {TITLE}",
+            me = me!()
+        ),
+        concat!(me!(), ": shipcraft pr ended: exit 0").into(),
+        format!("{me}: pr #13 {U} at {f}", me = me!()),
+        format!(
+            "{me}: ci passed at {f}: on this machine: CI passed",
+            me = me!()
+        ),
+        format!(
+            "{me}: review approved at {f}: on this machine: APPROVE, Blocking 0 (codex)",
+            me = me!()
+        ),
         behavior::waiting(),
-        format!("orq: merged {M}"),
-        "orq: done: item 002".into(),
+        format!("{me}: merged {M}", me = me!()),
+        concat!(me!(), ": done: item 002").into(),
     ]);
     p
 }
@@ -990,7 +1023,8 @@ fn fix_end_json(at: &Value, result: &str, f: Option<&str>, interrupted: bool) ->
 }
 fn ci_cap(f: &str) -> String {
     format!(
-        "orq refused: item 002 reached its CI round cap on PR #13 (2 failures in a row)\nWhy: shipcraft/ci is failure at {f}: {CI_DESC}; orq starts no fix session past the cap, and the item waits for a person\nNext: read Shipcraft's CI log (shipcraft/output/ci.log in this checkout's git dir) and fix the failure on {BRANCH} as AGENTS.md says, then run shipcraft pr on {BRANCH} and merge it yourself with shipcraft merge 13\n"
+        "{me} refused: item 002 reached its CI round cap on PR #13 (2 failures in a row)\nWhy: shipcraft/ci is failure at {f}: {CI_DESC}; {me} starts no fix session past the cap, and the item waits for a person\nNext: read Shipcraft's CI log (shipcraft/output/ci.log in this checkout's git dir) and fix the failure on {BRANCH} as AGENTS.md says, then run shipcraft pr on {BRANCH} and merge it yourself with shipcraft merge 13\n",
+        me = me!()
     )
 }
 #[test] // criterion 23
@@ -1035,24 +1069,37 @@ fn ci_cap_stops_after_one_fix_and_repeated_resume_spends_no_session() {
     let (g, f) = heads(&c);
     let mut p = prefix_to_round(&g, "ci");
     p.extend([
-        format!("orq: fix started: claude (ci round 1 of 2) at {g}"),
-        "orq: fix ended: exit 0".into(),
-        format!("orq: fix committed at {f}"),
-        format!("orq: shipcraft pr started: feat: item 002, {TITLE}"),
-        "orq: shipcraft pr ended: refused".into(),
-        format!("orq: pr #13 {U} at {f}"),
-        "orq: shipcraft pr refused:".into(),
+        format!(
+            "{me}: fix started: claude (ci round 1 of 2) at {g}",
+            me = me!()
+        ),
+        concat!(me!(), ": fix ended: exit 0").into(),
+        format!("{me}: fix committed at {f}", me = me!()),
+        format!(
+            "{me}: shipcraft pr started: feat: item 002, {TITLE}",
+            me = me!()
+        ),
+        concat!(me!(), ": shipcraft pr ended: refused").into(),
+        format!("{me}: pr #13 {U} at {f}", me = me!()),
+        concat!(me!(), ": shipcraft pr refused:").into(),
     ]);
-    p.extend(CI_REFUSAL.lines().map(|s| format!("orq: > {s}")));
-    p.push(format!("orq: ci failed at {f}: {CI_DESC} (round 2 of 2)"));
+    p.extend(
+        CI_REFUSAL
+            .lines()
+            .map(|s| format!("{me}: > {s}", me = me!())),
+    );
+    p.push(format!(
+        "{me}: ci failed at {f}: {CI_DESC} (round 2 of 2)",
+        me = me!()
+    ));
     assert_eq!(text(&out.stdout), behavior::lines(&p));
     assert_eq!(text(&out.stderr), ci_cap(&f));
     let prompt = read(&c, "claude.fix-prompt.1");
     assert!(prompt.contains("Failing cases in Shipcraft's run record: t::a"));
     assert!(prompt.contains(&format!(
-        "Shipcraft's CI log: {}/.git/shipcraft/output/ci.log (read it there; orq does not copy it)",
+        "Shipcraft's CI log: {}/.git/shipcraft/output/ci.log (read it there; {me} does not copy it)",
         c.project.display()
-    )));
+    , me = me!())));
     assert!(!prompt.contains("SECRET_TOKEN"));
     assert_eq!(read(&c, "claude.runs"), "run\nrun\n");
     let rows = read_rows(&c);
@@ -1065,10 +1112,13 @@ fn ci_cap_stops_after_one_fix_and_repeated_resume_spends_no_session() {
     assert_eq!(
         text(&out.stdout),
         behavior::lines(&[
-            format!("orq: item 002: {TITLE}"),
-            format!("orq: resuming item 002 at pr on {BRANCH}"),
-            format!("orq: pr #13 {U} at {f}"),
-            format!("orq: ci failed at {f}: {CI_DESC} (round 2 of 2)")
+            format!("{me}: item 002: {TITLE}", me = me!()),
+            format!("{me}: resuming item 002 at pr on {BRANCH}", me = me!()),
+            format!("{me}: pr #13 {U} at {f}", me = me!()),
+            format!(
+                "{me}: ci failed at {f}: {CI_DESC} (round 2 of 2)",
+                me = me!()
+            )
         ])
     );
     assert_eq!(text(&out.stderr), ci_cap(&f));
@@ -1086,7 +1136,8 @@ fn fix_touching_test_refuses_without_reverting_either_commit_or_repeating_pr() {
     assert_eq!(
         text(&out.stderr),
         format!(
-            "orq refused: the fix session changed protected paths on {BRANCH}: crates/demo/tests/red case.rs\nWhy: a fix changes no test file (the test globs of .shipcraft.toml), no file its test_command or check names, no .shipcraft.toml and nothing under .shipcraft/; with no open lock, Shipcraft's hook allows it, so orq checks it (committed after {g})\nNext: set the fix aside (git stash push --include-untracked, then git reset --keep {g} on {BRANCH}; orq pushed nothing after PR #13's head) or undo its changes to those paths in a new commit; never run shipcraft pr while they are on {BRANCH}; then finish the fix by hand, run shipcraft pr on {BRANCH} and merge it yourself with shipcraft merge 13\n"
+            "{me} refused: the fix session changed protected paths on {BRANCH}: crates/demo/tests/red case.rs\nWhy: a fix changes no test file (the test globs of .shipcraft.toml), no file its test_command or check names, no .shipcraft.toml and nothing under .shipcraft/; with no open lock, Shipcraft's hook allows it, so {me} checks it (committed after {g})\nNext: set the fix aside (git stash push --include-untracked, then git reset --keep {g} on {BRANCH}; {me} pushed nothing after PR #13's head) or undo its changes to those paths in a new commit; never run shipcraft pr while they are on {BRANCH}; then finish the fix by hand, run shipcraft pr on {BRANCH} and merge it yourself with shipcraft merge 13\n",
+            me = me!()
         )
     );
     assert_eq!(pr_count(&c), 1);
@@ -1125,13 +1176,15 @@ fn signals_during_fix_and_second_pr_preserve_phase_and_known_pr() {
         if mode == "fix-signal" {
             let mut p = prefix_to_round(&g, "review");
             p.push(format!(
-                "orq: fix started: claude (review round 1 of 2) at {g}"
+                "{me}: fix started: claude (review round 1 of 2) at {g}",
+                me = me!()
             ));
             assert_eq!(text(&out.stdout), behavior::lines(&p));
             assert_eq!(
                 text(&out.stderr),
                 format!(
-                    "orq refused: orq run was interrupted\nWhy: orq got SIGINT during the fix session (claude) for PR #13 and stopped that session's process group\nNext: PR #13 stays open at {U}; the fix is not pushed: set its files aside with git stash push --include-untracked and, if git log {g}..HEAD lists commits, drop them with git reset --keep {g}, then run orq run again; or check git diff --name-only {g} HEAD for test files, .shipcraft.toml and .shipcraft/, finish the fix by hand, run shipcraft pr on {BRANCH} and merge it yourself with shipcraft merge 13\n"
+                    "{me} refused: {me} run was interrupted\nWhy: {me} got SIGINT during the fix session (claude) for PR #13 and stopped that session's process group\nNext: PR #13 stays open at {U}; the fix is not pushed: set its files aside with git stash push --include-untracked and, if git log {g}..HEAD lists commits, drop them with git reset --keep {g}, then run {me} run again; or check git diff --name-only {g} HEAD for test files, .shipcraft.toml and .shipcraft/, finish the fix by hand, run shipcraft pr on {BRANCH} and merge it yourself with shipcraft merge 13\n",
+                    me = me!()
                 )
             );
             assert_eq!(

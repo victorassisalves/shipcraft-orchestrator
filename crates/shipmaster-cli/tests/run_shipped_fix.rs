@@ -1,3 +1,5 @@
+include!("fixtures/me.rs");
+
 #[allow(dead_code)]
 #[path = "fixtures/run_support.rs"]
 mod support;
@@ -5,7 +7,7 @@ use std::fs;
 use std::path::Path;
 use std::process::Output;
 use support::*;
-const BIN: &str = env!("CARGO_BIN_EXE_orq");
+const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
 const ITEM: &str = "docs/items/item-002-rounds-and-sha.md";
 const BRANCH: &str = "item/002-rounds-and-sha";
 const LOCK: &str = ".shipcraft/locks/66a3beb6a1da.json";
@@ -103,28 +105,33 @@ fn invoke(c: &Case, args: &[&str]) -> Output {
 }
 fn expected(agent: &str) -> String {
     let mut lines = vec![
-        "orq: item 002: CI and review rounds, tied to the commit SHA (0.1 Pilot)".into(),
-        format!("orq: branch {BRANCH} created from main"),
+        concat!(
+            me!(),
+            ": item 002: CI and review rounds, tied to the commit SHA (0.1 Pilot)"
+        )
+        .into(),
+        format!("{me}: branch {BRANCH} created from main", me = me!()),
         format!(
-            "orq: red started: {}",
+            "{me}: red started: {}",
             if agent == "codex" {
                 "codex (gpt-6.1-sol, effort medium)"
             } else {
                 "claude"
-            }
+            },
+            me = me!()
         ),
-        "orq: red ended: exit 0".into(),
+        concat!(me!(), ": red ended: exit 0").into(),
     ];
     if agent == "codex" {
         lines.extend([
-            format!("orq: shipcraft red: locked {LOCK}"),
-            "orq: commit: test: RED for item 002".into(),
+            format!("{me}: shipcraft red: locked {LOCK}", me = me!()),
+            concat!(me!(), ": commit: test: RED for item 002").into(),
         ]);
     }
     lines.extend([
-        format!("orq: red committed: lock {LOCK}"),
-        "orq: green started: claude".into(),
-        "orq: green ended: exit 97".into(),
+        format!("{me}: red committed: lock {LOCK}", me = me!()),
+        concat!(me!(), ": green started: claude").into(),
+        concat!(me!(), ": green ended: exit 97").into(),
     ]);
     format!("{}\n", lines.join("\n"))
 }
@@ -134,13 +141,15 @@ const PATH: &str = ITEM;
 const CMD: &str = "shipcraft red --fix --reported-at 2026-12-08T10:00-03:00 --fixes-release v0.1.0";
 fn line(cmd: &str) -> String {
     format!(
-        "This item fixes behavior a release already shipped, so its lock must record that: lock it with exactly `{cmd}`, never with plain `shipcraft red`, or leave the tests and stubs uncommitted with no lock, and orq runs that command and commits them. If Shipcraft refuses that command, do not change its arguments or the item file: leave the tests and stubs uncommitted with no lock, and say why."
+        "This item fixes behavior a release already shipped, so its lock must record that: lock it with exactly `{cmd}`, never with plain `shipcraft red`, or leave the tests and stubs uncommitted with no lock, and {me} runs that command and commits them. If Shipcraft refuses that command, do not change its arguments or the item file: leave the tests and stubs uncommitted with no lock, and say why.",
+        me = me!()
     )
 }
 
 fn missing_tag() -> String {
     format!(
-        "orq refused: item 002 names release v0.1.0 in its Fixes release: line, and this clone has no tag v0.1.0\nWhy: the lock records that release, and a release with no tag in this clone is a typo or a tag not fetched yet\nNext: fetch the project's tags (git fetch --tags), or write in the Fixes release: line of {PATH} the tag of the release that shipped the defect, or unknown, and commit it on main, then run again"
+        "{me} refused: item 002 names release v0.1.0 in its Fixes release: line, and this clone has no tag v0.1.0\nWhy: the lock records that release, and a release with no tag in this clone is a typo or a tag not fetched yet\nNext: fetch the project's tags (git fetch --tags), or write in the Fixes release: line of {PATH} the tag of the release that shipped the defect, or unknown, and commit it on main, then run again",
+        me = me!()
     )
 }
 fn d2(n: usize, v: &str) -> String {
@@ -176,13 +185,16 @@ fn binary_locks_fix_and_exposes_command_in_prompt_progress_and_plan() {
     assert_eq!(o.status.code(), Some(1), "{o:?}");
     assert_eq!(
         text(&o.stderr).lines().next(),
-        Some("orq refused: the green session changed nothing (claude, exit 97)")
+        Some(concat!(
+            me!(),
+            " refused: the green session changed nothing (claude, exit 97)"
+        ))
     );
     assert_eq!(
         text(&o.stdout),
         expected("codex").replace(
-            &format!("orq: shipcraft red: locked {LOCK}"),
-            &format!("orq: {CMD}: locked {LOCK}")
+            &format!("{me}: shipcraft red: locked {LOCK}", me = me!()),
+            &format!("{me}: {CMD}: locked {LOCK}", me = me!())
         )
     );
     assert_eq!(
@@ -216,7 +228,8 @@ fn binary_locks_fix_and_exposes_command_in_prompt_progress_and_plan() {
     );
     assert_eq!(o.status.code(), Some(0), "{o:?}");
     assert!(text(&o.stdout).contains(&format!(
-        "orq: lane behavior\norq: fixes a shipped release: {CMD}\norq: red: "
+        "{me}: lane behavior\n{me}: fixes a shipped release: {CMD}\n{me}: red: ",
+        me = me!()
     )));
 }
 #[test] // 16
@@ -236,8 +249,9 @@ fn binary_refuses_missing_tag_and_invalid_time_before_branch_or_session() {
         assert_eq!(o.status.code(), Some(1), "{o:?}");
         let want = if invalid_time {
             format!(
-                "orq refused: item file {ITEM} cannot be read\nWhy: {}\nNext: fix the item file and run again",
-                d2(3, "2026-02-30T10:00-03:00")
+                "{me} refused: item file {ITEM} cannot be read\nWhy: {}\nNext: fix the item file and run again",
+                d2(3, "2026-02-30T10:00-03:00"),
+                me = me!()
             )
         } else {
             missing_tag()
@@ -291,9 +305,10 @@ esac"#,
     assert_eq!(
         text(&o.stderr),
         format!(
-            "orq refused: shipcraft red --fix failed\nWhy: exited with 2; stderr: {}\n{}\n",
+            "{me} refused: shipcraft red --fix failed\nWhy: exited with 2; stderr: {}\n{}\n",
             TAGERR.lines().collect::<Vec<_>>().join(" "),
-            recovery()
+            recovery(),
+            me = me!()
         )
     );
     assert_eq!(c.git(&["branch", "--show-current"]), BRANCH);

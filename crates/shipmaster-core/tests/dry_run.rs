@@ -1,3 +1,5 @@
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_core::{
     ItemError, ItemSource, ItemSpec, Lane, Plan, ProjectStatus, Refusal, Role, Roles,
     ShipcraftRead, ToolError, dry_run,
@@ -80,8 +82,11 @@ fn refused(result: Result<Plan, Refusal>, first: &str, why: Option<&str>) {
     assert!(result.is_err(), "expected refusal");
     let refusal = result.unwrap_err();
     assert_eq!(refusal.text().lines().next(), Some(first));
-    assert_eq!(refusal.by(), "orq");
-    assert_eq!(refusal.what(), first.strip_prefix("orq refused: ").unwrap());
+    assert_eq!(refusal.by(), me!());
+    assert_eq!(
+        refusal.what(),
+        first.strip_prefix(concat!(me!(), " refused: ")).unwrap()
+    );
     assert_eq!(refusal.to_string(), refusal.text());
     if let Some(detail) = why {
         assert!(refusal.text().contains(&format!("\nWhy: {detail}\n")));
@@ -103,13 +108,13 @@ fn behavior_plan_uses_live_roles_and_ordered_lines() {
     ordered(
         &text,
         &[
-            "orq: item 002: A title",
-            "orq: project project, branch main, open locks: none",
-            "orq: lane behavior",
-            "orq: red: codex (gpt-6.1-sol, effort medium)",
-            "orq: green: claude",
-            "orq: review: codex (gpt-6.1-sol, effort medium)",
-            "orq: dry run: no session started",
+            concat!(me!(), ": item 002: A title"),
+            concat!(me!(), ": project project, branch main, open locks: none"),
+            concat!(me!(), ": lane behavior"),
+            concat!(me!(), ": red: codex (gpt-6.1-sol, effort medium)"),
+            concat!(me!(), ": green: claude"),
+            concat!(me!(), ": review: codex (gpt-6.1-sol, effort medium)"),
+            concat!(me!(), ": dry run: no session started"),
         ],
     );
     assert!(!text.ends_with('\n'));
@@ -128,9 +133,9 @@ fn mechanical_plan_needs_neither_red_nor_interface() {
     ordered(
         &plan.to_string(),
         &[
-            "orq: lane mechanical",
-            "orq: red: skipped (mechanical lane)",
-            "orq: green: claude",
+            concat!(me!(), ": lane mechanical"),
+            concat!(me!(), ": red: skipped (mechanical lane)"),
+            concat!(me!(), ": green: claude"),
         ],
     );
 }
@@ -148,12 +153,18 @@ fn mechanical_plan_skips_configured_red_and_shows_locks_and_review_default() {
     ordered(
         &plan.to_string(),
         &[
-            "orq: project project, branch topic, open locks: a.json, b.json",
-            "orq: lane mechanical",
-            "orq: red: skipped (mechanical lane)",
-            "orq: green: claude",
-            "orq: review: not set in .shipcraft.toml (Shipcraft's default applies)",
-            "orq: dry run: no session started",
+            concat!(
+                me!(),
+                ": project project, branch topic, open locks: a.json, b.json"
+            ),
+            concat!(me!(), ": lane mechanical"),
+            concat!(me!(), ": red: skipped (mechanical lane)"),
+            concat!(me!(), ": green: claude"),
+            concat!(
+                me!(),
+                ": review: not set in .shipcraft.toml (Shipcraft's default applies)"
+            ),
+            concat!(me!(), ": dry run: no session started"),
         ],
     );
 }
@@ -167,7 +178,10 @@ fn non_shipcraft_project_stops_before_status_and_item() {
     source.result = Err(ItemError::NotFound { item: "002".into() });
     refused(
         run(&ship, &source),
-        "orq refused: project does not use Shipcraft (no .shipcraft.toml)",
+        concat!(
+            me!(),
+            " refused: project does not use Shipcraft (no .shipcraft.toml)"
+        ),
         None,
     );
     assert_eq!(*ship.calls.borrow(), ["roles"]);
@@ -200,7 +214,10 @@ fn missing_program_from_either_read_becomes_orq_refusal() {
             }
             refused(
                 run(&ship, &source),
-                &format!("orq refused: {program} is not installed or not on PATH"),
+                &format!(
+                    "{me} refused: {program} is not installed or not on PATH",
+                    me = me!()
+                ),
                 None,
             );
             assert_eq!(
@@ -234,7 +251,7 @@ fn failed_read_preserves_what_and_detail_and_stops() {
         }
         refused(
             run(&ship, &source),
-            &format!("orq refused: {what} failed"),
+            &format!("{me} refused: {what} failed", me = me!()),
             Some("sample detail"),
         );
         assert_eq!(
@@ -263,7 +280,10 @@ fn lane_required_roles_are_checked_in_order() {
         source.result = Ok(ItemSpec::new("002", "A title", lane, None));
         refused(
             run(&ship, &source),
-            &format!("orq refused: no {phase} role in .shipcraft.toml [roles]"),
+            &format!(
+                "{me} refused: no {phase} role in .shipcraft.toml [roles]",
+                me = me!()
+            ),
             None,
         );
         assert_eq!(*ship.calls.borrow(), ["roles", "status", "load"]);
@@ -276,7 +296,7 @@ fn behavior_requires_a_nonblank_frozen_interface() {
         source.result = Ok(ItemSpec::new("002", "A title", Lane::Behavior, interface));
         refused(
             run(&ship, &source),
-            "orq refused: item 002 has no frozen interface",
+            concat!(me!(), " refused: item 002 has no frozen interface"),
             None,
         );
     }
@@ -286,7 +306,7 @@ fn item_errors_become_refusals_before_role_checks() {
     for (error, first, why) in [
         (
             ItemError::NotFound { item: "002".into() },
-            "orq refused: item 002 not found",
+            concat!(me!(), " refused: item 002 not found"),
             None,
         ),
         (
@@ -294,7 +314,10 @@ fn item_errors_become_refusals_before_role_checks() {
                 item: "002".into(),
                 paths: vec!["z.md".into(), "a.md".into()],
             },
-            "orq refused: item 002 matches more than one file: z.md, a.md",
+            concat!(
+                me!(),
+                " refused: item 002 matches more than one file: z.md, a.md"
+            ),
             None,
         ),
         (
@@ -302,7 +325,7 @@ fn item_errors_become_refusals_before_role_checks() {
                 path: "docs/items/a.md".into(),
                 detail: "bad title".into(),
             },
-            "orq refused: item file docs/items/a.md cannot be read",
+            concat!(me!(), " refused: item file docs/items/a.md cannot be read"),
             Some("bad title"),
         ),
     ] {
@@ -315,13 +338,13 @@ fn item_errors_become_refusals_before_role_checks() {
 }
 #[test] // AC 9
 fn refusal_construction_and_verbatim_keep_exact_text() {
-    let refusal = Refusal::new("orq", "sample", "detail", "action");
+    let refusal = Refusal::new(me!(), "sample", "detail", "action");
     assert_eq!(
         refusal.text(),
-        "orq refused: sample\nWhy: detail\nNext: action"
+        concat!(me!(), " refused: sample\nWhy: detail\nNext: action")
     );
     assert_eq!(refusal.to_string(), refusal.text());
-    assert_eq!(refusal.by(), "orq");
+    assert_eq!(refusal.by(), me!());
     assert_eq!(refusal.what(), "sample");
     let text = "shipcraft refused: sample\nWhy: first\n  second\nNext: third\n  fourth";
     let parsed = Refusal::verbatim(&format!("{text}\n\n"));
@@ -333,11 +356,15 @@ fn refusal_construction_and_verbatim_keep_exact_text() {
     assert_eq!(parsed.what(), "sample");
     for invalid in [
         "",
-        "orq: sample\nWhy: detail\nNext: action",
-        "orq refused: sample\nNext: action",
-        "orq refused: sample\nWhy: detail",
-        "orq refused: sample\nNext: action\nWhy: detail",
-        "notice\norq refused: sample\nWhy: detail\nNext: action",
+        concat!(me!(), ": sample\nWhy: detail\nNext: action"),
+        concat!(me!(), " refused: sample\nNext: action"),
+        concat!(me!(), " refused: sample\nWhy: detail"),
+        concat!(me!(), " refused: sample\nNext: action\nWhy: detail"),
+        concat!(
+            "notice\n",
+            me!(),
+            " refused: sample\nWhy: detail\nNext: action"
+        ),
     ] {
         assert_eq!(Refusal::verbatim(invalid), None, "{invalid:?}");
     }

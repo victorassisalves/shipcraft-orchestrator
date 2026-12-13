@@ -1,4 +1,6 @@
 //! Item 053, criterion 1: POSIX argument quoting and command representation.
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_core::{PendingCommand, pending_shell_quote};
 #[test]
 fn shell_quote_and_command_preserve_arguments() {
@@ -12,8 +14,11 @@ fn shell_quote_and_command_preserve_arguments() {
     ] {
         assert_eq!(pending_shell_quote(arg), want, "argument {arg:?}");
     }
-    let argv = ["orq", "run", "/r/p 1", "901", "--queue=/q.toml"];
+    let argv = [me!(), "run", "/r/p 1", "901", "--queue=/q.toml"];
     let command = PendingCommand::new(&argv);
     assert_eq!(command.argv(), argv);
-    assert_eq!(command.text(), "orq run '/r/p 1' 901 --queue=/q.toml");
+    assert_eq!(
+        command.text(),
+        concat!(me!(), " run '/r/p 1' 901 --queue=/q.toml")
+    );
 }

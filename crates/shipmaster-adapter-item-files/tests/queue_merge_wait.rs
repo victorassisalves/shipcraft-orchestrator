@@ -1,4 +1,6 @@
 //! Item 072: merge-wait flags in real queue files.
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_adapter_item_files::QueueFile;
 use shipmaster_core::{QueueRefused, QueueSource, QueueSpec};
 use std::fs;
@@ -50,8 +52,9 @@ impl Drop for Temp {
 }
 fn invalid(t: &Temp, why: &str) -> String {
     format!(
-        "orq refused: queue file {} is not valid\nWhy: {why}\nNext: fix the queue file and run again",
-        t.p("queues/queue.toml").display()
+        "{me} refused: queue file {} is not valid\nWhy: {why}\nNext: fix the queue file and run again",
+        t.p("queues/queue.toml").display(),
+        me = me!()
     )
 }
 fn refused(t: &Temp, text: &str) -> String {
@@ -61,7 +64,11 @@ fn refused(t: &Temp, text: &str) -> String {
 fn check_invalid(t: &Temp, text: &str, why: &str) {
     assert_eq!(refused(t, text), invalid(t, why), "input: {text:?}");
 }
-const RULE: &str = "--merge-wait= takes one to five digits, 0 to 10080 minutes, as orq run does";
+const RULE: &str = concat!(
+    "--merge-wait= takes one to five digits, 0 to 10080 minutes, as ",
+    me!(),
+    " run does"
+);
 const FLAGS_WHY: &str = "the only flags are --pack and --draft, and --ci-cap=, --review-cap=, --merge-wait= or --notify= with a value";
 
 #[test]

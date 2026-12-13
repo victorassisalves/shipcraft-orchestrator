@@ -1,5 +1,7 @@
 //! Item 035, criteria 7–9: lock areas at worktree start.
 #![allow(dead_code)] // run_item_lock.rs's helpers copied whole for process isolation.
+include!("fixtures/me.rs");
+
 #[allow(dead_code)]
 #[path = "fixtures/run_support.rs"]
 mod support;
@@ -12,7 +14,7 @@ use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 use support::*;
-const BIN: &str = env!("CARGO_BIN_EXE_orq");
+const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
 const POLL: Duration = Duration::from_millis(50);
 const BRANCH: &str = "item/901-readme-word";
 const H: &str = "68d2538787714139583150e290eeaac5d4742506";
@@ -289,7 +291,11 @@ impl<'a> Run<'a> {
     fn running(&mut self, label: &str) {
         if let Some(status) = self.child.try_wait().unwrap() {
             self.reaped = true;
-            panic!("{label}: orq exited early {status}: {}", self.diagnostic());
+            panic!(
+                "{label}: {me} exited early {status}: {}",
+                self.diagnostic(),
+                me = me!()
+            );
         }
     }
     fn once(&mut self, label: &str, condition: impl Fn() -> bool) {
@@ -317,7 +323,10 @@ impl<'a> Run<'a> {
     fn finish(&mut self, code: Option<i32>, seconds: u64) {
         self.finish_raw(code, seconds);
         if code == Some(0) {
-            assert_eq!(self.stdout().lines().last(), Some("orq: done: item 901"));
+            assert_eq!(
+                self.stdout().lines().last(),
+                Some(concat!(me!(), ": done: item 901"))
+            );
         }
     }
     fn finish_raw(&mut self, code: Option<i32>, seconds: u64) {
@@ -447,8 +456,9 @@ fn check_holder(path: &Path, pid: u32, a: &str) -> Timestamp {
 }
 fn held_refusal(path: &Path, pid: u32, since: Timestamp) -> String {
     format!(
-        "orq refused: another orq run holds item 901 of project p1 (pid {pid}, since {since})\nWhy: one orq run --queue per item; it holds the item lock {}\nNext: wait for that run to end, or, if pid {pid} is still that orq run (ps -p {pid}), stop it with kill -INT {pid} (it stops its session and records the attempt as interrupted), then run orq run again\n",
-        path.display()
+        "{me} refused: another {me} run holds item 901 of project p1 (pid {pid}, since {since})\nWhy: one {me} run --queue per item; it holds the item lock {}\nNext: wait for that run to end, or, if pid {pid} is still that {me} run (ps -p {pid}), stop it with kill -INT {pid} (it stops its session and records the attempt as interrupted), then run {me} run again\n",
+        path.display(),
+        me = me!()
     )
 }
 fn no_slots_under(path: &Path, forbidden: impl Fn(&str) -> bool + Copy) {
@@ -497,8 +507,9 @@ fn other_checkout_branch_uses_main_areas_for_refused_and_successful_fresh_worktr
         read(&e.err).lines().next(),
         Some(
             format!(
-                "orq refused: item file docs/items/item-901-readme-word.md has changes in {}",
-                q.p1.display()
+                "{me} refused: item file docs/items/item-901-readme-word.md has changes in {}",
+                q.p1.display(),
+                me = me!()
             )
             .as_str()
         )
@@ -523,15 +534,23 @@ fn other_checkout_branch_uses_main_areas_for_refused_and_successful_fresh_worktr
         a.stdout().lines().next(),
         Some(
             format!(
-                "orq: worktree {} created for {BRANCH} from main",
-                w.display()
+                "{me}: worktree {} created for {BRANCH} from main",
+                w.display(),
+                me = me!()
             )
             .as_str()
         )
     );
     assert_eq!(
         a.stdout().lines().last(),
-        Some(format!("orq: worktree {} removed; {BRANCH} stays", w.display()).as_str())
+        Some(
+            format!(
+                "{me}: worktree {} removed; {BRANCH} stays",
+                w.display(),
+                me = me!()
+            )
+            .as_str()
+        )
     );
     assert_eq!(q.c.git_ok(&q.p1, &["branch", "--show-current"]), "other");
 }
@@ -556,11 +575,25 @@ fn existing_item_branch_without_worktree_uses_its_areas_instead_of_main() {
     a.finish_raw(Some(0), 60);
     assert_eq!(
         a.stdout().lines().next(),
-        Some(format!("orq: worktree {} created for {BRANCH}", w.display()).as_str())
+        Some(
+            format!(
+                "{me}: worktree {} created for {BRANCH}",
+                w.display(),
+                me = me!()
+            )
+            .as_str()
+        )
     );
     assert_eq!(
         a.stdout().lines().last(),
-        Some(format!("orq: worktree {} removed; {BRANCH} stays", w.display()).as_str())
+        Some(
+            format!(
+                "{me}: worktree {} removed; {BRANCH} stays",
+                w.display(),
+                me = me!()
+            )
+            .as_str()
+        )
     );
 }
 #[test] // AC 9
@@ -578,7 +611,10 @@ fn missing_item_at_start_records_whole_project_before_worktree_refusal() {
     assert!(a.stdout().is_empty(), "{}", a.diagnostic());
     assert_eq!(
         read(&a.err).lines().next(),
-        Some("orq refused: item file docs/items/item-901-readme-word.md is not committed on main")
+        Some(concat!(
+            me!(),
+            " refused: item file docs/items/item-901-readme-word.md is not committed on main"
+        ))
     );
     check_holder(&lock_path(&q), a.child.id(), "*");
     assert!(!q.c.root.join("p1.orq/item-901").exists());

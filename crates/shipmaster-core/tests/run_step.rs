@@ -1,4 +1,6 @@
 //! Item 098: typed steps, without parsing progress text.
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_core::{FixReason, RunEvent, RunEvent::*, RunState, RunStep, RunStep::*, Sha};
 const S: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const U: &str = "https://github.com/o/r/pull/13";
@@ -61,20 +63,28 @@ fn each_step_has_its_name() {
 #[test]
 fn the_step_events_print_todays_lines() {
     for (event, expected) in [
-        (red(), "orq: red started: claude"),
+        (red(), concat!(me!(), ": red started: claude")),
         (
             RepairRedStarted {
                 role: "claude".into(),
             },
-            "orq: repair red started: claude",
+            concat!(me!(), ": repair red started: claude"),
         ),
-        (DraftWait, "orq: draft: waiting for the draft session"),
+        (
+            DraftWait,
+            concat!(me!(), ": draft: waiting for the draft session"),
+        ),
         (
             RunEvent::MergeWait {
                 number: 13,
                 url: U.into(),
             },
-            "orq: waiting for your merge of PR #13 (shipcraft merge 13, or the button on https://github.com/o/r/pull/13); orq never merges",
+            concat!(
+                me!(),
+                ": waiting for your merge of PR #13 (shipcraft merge 13, or the button on https://github.com/o/r/pull/13); ",
+                me!(),
+                " never merges"
+            ),
         ),
     ] {
         assert_eq!(event.to_string(), expected);
@@ -89,8 +99,8 @@ fn a_run_has_no_step_before_its_first() {
                 branch: "item/901-w".into(),
                 base: "main".into()
             },
-            Line("orq: red started: claude".into()),
-            Line("orq: waiting for your merge of PR #13".into())
+            Line(concat!(me!(), ": red started: claude").into()),
+            Line(concat!(me!(), ": waiting for your merge of PR #13").into())
         ])
         .step(),
         None

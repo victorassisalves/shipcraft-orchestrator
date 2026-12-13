@@ -1,3 +1,5 @@
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 #[allow(dead_code)]
 #[path = "fixtures/support.rs"]
 mod support;
@@ -275,7 +277,8 @@ fn killed_orq_folder_is_swept_when_empty_and_kept_with_files() {
     assert!(result.is_ok(), "{result:?}");
     assert!(
         orphans.iter().all(|(_, _, _, existed)| *existed),
-        "both folders must exist while their orq runs"
+        "both folders must exist while their {me} runs",
+        me = me!()
     );
     assert_eq!(kinds[1], Some("none"));
     assert_eq!(kinds[0], Some("dir"));

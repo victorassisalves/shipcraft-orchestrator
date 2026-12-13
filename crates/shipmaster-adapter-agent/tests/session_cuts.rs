@@ -1,3 +1,5 @@
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 #[allow(dead_code)]
 #[path = "fixtures/support.rs"]
 mod support;
@@ -278,7 +280,10 @@ fn codex_rejecting_an_orq_flag_is_a_port_failure() {
             failed(flags("codex", code, stdout, stderr)),
             (
                 "codex session flags".into(),
-                format!("codex rejected a flag orq gives it: {expected_line}{CODEX_TAIL}"),
+                format!(
+                    "codex rejected a flag {me} gives it: {expected_line}{CODEX_TAIL}",
+                    me = me!()
+                ),
             )
         );
     }
@@ -291,7 +296,8 @@ fn claude_rejecting_an_orq_flag_is_a_port_failure() {
         (
             "claude session flags".into(),
             format!(
-                "claude rejected a flag orq gives it: error: unknown option '--strict-mcp-config'{CLAUDE_TAIL}"
+                "claude rejected a flag {me} gives it: error: unknown option '--strict-mcp-config'{CLAUDE_TAIL}",
+                me = me!()
             ),
         )
     );
@@ -359,7 +365,8 @@ fn control_characters_never_reach_the_failure_detail() {
     assert_eq!(
         detail,
         format!(
-            "claude rejected a flag orq gives it: error: unknown option '--settings'[0m{CLAUDE_TAIL}"
+            "claude rejected a flag {me} gives it: error: unknown option '--settings'[0m{CLAUDE_TAIL}",
+            me = me!()
         )
     );
 }

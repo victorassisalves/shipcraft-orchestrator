@@ -1,3 +1,5 @@
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_core::*;
 const H: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 const U: &str = "https://github.com/victorassisalves/shipcraft-orchestrator/pull/13";
@@ -21,7 +23,8 @@ fn rec(cases: &[&str]) -> CiRecord {
         "/w/.git/shipcraft/output/ci.log",
     )
 }
-const TEMPLATE: &str = r###"You are the FIX session, with the GREEN role. Fix what <Reason> reported at <head> on the checked-out branch: <reason> round <r> of <cap>.
+const TEMPLATE: &str = concat!(
+    r###"You are the FIX session, with the GREEN role. Fix what <Reason> reported at <head> on the checked-out branch: <reason> round <r> of <cap>.
 
 ----- .shipcraft/briefs/green.md -----
 <the brief, its trailing newlines removed>
@@ -35,15 +38,22 @@ Item file: <item path>
 
 <the evidence block>
 
-A fix changes product code, dependencies or config only. Never change, add or delete a file matched by the test globs of .shipcraft.toml, a file its test_command or check names, .shipcraft.toml itself or anything under .shipcraft/: orq checks your commits and stops if one does.
+A fix changes product code, dependencies or config only. Never change, add or delete a file matched by the test globs of .shipcraft.toml, a file its test_command or check names, .shipcraft.toml itself or anything under .shipcraft/: "###,
+    me!(),
+    r###" checks your commits and stops if one does.
 A fix makes the existing tests pass or changes code no test or rule requires to behave differently; a fix that changes behavior (AGENTS.md: a behavior change takes the cycle) needs a new RED: change nothing, commit nothing, and say why.
 If the fix needs a new or changed test, or a test looks wrong, change nothing, commit nothing, and say why: a person then starts a new RED, as AGENTS.md says.
 Stay on the checked-out branch: never switch, amend, rebase or reset it.
-Commit the fix on the checked-out branch once the tests it affects pass. If you cannot commit (for example in a sandbox that denies writes under .git), leave the change in the working tree and exit; orq commits it.
-Never push, never run shipcraft red, shipcraft pr or shipcraft merge, and open no PR: orq runs shipcraft pr after you.
+Commit the fix on the checked-out branch once the tests it affects pass. If you cannot commit (for example in a sandbox that denies writes under .git), leave the change in the working tree and exit; "###,
+    me!(),
+    r###" commits it.
+Never push, never run shipcraft red, shipcraft pr or shipcraft merge, and open no PR: "###,
+    me!(),
+    r###" runs shipcraft pr after you.
 
 Environment variables (names only): none
-Do this fix only, and start no other session."###;
+Do this fix only, and start no other session."###
+);
 fn expected(reason: &str, evidence: &str, mechanical: bool) -> String {
     let brief = "----- .shipcraft/briefs/green.md -----\n<the brief, its trailing newlines removed>\n----- end of .shipcraft/briefs/green.md -----\nThis is a fix after the lock closed: start from <head> on the checked-out branch, not from the RED commit; the tests the lock listed are protected as the lines below say.";
     TEMPLATE.replace(brief, if mechanical { "No brief: the item is on AGENTS.md's mechanical lane, with no RED and no lock." } else { "----- .shipcraft/briefs/green.md -----\n# brief\nline\n----- end of .shipcraft/briefs/green.md -----\nThis is a fix after the lock closed: start from <head> on the checked-out branch, not from the RED commit; the tests the lock listed are protected as the lines below say." })
@@ -60,7 +70,8 @@ fn ci_prompt_exact_frame_and_case_boundaries() {
     assert_eq!(ev.reason(), FixReason::Ci);
     assert_eq!(ev.head(), h());
     let evidence = format!(
-        "shipcraft/ci is failure at {H}: {CI}\nFailing cases in Shipcraft's run record: t::a, t::b\nShipcraft's CI log: /w/.git/shipcraft/output/ci.log (read it there; orq does not copy it)"
+        "shipcraft/ci is failure at {H}: {CI}\nFailing cases in Shipcraft's run record: t::a, t::b\nShipcraft's CI log: /w/.git/shipcraft/output/ci.log (read it there; {me} does not copy it)",
+        me = me!()
     );
     assert_eq!(
         FixPrompt::new(&item(), P, &ev, 1, 2)
@@ -84,7 +95,8 @@ fn ci_prompt_exact_frame_and_case_boundaries() {
         ("utf8", vec![unicode.as_str()], "é".repeat(100)),
     ] {
         let evidence = format!(
-            "shipcraft/ci is error at {H}: ab\nFailing cases in Shipcraft's run record: {want}\nShipcraft's CI log: /w/.git/shipcraft/output/ci.log (read it there; orq does not copy it)"
+            "shipcraft/ci is error at {H}: ab\nFailing cases in Shipcraft's run record: {want}\nShipcraft's CI log: /w/.git/shipcraft/output/ci.log (read it there; {me} does not copy it)",
+            me = me!()
         );
         let ev = FixEvidence::ci(h(), &status(StatusState::Error, "a\nb\u{1b}"), &rec(&cases));
         assert_eq!(

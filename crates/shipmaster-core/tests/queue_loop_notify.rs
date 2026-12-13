@@ -1,4 +1,6 @@
 //! Item 030: the loop is driven only through its frozen ports.
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_core::*;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
@@ -7,7 +9,14 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 const F: &str = "/q/q.toml";
 const D: &str = "/q/q.toml.orq";
-const IDLE: &str = "orq queue: done: no child runs, no item lock is held, and nothing in Now can start that this orq queue has not started already; orq status /q/q.toml says why the others wait";
+const IDLE: &str = concat!(
+    me!(),
+    " queue: done: no child runs, no item lock is held, and nothing in Now can start that this ",
+    me!(),
+    " queue has not started already; ",
+    me!(),
+    " status /q/q.toml says why the others wait"
+);
 fn t() -> Timestamp {
     Timestamp::from_unix_millis(1796565787120)
 }
@@ -51,14 +60,16 @@ fn log(p: &str, i: &str) -> PathBuf {
 }
 fn start(p: &str, i: &str, kind: &str, pid: u32) -> String {
     format!(
-        "orq queue: started {p} {i} ({kind}), pid {pid}, log {}",
-        log(p, i).display()
+        "{me} queue: started {p} {i} ({kind}), pid {pid}, log {}",
+        log(p, i).display(),
+        me = me!()
     )
 }
 fn end(p: &str, i: &str, exit: &str, pid: u32) -> String {
     format!(
-        "orq queue: {p} {i} ended with {exit}, pid {pid}, log {}",
-        log(p, i).display()
+        "{me} queue: {p} {i} ended with {exit}, pid {pid}, log {}",
+        log(p, i).display(),
+        me = me!()
     )
 }
 #[derive(Default)]
@@ -342,7 +353,7 @@ fn notified(lines: &[String]) -> Vec<String> {
     lines
         .iter()
         .filter_map(|s| {
-            s.strip_prefix("orq queue: notified pending ")
+            s.strip_prefix(concat!(me!(), " queue: notified pending "))
                 .map(str::to_owned)
         })
         .collect()
@@ -377,7 +388,7 @@ fn each_new_wait_is_notified_once_after_the_plan_s_starts() {
         );
         let first = lines
             .iter()
-            .position(|s| s.starts_with("orq queue: notified pending "))
+            .position(|s| s.starts_with(concat!(me!(), " queue: notified pending ")))
             .unwrap();
         assert!(
             lines
@@ -408,14 +419,17 @@ fn a_failed_notice_is_one_line_and_is_never_tried_again() {
     );
     let ns: Vec<_> = lines
         .iter()
-        .filter(|s| s.starts_with("orq queue: notif"))
+        .filter(|s| s.starts_with(concat!(me!(), " queue: notif")))
         .map(String::as_str)
         .collect();
     assert_eq!(
         ns,
         [
-            "orq queue: notify of p1/901/refused/red-1 failed: /n exited with code 3",
-            "orq queue: notified pending p1/stale_base"
+            concat!(
+                me!(),
+                " queue: notify of p1/901/refused/red-1 failed: /n exited with code 3"
+            ),
+            concat!(me!(), " queue: notified pending p1/stale_base")
         ]
     );
     assert_eq!(f.times("spawn"), [0]);
@@ -451,20 +465,21 @@ fn a_stop_seen_before_a_notice_sends_no_more() {
     assert_eq!(*f.notes.calls.borrow(), [(0, Notice::pending(ID1))]);
     let at = lines
         .iter()
-        .position(|s| s == "orq queue: notified pending p1/901/refused/red-1")
+        .position(|s| s == concat!(me!(), " queue: notified pending p1/901/refused/red-1"))
         .unwrap();
     assert_eq!(
         lines[at + 1],
         format!(
-            "orq queue: p1 901 keeps running, pid 101, log {}",
-            log("p1", "901").display()
+            "{me} queue: p1 901 keeps running, pid 101, log {}",
+            log("p1", "901").display(),
+            me = me!()
         )
     );
     assert!(
         lines
             .last()
             .unwrap()
-            .starts_with("orq queue: stopped by SIGINT;")
+            .starts_with(concat!(me!(), " queue: stopped by SIGINT;"))
     );
     assert!(!lines.iter().any(|s| s.contains("p1/905")));
 }

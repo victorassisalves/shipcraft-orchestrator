@@ -1,3 +1,5 @@
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 #[allow(dead_code)]
 #[path = "fixtures/support.rs"]
 mod support;
@@ -13,7 +15,13 @@ use std::time::{Duration, Instant};
 use support::*;
 
 const NAME: &str = "CLAUDE_CODE_TMPDIR";
-const SANDBOX_TAIL: &str = "; orq starts claude only with its sandbox on: run orq outside any other sandbox, on macOS or on Linux with bubblewrap and socat";
+const SANDBOX_TAIL: &str = concat!(
+    "; ",
+    me!(),
+    " starts claude only with its sandbox on: run ",
+    me!(),
+    " outside any other sandbox, on macOS or on Linux with bubblewrap and socat"
+);
 const PROBE: &str = r#"p="$CLAUDE_CODE_TMPDIR"; if [ -n "$p" ] && [ -d "$p" ] && /usr/bin/touch "$p/probe-046"; then printf yes > "$rec/ctmp-ok"; else printf no > "$rec/ctmp-ok"; fi; /bin/ls -ld "$p" | /usr/bin/cut -c1-10 > "$rec/ctmp-mode"; printf done > "$rec/ctmp-ready""#;
 
 fn env_lines(case: &Case, name: &str) -> Vec<String> {

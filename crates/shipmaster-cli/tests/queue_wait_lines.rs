@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 //! Item 030: real CLI, git and locks, with no live hosting or agents.
+include!("fixtures/me.rs");
+
 #[path = "fixtures/run_support.rs"]
 #[allow(dead_code)]
 mod support;
@@ -10,9 +12,27 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Output};
 use std::time::{Duration, Instant};
 use support::*;
-const BIN: &str = env!("CARGO_BIN_EXE_orq");
-const ONCE: &str = "orq queue: done (--once): every child this orq queue started has ended";
-const MARKER: &str = "orq refused: orq queue does not run inside an agent session that orq started\nWhy: ORQ_SESSION is set, and orq sets it in every agent session it starts; a session must not start the queue or change what it runs\nNext: run orq queue from your own shell, outside every agent session; if this shell is not one, run unset ORQ_SESSION, then run orq queue again\n";
+const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
+const ONCE: &str = concat!(
+    me!(),
+    " queue: done (--once): every child this ",
+    me!(),
+    " queue started has ended"
+);
+const MARKER: &str = concat!(
+    me!(),
+    " refused: ",
+    me!(),
+    " queue does not run inside an agent session that ",
+    me!(),
+    " started\nWhy: ORQ_SESSION is set, and ",
+    me!(),
+    " sets it in every agent session it starts; a session must not start the queue or change what it runs\nNext: run ",
+    me!(),
+    " queue from your own shell, outside every agent session; if this shell is not one, run unset ORQ_SESSION, then run ",
+    me!(),
+    " queue again\n"
+);
 struct Fixture {
     c: Case,
     p: PathBuf,
@@ -147,8 +167,9 @@ exit 97"#);
     }
     fn idle(&self) -> String {
         format!(
-            "orq queue: done: no child runs, no item lock is held, and nothing in Now can start that this orq queue has not started already; orq status {} says why the others wait",
-            self.q.display()
+            "{me} queue: done: no child runs, no item lock is held, and nothing in Now can start that this {me} queue has not started already; {me} status {} says why the others wait",
+            self.q.display(),
+            me = me!()
         )
     }
     fn log(&self, i: &str) -> PathBuf {
@@ -156,14 +177,16 @@ exit 97"#);
     }
     fn start(&self, i: &str, pid: u32) -> String {
         format!(
-            "orq queue: started p1 {i} (fresh), pid {pid}, log {}",
-            self.log(i).display()
+            "{me} queue: started p1 {i} (fresh), pid {pid}, log {}",
+            self.log(i).display(),
+            me = me!()
         )
     }
     fn end(&self, i: &str, pid: u32) -> String {
         format!(
-            "orq queue: p1 {i} ended with exit 1, pid {pid}, log {}",
-            self.log(i).display()
+            "{me} queue: p1 {i} ended with exit 1, pid {pid}, log {}",
+            self.log(i).display(),
+            me = me!()
         )
     }
     fn no_children(&self) {
@@ -289,7 +312,7 @@ impl Drop for Running {
         for l in self
             .lines()
             .iter()
-            .filter(|l| l.starts_with("orq queue: started "))
+            .filter(|l| l.starts_with(concat!(me!(), " queue: started ")))
         {
             kill_if_group(pid(l));
         }
@@ -320,7 +343,7 @@ fn held_area_wait_prints_after_independent_start_with_real_locks() {
         ls,
         [
             f.start("902", n),
-            "orq queue: p1 901 waits: shares area a with item 950".into(),
+            concat!(me!(), " queue: p1 901 waits: shares area a with item 950").into(),
             f.end("902", n),
             ONCE.into()
         ]

@@ -6,7 +6,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Output;
 use support::*;
-const BIN: &str = env!("CARGO_BIN_EXE_orq");
+const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
 const ITEM: &str = "docs/items/item-002-rounds-and-sha.md";
 const BRANCH: &str = "item/002-rounds-and-sha";
 const LOCK: &str = ".shipcraft/locks/66a3beb6a1da.json";
@@ -172,13 +172,13 @@ fn invoke(c: &Case) -> Output {
 }
 fn red_lines() -> Vec<String> {
     vec![
-        "orq: item 002: CI and review rounds, tied to the commit SHA (0.1 Pilot)".into(),
-        format!("orq: branch {BRANCH} created from main"),
-        "orq: red started: codex (gpt-6.1-sol, effort medium)".into(),
-        "orq: red ended: exit 0".into(),
-        format!("orq: shipcraft red: locked {LOCK}"),
-        "orq: commit: test: RED for item 002".into(),
-        format!("orq: red committed: lock {LOCK}"),
+        concat!(me!(), ": item 002: CI and review rounds, tied to the commit SHA (0.1 Pilot)").into(),
+        format!("{me}: branch {BRANCH} created from main", me = me!()),
+        concat!(me!(), ": red started: codex (gpt-6.1-sol, effort medium)").into(),
+        concat!(me!(), ": red ended: exit 0").into(),
+        format!("{me}: shipcraft red: locked {LOCK}", me = me!()),
+        concat!(me!(), ": commit: test: RED for item 002").into(),
+        format!("{me}: red committed: lock {LOCK}", me = me!()),
     ]
 }
 fn prepare_repair(c: &Case, refuse: bool) {
@@ -316,10 +316,10 @@ fn journal(c: &Case) -> Vec<serde_json::Value> {
 fn stash_id(stdout: &str) -> String {
     let line = stdout
         .lines()
-        .find(|l| l.starts_with("orq: set aside: stash "))
+        .find(|l| l.starts_with(concat!(me!(), ": set aside: stash ")))
         .expect("set-aside progress line");
     let id = line
-        .strip_prefix("orq: set aside: stash ")
+        .strip_prefix(concat!(me!(), ": set aside: stash "))
         .unwrap()
         .split(';')
         .next()
@@ -374,11 +374,11 @@ impl<'a> Guard<'a> {
         }
     }
     fn running(&mut self, label: &str) {
-        match self.child.try_wait().expect("try_wait orq") {
+        match self.child.try_wait().expect(concat!("try_wait ", me!())) {
             None => {}
             Some(status) => {
                 self.reaped = true;
-                panic!("{label}: orq exited early: {status}");
+                panic!("{label}: {me} exited early: {status}", me = me!());
             }
         }
     }
@@ -417,7 +417,7 @@ impl<'a> Guard<'a> {
         kill_own_group: bool,
     ) -> (ExitStatus, String, String, Instant) {
         let status = loop {
-            if let Some(status) = self.child.try_wait().expect("try_wait orq") {
+            if let Some(status) = self.child.try_wait().expect(concat!("try_wait ", me!())) {
                 self.reaped = true;
                 // The no-session fake still owns this group: kill before any assertion.
                 if kill_own_group {
@@ -428,7 +428,7 @@ impl<'a> Guard<'a> {
                 }
                 break status;
             }
-            assert!(Instant::now() < deadline, "orq exit deadline");
+            assert!(Instant::now() < deadline, "{me} exit deadline", me = me!());
             thread::sleep(POLL);
         };
         let exited = Instant::now();
@@ -479,34 +479,34 @@ impl Drop for Guard<'_> {
 fn normal_refusal(signal: &str, session: Option<(&str, &str)>, branch: bool) -> String {
     let why = match session {
         Some((phase, agent)) => format!(
-            "orq got {signal} during the {phase} session ({agent}) and stopped that session's process group"
-        ),
-        None => format!("orq got {signal} while no agent session ran"),
+            "{me} got {signal} during the {phase} session ({agent}) and stopped that session's process group"
+        , me = me!()),
+        None => format!("{me} got {signal} while no agent session ran", me = me!()),
     };
     let next = if branch {
         format!(
             "set aside the session's files (git stash push --include-untracked), then git switch main && git branch -D {BRANCH} to start over (this drops any commit on {BRANCH}), or finish the item by hand on {BRANCH}"
         )
     } else {
-        "run orq run again; if it refuses because the item's branch exists, follow its Next line"
+        concat!("run ", me!(), " run again; if it refuses because the item's branch exists, follow its Next line")
             .into()
     };
-    format!("orq refused: orq run was interrupted\nWhy: {why}\nNext: {next}\n")
+    format!("{me} refused: {me} run was interrupted\nWhy: {why}\nNext: {next}\n", me = me!())
 }
 fn signal_next(branch: &str, stash: Option<&str>, repaired: Option<&str>, report: &str) -> String {
     match (stash, repaired) {
         (Some(s), None) => format!(
-            "the GREEN's work is in stash {s} and its report in {report}; the repair RED's changes, if any, are in the working tree; finish the repair by hand on {branch} as AGENTS.md says (fix the test from the report, run shipcraft red --redo and commit the test with the lock), then run orq run again: once a redo commit of the lock is at HEAD and the tree is clean, it restores {s} and starts a new GREEN; in any other state it refuses, and {s} keeps the GREEN's work until you git stash apply {s} yourself"
-        ),
+            "the GREEN's work is in stash {s} and its report in {report}; the repair RED's changes, if any, are in the working tree; finish the repair by hand on {branch} as AGENTS.md says (fix the test from the report, run shipcraft red --redo and commit the test with the lock), then run {me} run again: once a redo commit of the lock is at HEAD and the tree is clean, it restores {s} and starts a new GREEN; in any other state it refuses, and {s} keeps the GREEN's work until you git stash apply {s} yourself"
+        , me = me!()),
         (None, None) => format!(
-            "orq recorded no stash of the GREEN's work (if git stash list shows an entry on {branch} whose message ends \"set aside for a wrong-test repair\", that entry is it), and its report is in {report}; the repair RED's changes, if any, are in the working tree; finish the repair by hand on {branch} as AGENTS.md says (fix the test from the report, run shipcraft red --redo and commit the test with the lock), then run orq run again: once a redo commit of the lock is at HEAD and the tree is clean, it starts a new GREEN; in any other state it refuses"
-        ),
+            "{me} recorded no stash of the GREEN's work (if git stash list shows an entry on {branch} whose message ends \"set aside for a wrong-test repair\", that entry is it), and its report is in {report}; the repair RED's changes, if any, are in the working tree; finish the repair by hand on {branch} as AGENTS.md says (fix the test from the report, run shipcraft red --redo and commit the test with the lock), then run {me} run again: once a redo commit of the lock is at HEAD and the tree is clean, it starts a new GREEN; in any other state it refuses"
+        , me = me!()),
         (Some(s), Some(h)) => format!(
-            "the repair commit {h} is on {branch}, and orq was restoring stash {s}; the GREEN's report is in {report}; if git stash list still shows {s} and git status is clean, run orq run again: it restores {s} and starts a new GREEN; otherwise the restore ran: do not stash the working tree; check git status, drop the entry once its changes are in the tree (git stash drop stash@{{<n>}} with the n git stash list shows for it), finish the GREEN by hand (its commit closes the lock) and open the PR with shipcraft pr"
-        ),
+            "the repair commit {h} is on {branch}, and {me} was restoring stash {s}; the GREEN's report is in {report}; if git stash list still shows {s} and git status is clean, run {me} run again: it restores {s} and starts a new GREEN; otherwise the restore ran: do not stash the working tree; check git status, drop the entry once its changes are in the tree (git stash drop stash@{{<n>}} with the n git stash list shows for it), finish the GREEN by hand (its commit closes the lock) and open the PR with shipcraft pr"
+        , me = me!()),
         (None, Some(h)) => format!(
-            "the repair commit {h} is on {branch}, and the GREEN's report is in {report}; run orq run again: it starts a new GREEN from the repair commit"
-        ),
+            "the repair commit {h} is on {branch}, and the GREEN's report is in {report}; run {me} run again: it starts a new GREEN from the repair commit"
+        , me = me!()),
     }
 }
 
@@ -534,8 +534,8 @@ fn unreadable(c: &Case, ignored: bool) {
     assert_eq!(
         text(&first.stderr),
         format!(
-            "orq refused: the green session left orq-wrong-test.json, and orq cannot read it (codex, exit 0)\nWhy: orq-wrong-test.json is not a JSON object with the strings test and reason; orq commits no GREEN that left a report\nNext: read the file and the session's final message above; repair the test as AGENTS.md says, or remove the file and start the GREEN again by hand on {BRANCH}\n"
-        )
+            "{me} refused: the green session left orq-wrong-test.json, and {me} cannot read it (codex, exit 0)\nWhy: orq-wrong-test.json is not a JSON object with the strings test and reason; {me} commits no GREEN that left a report\nNext: read the file and the session's final message above; repair the test as AGENTS.md says, or remove the file and start the GREEN again by hand on {BRANCH}\n"
+        , me = me!())
     );
     let rows = journal(c);
     assert_eq!(rows.last().unwrap()["phase"], "green");
@@ -556,15 +556,15 @@ fn unreadable(c: &Case, ignored: bool) {
     assert_eq!(
         text(&second.stderr),
         format!(
-            "orq refused: item 002 has orq-wrong-test.json at the top of {root}, and its lock closed on {BRANCH}\nWhy: orq-wrong-test.json is not a JSON object with the strings test and reason; orq opens no PR for a GREEN that left a report\nNext: read {root}/orq-wrong-test.json; as AGENTS.md says after a GREEN commit, repair the test by hand on {BRANCH}, or open the new RED on a new branch; orq never rewrites {BRANCH}; never set the file aside with git stash: orq would no longer see it and would open the PR; if the locked tests are right after all and no commit holds the file, move it out of the checkout and run orq run again\n"
-        )
+            "{me} refused: item 002 has orq-wrong-test.json at the top of {root}, and its lock closed on {BRANCH}\nWhy: orq-wrong-test.json is not a JSON object with the strings test and reason; {me} opens no PR for a GREEN that left a report\nNext: read {root}/orq-wrong-test.json; as AGENTS.md says after a GREEN commit, repair the test by hand on {BRANCH}, or open the new RED on a new branch; {me} never rewrites {BRANCH}; never set the file aside with git stash: {me} would no longer see it and would open the PR; if the locked tests are right after all and no commit holds the file, move it out of the checkout and run {me} run again\n"
+        , me = me!())
     );
     assert!(
         !text(&second.stdout)
             .lines()
-            .any(|l| l.starts_with("orq: resuming")
-                || l.starts_with("orq: shipcraft pr started")
-                || l.starts_with("orq: green started"))
+            .any(|l| l.starts_with(concat!(me!(), ": resuming"))
+                || l.starts_with(concat!(me!(), ": shipcraft pr started"))
+                || l.starts_with(concat!(me!(), ": green started")))
     );
     let after = fs::read_to_string(c.root.join("shipcraft.calls")).unwrap();
     assert!(!after[calls.len()..].lines().any(|l| l == "pr"));

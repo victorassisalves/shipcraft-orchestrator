@@ -1,4 +1,6 @@
 #![allow(dead_code)]
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 include!("fixtures/repair_resume_support.rs");
 fn w2rows(open: bool) -> Vec<JournalRow> {
     let mut rows = vec![
@@ -45,11 +47,15 @@ fn directory_report_in_dirty_or_committed_paths_refuses_before_generic_dirty_rul
         let (result, p) = repairing(&j, &x, &r);
         let expected = if case < 2 {
             Refusal::new(
-                "orq",
+                me!(),
                 &format!(
                     "item 002 has orq-wrong-test.json at the top of /work/project, and its lock closed on {B}"
                 ),
-                "orq-wrong-test.json is not a regular file; orq opens no PR for a GREEN that left a report",
+                concat!(
+                    "orq-wrong-test.json is not a regular file; ",
+                    me!(),
+                    " opens no PR for a GREEN that left a report"
+                ),
                 &r2next(),
             )
         } else {
@@ -61,7 +67,7 @@ fn directory_report_in_dirty_or_committed_paths_refuses_before_generic_dirty_rul
             assert_eq!(f.count(name), 0);
         }
         assert!(!f.calls().iter().any(|s| s.starts_with("stash:")));
-        assert!(!p.iter().any(|s| s == "orq: item 002: A title"));
+        assert!(!p.iter().any(|s| s == concat!(me!(), ": item 002: A title")));
         assert!(j.rows.borrow().is_empty());
         if case >= 2 {
             assert!(!f.calls().iter().any(|s| s.starts_with("report:")));

@@ -1,3 +1,5 @@
+include!("fixtures/me.rs");
+
 #[allow(dead_code)]
 #[path = "fixtures/run_support.rs"]
 mod support;
@@ -13,7 +15,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 use support::*;
 
-const BIN: &str = env!("CARGO_BIN_EXE_orq");
+const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
 const LOCK: &str = ".shipcraft/locks/66a3beb6a1da.json";
 const POLL: Duration = Duration::from_millis(50);
 
@@ -203,9 +205,9 @@ impl<'a> Guard<'a> {
         }
     }
     fn running(&mut self, label: &str) {
-        if let Some(status) = self.child.try_wait().expect("try_wait orq") {
+        if let Some(status) = self.child.try_wait().expect(concat!("try_wait ", me!())) {
             self.reaped = true;
-            panic!("{label}: orq exited early: {status}");
+            panic!("{label}: {me} exited early: {status}", me = me!());
         }
     }
     fn ready(&mut self, name: &str) -> u32 {
@@ -244,16 +246,21 @@ impl<'a> Guard<'a> {
     }
     fn finish(&mut self, deadline: Instant, label: &str) -> (ExitStatus, Instant) {
         loop {
-            if let Some(status) = self.child.try_wait().expect("try_wait orq") {
+            if let Some(status) = self.child.try_wait().expect(concat!("try_wait ", me!())) {
                 self.reaped = true;
                 let exited = Instant::now();
                 self.clean_idle();
-                assert!(exited <= deadline, "{label}: orq exit deadline");
+                assert!(
+                    exited <= deadline,
+                    "{label}: {me} exit deadline",
+                    me = me!()
+                );
                 return (status, exited);
             }
             assert!(
                 Instant::now() < deadline,
-                "{label}: orq exit deadline (stderr blocked)"
+                "{label}: {me} exit deadline (stderr blocked)",
+                me = me!()
             );
             thread::sleep(POLL);
         }

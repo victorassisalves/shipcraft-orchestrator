@@ -1,3 +1,5 @@
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 #[allow(dead_code)]
 #[path = "fixtures/run_support.rs"]
 mod support;
@@ -6,7 +8,10 @@ use shipmaster_core::{Sha, ToolError, VcsStash};
 use std::cell::RefCell;
 use std::fs;
 use support::Case;
-const MSG: &str = "orq: item 002 green 1 set aside for a wrong-test repair";
+const MSG: &str = concat!(
+    me!(),
+    ": item 002 green 1 set aside for a wrong-test repair"
+);
 const FB05: &str = "orq-wrong-te\u{fb05}.json";
 const BODY: &str = r#"{"test":"t::b","reason":"r"}"#;
 fn listing(c: &Case, args: &[&str]) -> String {

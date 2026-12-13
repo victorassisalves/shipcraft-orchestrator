@@ -1,3 +1,5 @@
+include!("fixtures/me.rs");
+
 #[allow(dead_code)]
 #[path = "fixtures/run_support.rs"]
 mod support;
@@ -17,7 +19,7 @@ mod mechanical {
     use std::fs;
     use std::path::Path;
     use std::process::{Command, Output};
-    pub(super) const BIN: &str = env!("CARGO_BIN_EXE_orq");
+    pub(super) const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
     pub(super) const ITEM: &str = "docs/items/item-901-readme-word.md";
     pub(super) const BRANCH: &str = "item/901-readme-word";
     pub(super) const LOCK: &str = ".shipcraft/locks/66a3beb6a1da.json";
@@ -236,29 +238,33 @@ esac
     }
     pub(super) fn prefix() -> Vec<String> {
         vec![
-            format!("orq: item 901: {TITLE}"),
-            format!("orq: branch {BRANCH} created from main"),
-            "orq: mechanical lane: no RED and no lock; the green session makes the change".into(),
-            "orq: green started: claude".into(),
-            "orq: green ended: exit 0".into(),
+            format!("{me}: item 901: {TITLE}", me = me!()),
+            format!("{me}: branch {BRANCH} created from main", me = me!()),
+            concat!(
+                me!(),
+                ": mechanical lane: no RED and no lock; the green session makes the change"
+            )
+            .into(),
+            concat!(me!(), ": green started: claude").into(),
+            concat!(me!(), ": green ended: exit 0").into(),
         ]
     }
     pub(super) fn expected(c: &Case, files: bool) -> Vec<String> {
         let g = c.git(&["rev-parse", "HEAD"]);
         let mut p = prefix();
         if files {
-            p[3] = "orq: green started: codex (gpt-6.1-sol, effort medium)".into();
-            p.push("orq: commit: chore: mechanical change for item 901".into());
+            p[3] = concat!(me!(), ": green started: codex (gpt-6.1-sol, effort medium)").into();
+            p.push(concat!(me!(), ": commit: chore: mechanical change for item 901").into());
         }
         p.extend([
-        "orq: green committed: mechanical change, no lock".into(),
-        format!("orq: shipcraft pr started: chore: item 901, {TITLE}"),
-        "orq: shipcraft pr ended: exit 0".into(),
-        format!("orq: pr #13 {U} at {g}"),
-        format!("orq: ci passed at {g}: on this machine: CI passed"),
-        format!("orq: review approved at {g}: on this machine: APPROVE, Blocking 0 (codex)"),
-        format!("orq: waiting for your merge of PR #13 (shipcraft merge 13, or the button on {U}); orq never merges"),
-        format!("orq: merged {M}"),"orq: done: item 901".into(),
+        concat!(me!(), ": green committed: mechanical change, no lock").into(),
+        format!("{me}: shipcraft pr started: chore: item 901, {TITLE}", me = me!()),
+        concat!(me!(), ": shipcraft pr ended: exit 0").into(),
+        format!("{me}: pr #13 {U} at {g}", me = me!()),
+        format!("{me}: ci passed at {g}: on this machine: CI passed", me = me!()),
+        format!("{me}: review approved at {g}: on this machine: APPROVE, Blocking 0 (codex)", me = me!()),
+        format!("{me}: waiting for your merge of PR #13 (shipcraft merge 13, or the button on {U}); {me} never merges", me = me!()),
+        format!("{me}: merged {M}", me = me!()),concat!(me!(), ": done: item 901").into(),
     ]);
         p
     }
@@ -269,7 +275,8 @@ esac
     }
     pub(super) fn lane_next() -> String {
         format!(
-            "Next: set aside the session's files (git stash push --include-untracked), then git switch main && git branch -D {BRANCH}, move the item to the behavior lane (drop its Lane: mechanical line, add a ## Frozen interface section, commit it on main) and run orq run again"
+            "Next: set aside the session's files (git stash push --include-untracked), then git switch main && git branch -D {BRANCH}, move the item to the behavior lane (drop its Lane: mechanical line, add a ## Frozen interface section, commit it on main) and run {me} run again",
+            me = me!()
         )
     }
     pub(super) fn success(c: &Case, files: bool) {
@@ -309,7 +316,7 @@ mod behavior {
     use std::fs;
     use std::path::Path;
     use std::process::{Command, Output};
-    pub(super) const BIN: &str = env!("CARGO_BIN_EXE_orq");
+    pub(super) const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
     pub(super) const ITEM: &str = "docs/items/item-002-rounds-and-sha.md";
     pub(super) const BRANCH: &str = "item/002-rounds-and-sha";
     pub(super) const LOCK: &str = ".shipcraft/locks/66a3beb6a1da.json";
@@ -535,32 +542,42 @@ esac
     }
     pub(super) fn base_lines() -> Vec<String> {
         vec![
-            format!("orq: item 002: {TITLE}"),
-            format!("orq: branch {BRANCH} created from main"),
-            "orq: red started: codex (gpt-6.1-sol, effort medium)".into(),
-            "orq: red ended: exit 0".into(),
-            format!("orq: shipcraft red: locked {LOCK}"),
-            "orq: commit: test: RED for item 002".into(),
-            format!("orq: red committed: lock {LOCK}"),
-            "orq: green started: claude".into(),
-            "orq: green ended: exit 0".into(),
-            format!("orq: green committed: lock {LOCK} closed"),
-            format!("orq: shipcraft pr started: feat: item 002, {TITLE}"),
+            format!("{me}: item 002: {TITLE}", me = me!()),
+            format!("{me}: branch {BRANCH} created from main", me = me!()),
+            concat!(me!(), ": red started: codex (gpt-6.1-sol, effort medium)").into(),
+            concat!(me!(), ": red ended: exit 0").into(),
+            format!("{me}: shipcraft red: locked {LOCK}", me = me!()),
+            concat!(me!(), ": commit: test: RED for item 002").into(),
+            format!("{me}: red committed: lock {LOCK}", me = me!()),
+            concat!(me!(), ": green started: claude").into(),
+            concat!(me!(), ": green ended: exit 0").into(),
+            format!("{me}: green committed: lock {LOCK} closed", me = me!()),
+            format!(
+                "{me}: shipcraft pr started: feat: item 002, {TITLE}",
+                me = me!()
+            ),
         ]
     }
     pub(super) fn waiting() -> String {
         format!(
-            "orq: waiting for your merge of PR #13 (shipcraft merge 13, or the button on {U}); orq never merges"
+            "{me}: waiting for your merge of PR #13 (shipcraft merge 13, or the button on {U}); {me} never merges",
+            me = me!()
         )
     }
     pub(super) fn approved(c: &Case) -> Vec<String> {
         let g = c.git(&["rev-parse", "HEAD"]);
         let mut p = base_lines();
         p.extend([
-            "orq: shipcraft pr ended: exit 0".into(),
-            format!("orq: pr #13 {U} at {g}"),
-            format!("orq: ci passed at {g}: on this machine: CI passed"),
-            format!("orq: review approved at {g}: on this machine: APPROVE, Blocking 0 (codex)"),
+            concat!(me!(), ": shipcraft pr ended: exit 0").into(),
+            format!("{me}: pr #13 {U} at {g}", me = me!()),
+            format!(
+                "{me}: ci passed at {g}: on this machine: CI passed",
+                me = me!()
+            ),
+            format!(
+                "{me}: review approved at {g}: on this machine: APPROVE, Blocking 0 (codex)",
+                me = me!()
+            ),
             waiting(),
         ]);
         p
@@ -626,9 +643,9 @@ impl<'a> Guard<'a> {
         }
     }
     fn running(&mut self, label: &str) {
-        if let Some(status) = self.child.try_wait().expect("try_wait orq") {
+        if let Some(status) = self.child.try_wait().expect(concat!("try_wait ", me!())) {
             self.reaped = true;
-            panic!("{label}: orq exited early: {status}");
+            panic!("{label}: {me} exited early: {status}", me = me!());
         }
     }
     fn ready(&mut self) -> u32 {
@@ -653,11 +670,11 @@ impl<'a> Guard<'a> {
     fn finish(&mut self) -> Output {
         let deadline = Instant::now() + Duration::from_secs(15);
         let status = loop {
-            if let Some(status) = self.child.try_wait().expect("try_wait orq") {
+            if let Some(status) = self.child.try_wait().expect(concat!("try_wait ", me!())) {
                 self.reaped = true;
                 break status;
             }
-            assert!(Instant::now() < deadline, "orq exit deadline");
+            assert!(Instant::now() < deadline, "{me} exit deadline", me = me!());
             thread::sleep(Duration::from_millis(50));
         };
         Output {
@@ -761,8 +778,8 @@ fn behavior_binary_records_red_commit_and_lock_again_before_green() {
     assert!(out.stderr.is_empty(), "{out:?}");
     let mut p = behavior::approved(&c);
     p.extend([
-        format!("orq: merged {}", behavior::M),
-        "orq: done: item 002".into(),
+        format!("{me}: merged {}", behavior::M, me = me!()),
+        concat!(me!(), ": done: item 002").into(),
     ]);
     assert_eq!(text(&out.stdout), behavior::lines(&p));
     let rows = read_rows(&c);
@@ -805,7 +822,8 @@ fn second_run_names_holder_dry_run_bypasses_lock_and_sigint_ends_attempt() {
     let lines: Vec<_> = stderr.lines().collect();
     assert_eq!(lines.len(), 3);
     let prefix = format!(
-        "orq refused: another orq run holds this checkout (pid {holder_pid}, item 901, since "
+        "{me} refused: another {me} run holds this checkout (pid {holder_pid}, item 901, since ",
+        me = me!()
     );
     let since = lines[0]
         .strip_prefix(&prefix)
@@ -816,14 +834,16 @@ fn second_run_names_holder_dry_run_bypasses_lock_and_sigint_ends_attempt() {
     assert_eq!(
         lines[1],
         format!(
-            "Why: one orq run per checkout or worktree; it holds the run lock {}",
-            k.display()
+            "Why: one {me} run per checkout or worktree; it holds the run lock {}",
+            k.display(),
+            me = me!()
         )
     );
     assert_eq!(
         lines[2],
         format!(
-            "Next: wait for that run to end, or stop it with kill -INT {holder_pid} (it stops its session and records the attempt as interrupted), then run orq run again; if it refuses because the item's branch exists, follow its Next line"
+            "Next: wait for that run to end, or stop it with kill -INT {holder_pid} (it stops its session and records the attempt as interrupted), then run {me} run again; if it refuses because the item's branch exists, follow its Next line",
+            me = me!()
         )
     );
     let mut dry = mechanical::command(&c);
@@ -834,11 +854,14 @@ fn second_run_names_holder_dry_run_bypasses_lock_and_sigint_ends_attempt() {
     let lines: Vec<_> = text(&out.stdout).lines().collect();
     assert_eq!(
         lines.first().copied(),
-        Some("orq: item 901: Fix a word in the README (0.1 Pilot)")
+        Some(concat!(
+            me!(),
+            ": item 901: Fix a word in the README (0.1 Pilot)"
+        ))
     );
     assert_eq!(
         lines.last().copied(),
-        Some("orq: dry run: no session started")
+        Some(concat!(me!(), ": dry run: no session started"))
     );
     assert_eq!(mechanical::read(&c, "claude.runs"), "run\n");
     first.signal("INT");
@@ -851,8 +874,9 @@ fn second_run_names_holder_dry_run_bypasses_lock_and_sigint_ends_attempt() {
     assert_eq!(
         text(&out.stderr),
         format!(
-            "orq refused: orq run was interrupted\nWhy: orq got SIGINT during the green session (claude) and stopped that session's process group\n{}\n",
-            mechanical::recovery()
+            "{me} refused: {me} run was interrupted\nWhy: {me} got SIGINT during the green session (claude) and stopped that session's process group\n{}\n",
+            mechanical::recovery(),
+            me = me!()
         )
     );
     first.gone(pid);
@@ -885,8 +909,11 @@ fn sigkill_releases_kernel_lock_without_end_row_while_session_is_alive() {
     assert_eq!(out.status.signal(), Some(9));
     assert!(kill(&c, &["-0", &pid.to_string()]));
     let file = OpenOptions::new().read(true).write(true).open(&k).unwrap();
-    file.try_lock()
-        .expect("kernel releases dead orq lock; session must not inherit it");
+    file.try_lock().expect(concat!(
+        "kernel releases dead ",
+        me!(),
+        " lock; session must not inherit it"
+    ));
     assert!(!fs::read(&k).unwrap().is_empty());
     let rows = read_rows(&c);
     assert_eq!(rows.len(), 1);
@@ -906,8 +933,9 @@ fn unwritable_journal_refuses_before_branch_or_session_and_releases_lock() {
     assert_eq!(
         text(&out.stderr),
         format!(
-            "orq refused: the attempt journal cannot be opened\nWhy: cannot open {}: Is a directory (os error 21)\nNext: fix what the Why line says (orq keeps its attempt journal in the repository's git common dir), then run orq run again\n",
-            j.display()
+            "{me} refused: the attempt journal cannot be opened\nWhy: cannot open {}: Is a directory (os error 21)\nNext: fix what the Why line says ({me} keeps its attempt journal in the repository's git common dir), then run {me} run again\n",
+            j.display(),
+            me = me!()
         )
     );
     assert_eq!(c.git(&["branch", "--show-current"]), "main");

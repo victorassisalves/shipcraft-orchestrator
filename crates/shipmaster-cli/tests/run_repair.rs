@@ -1,3 +1,5 @@
+include!("fixtures/me.rs");
+
 #[allow(dead_code)]
 #[path = "fixtures/run_support.rs"]
 mod support;
@@ -6,7 +8,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Output;
 use support::*;
-const BIN: &str = env!("CARGO_BIN_EXE_orq");
+const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
 const ITEM: &str = "docs/items/item-002-rounds-and-sha.md";
 const BRANCH: &str = "item/002-rounds-and-sha";
 const LOCK: &str = ".shipcraft/locks/66a3beb6a1da.json";
@@ -178,13 +180,17 @@ fn invoke(c: &Case) -> Output {
 }
 fn red_lines() -> Vec<String> {
     vec![
-        "orq: item 002: CI and review rounds, tied to the commit SHA (0.1 Pilot)".into(),
-        format!("orq: branch {BRANCH} created from main"),
-        "orq: red started: codex (gpt-6.1-sol, effort medium)".into(),
-        "orq: red ended: exit 0".into(),
-        format!("orq: shipcraft red: locked {LOCK}"),
-        "orq: commit: test: RED for item 002".into(),
-        format!("orq: red committed: lock {LOCK}"),
+        concat!(
+            me!(),
+            ": item 002: CI and review rounds, tied to the commit SHA (0.1 Pilot)"
+        )
+        .into(),
+        format!("{me}: branch {BRANCH} created from main", me = me!()),
+        concat!(me!(), ": red started: codex (gpt-6.1-sol, effort medium)").into(),
+        concat!(me!(), ": red ended: exit 0").into(),
+        format!("{me}: shipcraft red: locked {LOCK}", me = me!()),
+        concat!(me!(), ": commit: test: RED for item 002").into(),
+        format!("{me}: red committed: lock {LOCK}", me = me!()),
     ]
 }
 fn prepare_repair(c: &Case, refuse: bool) {
@@ -322,10 +328,10 @@ fn journal(c: &Case) -> Vec<serde_json::Value> {
 fn stash_id(stdout: &str) -> String {
     let line = stdout
         .lines()
-        .find(|l| l.starts_with("orq: set aside: stash "))
+        .find(|l| l.starts_with(concat!(me!(), ": set aside: stash ")))
         .expect("set-aside progress line");
     let id = line
-        .strip_prefix("orq: set aside: stash ")
+        .strip_prefix(concat!(me!(), ": set aside: stash "))
         .unwrap()
         .split(';')
         .next()
@@ -346,7 +352,8 @@ fn cli_runs_repair_without_green_code_and_restores_only_its_own_stash() {
     assert_eq!(
         text(&out.stderr),
         format!(
-            "orq refused: shipcraft pr failed\nWhy: exit 97\nNext: check gh pr view {BRANCH} (shipcraft pr may have pushed the branch and opened its PR), fix what failed, then run shipcraft pr on {BRANCH} again and merge the PR yourself\n"
+            "{me} refused: shipcraft pr failed\nWhy: exit 97\nNext: check gh pr view {BRANCH} (shipcraft pr may have pushed the branch and opened its PR), fix what failed, then run shipcraft pr on {BRANCH} again and merge the PR yourself\n",
+            me = me!()
         )
     );
     let stdout = text(&out.stdout);
@@ -356,7 +363,7 @@ fn cli_runs_repair_without_green_code_and_restores_only_its_own_stash() {
     let kept = report_path(&c);
     let role = "codex (gpt-6.1-sol, effort medium)";
     let mut p = red_lines();
-    p.extend([format!("orq: green started: {role}"),"orq: green ended: exit 0".into(),"orq: green reported a wrong test: demo::red_case".into(),format!("orq: set aside: stash {stash}; report kept at {kept}"),format!("orq: repair red started: {role}"),"orq: repair red ended: exit 0".into(),format!("orq: shipcraft red --redo: redone {LOCK}"),"orq: commit: test: repair the RED for item 002".into(),format!("orq: red repaired: lock {LOCK} at {repair}"),format!("orq: restored: stash {stash}"),format!("orq: green started: {role}"),"orq: green ended: exit 0".into(),"orq: commit: feat: GREEN for item 002".into(),format!("orq: green committed: lock {LOCK} closed"),"orq: shipcraft pr started: feat: item 002, CI and review rounds, tied to the commit SHA (0.1 Pilot)".into()]);
+    p.extend([format!("{me}: green started: {role}", me = me!()),concat!(me!(), ": green ended: exit 0").into(),concat!(me!(), ": green reported a wrong test: demo::red_case").into(),format!("{me}: set aside: stash {stash}; report kept at {kept}", me = me!()),format!("{me}: repair red started: {role}", me = me!()),concat!(me!(), ": repair red ended: exit 0").into(),format!("{me}: shipcraft red --redo: redone {LOCK}", me = me!()),concat!(me!(), ": commit: test: repair the RED for item 002").into(),format!("{me}: red repaired: lock {LOCK} at {repair}", me = me!()),format!("{me}: restored: stash {stash}", me = me!()),format!("{me}: green started: {role}", me = me!()),concat!(me!(), ": green ended: exit 0").into(),concat!(me!(), ": commit: feat: GREEN for item 002").into(),format!("{me}: green committed: lock {LOCK} closed", me = me!()),concat!(me!(), ": shipcraft pr started: feat: item 002, CI and review rounds, tied to the commit SHA (0.1 Pilot)").into()]);
     assert_eq!(stdout, format!("{}\n", p.join("\n")));
     assert_eq!(
         c.git(&["log", "--format=%s", "main..HEAD"]),
@@ -428,23 +435,32 @@ fn cli_redo_refusal_keeps_stash_report_and_uncommitted_repaired_test() {
     let stdout = text(&out.stdout);
     let stash = stash_id(stdout);
     let p = report_path(&c);
-    let sub = "On item/002-rounds-and-sha: orq: item 002 green 1 set aside for a wrong-test repair";
+    let sub = concat!(
+        "On item/002-rounds-and-sha: ",
+        me!(),
+        ": item 002 green 1 set aside for a wrong-test repair"
+    );
     let after = stdout
-        .split("orq: repair red ended: exit 0\n")
+        .split(concat!(me!(), ": repair red ended: exit 0\n"))
         .nth(1)
         .unwrap();
     let quoted = redo_refusal()
         .lines()
-        .map(|l| format!("orq: > {l}\n"))
+        .map(|l| format!("{me}: > {l}\n", me = me!()))
         .collect::<String>();
-    assert!(after.starts_with(&format!("orq: shipcraft refused the repair:\n{quoted}")));
+    assert!(after.starts_with(&format!(
+        "{me}: shipcraft refused the repair:\n{quoted}",
+        me = me!()
+    )));
     let next = format!(
-        "the GREEN's work is in stash {stash} (\"{sub}\" in git stash list), and its report in {p}; finish the repair by hand on {BRANCH} as AGENTS.md says: fix the test from the report, never from the GREEN's code, run shipcraft red --redo and commit the test with the lock (a repair that renames or drops a case, or changes a stub, takes shipcraft red --replace --reason '<why>' instead: git add both lock paths it prints with the tests and stubs, and put the line it prints in the commit body; a report that the interface is wrong needs the item file's interface fixed first, and the corrected interface in the new RED's and GREEN's prompts); then either git stash apply {stash} (it works wherever the entry is in git stash list), git stash drop that entry and finish the GREEN by hand (its commit closes the lock) and open the PR with shipcraft pr, or run orq run again: it restores {stash} and starts a new GREEN from the repair commit"
+        "the GREEN's work is in stash {stash} (\"{sub}\" in git stash list), and its report in {p}; finish the repair by hand on {BRANCH} as AGENTS.md says: fix the test from the report, never from the GREEN's code, run shipcraft red --redo and commit the test with the lock (a repair that renames or drops a case, or changes a stub, takes shipcraft red --replace --reason '<why>' instead: git add both lock paths it prints with the tests and stubs, and put the line it prints in the commit body; a report that the interface is wrong needs the item file's interface fixed first, and the corrected interface in the new RED's and GREEN's prompts); then either git stash apply {stash} (it works wherever the entry is in git stash list), git stash drop that entry and finish the GREEN by hand (its commit closes the lock) and open the PR with shipcraft pr, or run {me} run again: it restores {stash} and starts a new GREEN from the repair commit",
+        me = me!()
     );
     assert_eq!(
         text(&out.stderr),
         format!(
-            "orq refused: Shipcraft refused the repair of lock {LOCK}\nWhy: shipcraft red --redo refused it, in the lines above; a redo keeps every locked case under its name, leaves at least one failing, and its commit holds only the tests and the lock\nNext: {next}\n"
+            "{me} refused: Shipcraft refused the repair of lock {LOCK}\nWhy: shipcraft red --redo refused it, in the lines above; a redo keeps every locked case under its name, leaves at least one failing, and its commit holds only the tests and the lock\nNext: {next}\n",
+            me = me!()
         )
     );
     assert_eq!(

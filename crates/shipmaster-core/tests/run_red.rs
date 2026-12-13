@@ -1,3 +1,5 @@
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_core::*;
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -204,7 +206,7 @@ fn refusal(f: &Fake, first: &str, after_branch: bool) -> Refusal {
     let e = result.unwrap_err();
     assert_eq!(
         e.text().lines().next(),
-        Some(format!("orq refused: {first}").as_str()),
+        Some(format!("{me} refused: {first}", me = me!()).as_str()),
         "{first}"
     );
     assert_eq!(e.text().lines().count(), 3, "{first}");
@@ -239,18 +241,18 @@ fn no_handover(f: &Fake) {
 }
 fn expected(kind: char, end: &str, green: &Role) -> Vec<String> {
     let mut v = vec![
-        "orq: item 002: A title".into(),
-        format!("orq: branch {BRANCH} created from main"),
-        format!("orq: red started: {}", codex()),
-        format!("orq: red ended: {end}"),
+        concat!(me!(), ": item 002: A title").into(),
+        format!("{me}: branch {BRANCH} created from main", me = me!()),
+        format!("{me}: red started: {}", codex(), me = me!()),
+        format!("{me}: red ended: {end}", me = me!()),
     ];
     if kind == 'c' {
-        v.push(format!("orq: shipcraft red: locked {LOCK}"));
+        v.push(format!("{me}: shipcraft red: locked {LOCK}", me = me!()));
     }
     if kind != 'a' {
-        v.push("orq: commit: test: RED for item 002".into());
+        v.push(concat!(me!(), ": commit: test: RED for item 002").into());
     }
-    v.extend([format!("orq: red committed: lock {LOCK}"), "orq: stopped at green: orq run starts the GREEN session in a later version".into(), format!("orq: next: start the GREEN session by hand as AGENTS.md says, with the [roles] green agent ({green}), .shipcraft/briefs/green.md, and the frozen interface of {PATH} in its prompt")]);
+    v.extend([format!("{me}: red committed: lock {LOCK}", me = me!()), concat!(me!(), ": stopped at green: ", me!(), " run starts the GREEN session in a later version").into(), format!("{me}: next: start the GREEN session by hand as AGENTS.md says, with the [roles] green agent ({green}), .shipcraft/briefs/green.md, and the frozen interface of {PATH} in its prompt", me = me!())]);
     v
 }
 #[test] // AC 2
@@ -343,7 +345,7 @@ fn git_preconditions(indices: &[usize]) {
             }
             1 => {
                 f.branches = queue(vec!["item/old".into()]);
-                "orq run starts from main, and item/old is checked out".into()
+                concat!(me!(), " run starts from main, and item/old is checked out").into()
             }
             2 => {
                 f.dirty = queue(vec![paths(&["untracked"])]);
@@ -401,7 +403,12 @@ fn mechanical_missing_and_outside_paths_refuse_before_git() {
         let first: String = match n {
             0 => {
                 f.spec = ItemSpec::new("002", "A title", Lane::Mechanical, None).with_path(PATH);
-                "item 002 is on the mechanical lane, which orq run does not take yet".into()
+                concat!(
+                    "item 002 is on the mechanical lane, which ",
+                    me!(),
+                    " run does not take yet"
+                )
+                .into()
             }
             1 => {
                 f.spec = ItemSpec::new("002", "A title", Lane::Behavior, Some("fn run();"));
@@ -499,7 +506,11 @@ fn create_and_agent_start_errors_stop_without_end_or_handover() {
             let e = refusal(&f, "codex is not installed or not on PATH", true);
             assert_eq!(
                 e.text().lines().nth(1),
-                Some("Why: orq run starts codex and could not find it"),
+                Some(concat!(
+                    "Why: ",
+                    me!(),
+                    " run starts codex and could not find it"
+                )),
                 "agent missing subcase {n}"
             );
         } else {
@@ -509,7 +520,9 @@ fn create_and_agent_start_errors_stop_without_end_or_handover() {
         }
         no_handover(&f);
         assert!(
-            !f.calls().iter().any(|s| s.starts_with("orq: red ended:")),
+            !f.calls()
+                .iter()
+                .any(|s| s.starts_with(concat!(me!(), ": red ended:"))),
             "session error subcase {n}"
         );
     }
@@ -532,7 +545,8 @@ fn no_change_reports_normal_timeout_and_signal_ends() {
         );
         no_handover(&f);
         assert!(
-            f.calls().contains(&format!("orq: red ended: {how}")),
+            f.calls()
+                .contains(&format!("{me}: red ended: {how}", me = me!())),
             "session end {how}"
         );
     }
@@ -550,7 +564,12 @@ fn partial_old_lock_missing_fact_and_switched_branch_are_refused() {
             2 => {
                 f.dirty = queue(vec![vec![], paths(&[TEST, ".shipcraft/locks/old.json"])]);
                 f.old_lock = true;
-                "the red session changed .shipcraft/locks/old.json, which orq never commits".into()
+                concat!(
+                    "the red session changed .shipcraft/locks/old.json, which ",
+                    me!(),
+                    " never commits"
+                )
+                .into()
             }
             3 => {
                 f.self_committed();
@@ -595,7 +614,7 @@ fn commit_hook_refusal_passes_through_verbatim() {
     assert!(
         !f.calls()
             .iter()
-            .any(|s| s.starts_with("orq: red committed:"))
+            .any(|s| s.starts_with(concat!(me!(), ": red committed:")))
     );
 }
 #[test] // AC 12
@@ -610,7 +629,7 @@ fn failed_commit_keeps_diagnostic_and_never_reports_fact() {
     assert!(
         !f.calls()
             .iter()
-            .any(|s| s.starts_with("orq: red committed:"))
+            .any(|s| s.starts_with(concat!(me!(), ": red committed:")))
     );
 }
 #[test] // AC 13
@@ -656,7 +675,7 @@ fn red_fact_requires_clean_tree_and_exactly_one_committed_open_lock() {
         assert!(
             !f.calls()
                 .iter()
-                .any(|s| s.starts_with("orq: red committed:"))
+                .any(|s| s.starts_with(concat!(me!(), ": red committed:")))
         );
     }
 }

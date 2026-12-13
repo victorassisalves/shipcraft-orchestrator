@@ -1,4 +1,6 @@
 #![cfg(unix)]
+include!("fixtures/me.rs");
+
 // Item 122: queue cleanup uses the same merged-item fixture as item 065.
 #[path = "fixtures/run_support.rs"]
 #[allow(dead_code)]
@@ -13,7 +15,7 @@ use std::{
     time::{Duration, Instant},
 };
 use support::{Case, quote, text};
-const BIN: &str = env!("CARGO_BIN_EXE_orq");
+const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
 const H: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 const M: &str = "cccccccccccccccccccccccccccccccccccccccc";
 struct Fixture {
@@ -102,7 +104,11 @@ impl Fixture {
             if started.elapsed() > Duration::from_secs(30) {
                 child.kill().unwrap();
                 child.wait().unwrap();
-                panic!("timeout orq {command} {} {flags:?}", self.q.display());
+                panic!(
+                    "timeout {me} {command} {} {flags:?}",
+                    self.q.display(),
+                    me = me!()
+                );
             }
             thread::sleep(Duration::from_millis(50));
         }
@@ -157,7 +163,12 @@ fn assert_queue_output(f: &Fixture) {
     let out = f.orq("queue", &["--once"]);
     assert_eq!(
         text(&out.stdout),
-        "orq queue: done (--once): every child this orq queue started has ended\n"
+        concat!(
+            me!(),
+            " queue: done (--once): every child this ",
+            me!(),
+            " queue started has ended\n"
+        )
     );
 }
 #[test]

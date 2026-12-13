@@ -1,3 +1,5 @@
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use serde_json::{Value, json};
 use shipmaster_adapter_journal::JournalFiles;
 use shipmaster_core::*;
@@ -322,7 +324,11 @@ fn bad_paths_and_newer_schema_refuse_without_changing_existing_journal() {
         JournalFiles::new().open(&newer),
         Err(ToolError::Failed {
             what: "journal".into(),
-            detail: format!("line 2 of {} was written by a newer orq (v 2)", p.display())
+            detail: format!(
+                "line 2 of {} was written by a newer {me} (v 2)",
+                p.display(),
+                me = me!()
+            )
         })
     );
     assert_eq!(fs::read(p).unwrap(), before);

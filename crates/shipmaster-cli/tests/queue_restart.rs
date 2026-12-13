@@ -1,5 +1,7 @@
 //! Item 032: real queues and children, isolated fake outside tools.
 #![allow(dead_code)]
+include!("fixtures/me.rs");
+
 #[path = "fixtures/run_support.rs"]
 #[allow(dead_code)]
 mod support;
@@ -13,9 +15,27 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Output};
 use std::time::{Duration, Instant};
 use support::*;
-const BIN: &str = env!("CARGO_BIN_EXE_orq");
-const ONCE: &str = "orq queue: done (--once): every child this orq queue started has ended";
-const MARKER: &str = "orq refused: orq queue does not run inside an agent session that orq started\nWhy: ORQ_SESSION is set, and orq sets it in every agent session it starts; a session must not start the queue or change what it runs\nNext: run orq queue from your own shell, outside every agent session; if this shell is not one, run unset ORQ_SESSION, then run orq queue again\n";
+const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
+const ONCE: &str = concat!(
+    me!(),
+    " queue: done (--once): every child this ",
+    me!(),
+    " queue started has ended"
+);
+const MARKER: &str = concat!(
+    me!(),
+    " refused: ",
+    me!(),
+    " queue does not run inside an agent session that ",
+    me!(),
+    " started\nWhy: ORQ_SESSION is set, and ",
+    me!(),
+    " sets it in every agent session it starts; a session must not start the queue or change what it runs\nNext: run ",
+    me!(),
+    " queue from your own shell, outside every agent session; if this shell is not one, run unset ORQ_SESSION, then run ",
+    me!(),
+    " queue again\n"
+);
 struct Fixture {
     c: Case,
     p: PathBuf,
@@ -177,8 +197,9 @@ exit 97"#);
     }
     fn idle(&self) -> String {
         format!(
-            "orq queue: done: no child runs, no item lock is held, and nothing in Now can start that this orq queue has not started already; orq status {} says why the others wait",
-            self.q.display()
+            "{me} queue: done: no child runs, no item lock is held, and nothing in Now can start that this {me} queue has not started already; {me} status {} says why the others wait",
+            self.q.display(),
+            me = me!()
         )
     }
     fn log(&self, i: &str) -> PathBuf {
@@ -186,14 +207,16 @@ exit 97"#);
     }
     fn start(&self, i: &str, pid: u32) -> String {
         format!(
-            "orq queue: started p1 {i} (fresh), pid {pid}, log {}",
-            self.log(i).display()
+            "{me} queue: started p1 {i} (fresh), pid {pid}, log {}",
+            self.log(i).display(),
+            me = me!()
         )
     }
     fn end(&self, i: &str, pid: u32) -> String {
         format!(
-            "orq queue: p1 {i} ended with exit 1, pid {pid}, log {}",
-            self.log(i).display()
+            "{me} queue: p1 {i} ended with exit 1, pid {pid}, log {}",
+            self.log(i).display(),
+            me = me!()
         )
     }
     fn no_children(&self) {
@@ -328,7 +351,7 @@ impl Drop for Running {
         for l in self
             .lines()
             .iter()
-            .filter(|l| l.starts_with("orq queue: started "))
+            .filter(|l| l.starts_with(concat!(me!(), " queue: started ")))
         {
             kill_group(pid(l), "KILL");
         }
@@ -348,20 +371,23 @@ fn ok(out: &Output) {
 impl Fixture {
     fn keep(&self, i: &str, n: u32) -> String {
         format!(
-            "orq queue: p1 {i} keeps running, pid {n}, log {}",
-            self.log(i).display()
+            "{me} queue: p1 {i} keeps running, pid {n}, log {}",
+            self.log(i).display(),
+            me = me!()
         )
     }
     fn stopped(&self, sig: &str, k: usize) -> String {
         format!(
-            "orq queue: stopped by {sig}; it starts nothing more and sends no signal to a child; children this orq queue started still running: {k}; orq status {} shows what still runs",
-            self.q.display()
+            "{me} queue: stopped by {sig}; it starts nothing more and sends no signal to a child; children this {me} queue started still running: {k}; {me} status {} shows what still runs",
+            self.q.display(),
+            me = me!()
         )
     }
     fn waiting(&self, list: &str) -> String {
         format!(
-            "orq queue: waiting for item locks: {list}; orq status {} shows their holders",
-            self.q.display()
+            "{me} queue: waiting for item locks: {list}; {me} status {} shows their holders",
+            self.q.display(),
+            me = me!()
         )
     }
     fn fake_pid(&self, i: &str) -> u32 {
@@ -370,7 +396,8 @@ impl Fixture {
     fn clean(&self, i: &str) {
         let log = fs::read_to_string(self.log(i)).unwrap();
         assert!(
-            !log.contains("orq run was interrupted") && !log.contains("orq got SIG"),
+            !log.contains(concat!(me!(), " run was interrupted"))
+                && !log.contains(concat!(me!(), " got SIG")),
             "{log}"
         );
     }
@@ -501,7 +528,8 @@ exec {} "$@""#,quote(&f.c.git_program)));
             .next()
             .unwrap()
             .starts_with(&format!(
-                "orq refused: another orq run holds item 901 of project p1 (pid {n}, since "
+                "{me} refused: another {me} run holds item 901 of project p1 (pid {n}, since ",
+                me = me!()
             ))
     );
     assert_eq!(lines(&f.c.root.join("git-adds")).len(), 1);
@@ -522,7 +550,7 @@ exec {} "$@""#,quote(&f.c.git_program)));
 #[test]
 fn moving_running_now_item_to_later_retains_child_and_area_until_it_ends() {
     let f = Fixture::new("032-later");
-    let wl = "orq queue: p1 904 waits: shares area a with item 901".to_string();
+    let wl = concat!(me!(), " queue: p1 904 waits: shares area a with item 901").to_string();
     f.project(&[("901", "a"), ("902", "b"), ("903", "c"), ("904", "a")]);
     let queue = |now: &[&str], later: &[&str]| {
         format!(

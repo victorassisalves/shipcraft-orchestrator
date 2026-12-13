@@ -1,4 +1,6 @@
 //! Item 065: status, pending, and queue use a recorded merge without a branch.
+include!("fixtures/me.rs");
+
 #[path = "fixtures/run_support.rs"]
 #[allow(dead_code)]
 mod support;
@@ -12,10 +14,10 @@ use std::{
     time::{Duration, Instant},
 };
 use support::{Case, quote, text};
-const BIN: &str = env!("CARGO_BIN_EXE_orq");
+const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
 const H: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 const M: &str = "cccccccccccccccccccccccccccccccccccccccc";
-const SB: &str = "stale base: not checked; orq status never fetches";
+const SB: &str = concat!("stale base: not checked; ", me!(), " status never fetches");
 struct Fixture {
     c: Case,
     p1: PathBuf,
@@ -102,7 +104,11 @@ impl Fixture {
             if started.elapsed() > Duration::from_secs(30) {
                 child.kill().unwrap();
                 child.wait().unwrap();
-                panic!("timeout orq {command} {} {flags:?}", self.q.display());
+                panic!(
+                    "timeout {me} {command} {} {flags:?}",
+                    self.q.display(),
+                    me = me!()
+                );
             }
             thread::sleep(Duration::from_millis(50));
         }
@@ -126,17 +132,18 @@ impl Fixture {
     }
     fn none(&self) -> Vec<String> {
         vec![
-            format!("orq pending of {}", self.q.display()),
+            format!("{me} pending of {}", self.q.display(), me = me!()),
             format!(
-                "pending: 0 waiting for a person; orq status {} shows the rest",
-                self.q.display()
+                "pending: 0 waiting for a person; {me} status {} shows the rest",
+                self.q.display(),
+                me = me!()
             ),
         ]
     }
 
     fn status_is(&self, wip: u32, entries: &[&str]) {
         let mut want = vec![
-            format!("orq status of {}", self.q.display()),
+            format!("{me} status of {}", self.q.display(), me = me!()),
             format!("limits: work in progress {wip} of 4, sessions 0 of 2, runners 0 of 1"),
             format!(
                 "project p1 {}: work in progress {wip} of 2{}",
@@ -195,7 +202,12 @@ fn merge_row_last_makes_item_done_without_branch() {
     assert_eq!(f.lines("pending", &[]), f.none());
     assert_eq!(
         f.lines("queue", &["--once"]),
-        ["orq queue: done (--once): every child this orq queue started has ended"]
+        [concat!(
+            me!(),
+            " queue: done (--once): every child this ",
+            me!(),
+            " queue started has ended"
+        )]
     );
 }
 #[test]

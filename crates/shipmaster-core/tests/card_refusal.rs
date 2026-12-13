@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 //! Item 035, criteria 1–4: start commit selection and fail-closed port ordering.
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_core::*;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -157,7 +159,10 @@ fn refusal_names_queue_path_and_missing_parts_or_passes_complete_card() {
         card_refusal(&s, "p1", std::path::Path::new("/q/queue.toml"))
             .unwrap()
             .text(),
-        "orq refused: item 901 has no complete discovery card\nWhy: projects.p1.card_gate = true in /q/queue.toml, so a fresh item starts only with a complete card; docs/items/item-901-w.md: no Problem bullet with text under ## Discovery card\nNext: write the missing parts in docs/items/item-901-w.md and commit them, or set projects.p1.card_gate = false in /q/queue.toml, then run again"
+        concat!(
+            me!(),
+            " refused: item 901 has no complete discovery card\nWhy: projects.p1.card_gate = true in /q/queue.toml, so a fresh item starts only with a complete card; docs/items/item-901-w.md: no Problem bullet with text under ## Discovery card\nNext: write the missing parts in docs/items/item-901-w.md and commit them, or set projects.p1.card_gate = false in /q/queue.toml, then run again"
+        )
     );
     assert!(
         card_refusal(

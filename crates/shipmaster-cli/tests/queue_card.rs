@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 //! Item 052: real CLI, git and locks, with no live hosting or agents.
+include!("fixtures/me.rs");
+
 #[path = "fixtures/run_support.rs"]
 #[allow(dead_code)]
 mod support;
@@ -10,9 +12,27 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Output};
 use std::time::{Duration, Instant};
 use support::*;
-const BIN: &str = env!("CARGO_BIN_EXE_orq");
-const ONCE: &str = "orq queue: done (--once): every child this orq queue started has ended";
-const MARKER: &str = "orq refused: orq queue does not run inside an agent session that orq started\nWhy: ORQ_SESSION is set, and orq sets it in every agent session it starts; a session must not start the queue or change what it runs\nNext: run orq queue from your own shell, outside every agent session; if this shell is not one, run unset ORQ_SESSION, then run orq queue again\n";
+const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
+const ONCE: &str = concat!(
+    me!(),
+    " queue: done (--once): every child this ",
+    me!(),
+    " queue started has ended"
+);
+const MARKER: &str = concat!(
+    me!(),
+    " refused: ",
+    me!(),
+    " queue does not run inside an agent session that ",
+    me!(),
+    " started\nWhy: ORQ_SESSION is set, and ",
+    me!(),
+    " sets it in every agent session it starts; a session must not start the queue or change what it runs\nNext: run ",
+    me!(),
+    " queue from your own shell, outside every agent session; if this shell is not one, run unset ORQ_SESSION, then run ",
+    me!(),
+    " queue again\n"
+);
 struct Fixture {
     c: Case,
     p: PathBuf,
@@ -146,8 +166,9 @@ exit 97"#);
     }
     fn idle(&self) -> String {
         format!(
-            "orq queue: done: no child runs, no item lock is held, and nothing in Now can start that this orq queue has not started already; orq status {} says why the others wait",
-            self.q.display()
+            "{me} queue: done: no child runs, no item lock is held, and nothing in Now can start that this {me} queue has not started already; {me} status {} says why the others wait",
+            self.q.display(),
+            me = me!()
         )
     }
     fn log(&self, i: &str) -> PathBuf {
@@ -155,14 +176,16 @@ exit 97"#);
     }
     fn start(&self, i: &str, pid: u32) -> String {
         format!(
-            "orq queue: started p1 {i} (fresh), pid {pid}, log {}",
-            self.log(i).display()
+            "{me} queue: started p1 {i} (fresh), pid {pid}, log {}",
+            self.log(i).display(),
+            me = me!()
         )
     }
     fn end(&self, i: &str, pid: u32) -> String {
         format!(
-            "orq queue: p1 {i} ended with exit 1, pid {pid}, log {}",
-            self.log(i).display()
+            "{me} queue: p1 {i} ended with exit 1, pid {pid}, log {}",
+            self.log(i).display(),
+            me = me!()
         )
     }
     fn no_children(&self) {
@@ -288,7 +311,7 @@ impl Drop for Running {
         for l in self
             .lines()
             .iter()
-            .filter(|l| l.starts_with("orq queue: started "))
+            .filter(|l| l.starts_with(concat!(me!(), " queue: started ")))
         {
             kill_if_group(pid(l));
         }
@@ -347,7 +370,7 @@ fn queue_prints_card_wait_and_starts_only_complete_item_or_both_without_gate() {
     let ls: Vec<_> = text(&out.stdout).lines().map(str::to_owned).collect();
     assert_eq!(ls.len(), 4, "{ls:?}");
     let n = pid(&ls[0]);
-    assert_eq!(ls,[f.start("902",n),"orq queue: p1 901 waits: discovery card: no Success signal bullet with text under ## Discovery card".into(),f.end("902",n),ONCE.into()]);
+    assert_eq!(ls,[f.start("902",n),concat!(me!(), " queue: p1 901 waits: discovery card: no Success signal bullet with text under ## Discovery card").into(),f.end("902",n),ONCE.into()]);
     no_item_journal(&f, "901");
     assert!(!f.c.root.join("hold/item-901.pid").exists());
     assert!(!f.log("901").exists());
@@ -358,11 +381,11 @@ fn queue_prints_card_wait_and_starts_only_complete_item_or_both_without_gate() {
     let ls: Vec<_> = text(&out.stdout).lines().map(str::to_owned).collect();
     let starts: Vec<_> = ls
         .iter()
-        .filter(|l| l.starts_with("orq queue: started "))
+        .filter(|l| l.starts_with(concat!(me!(), " queue: started ")))
         .collect();
     assert_eq!(starts.len(), 2, "{ls:?}");
-    assert!(starts[0].starts_with("orq queue: started p1 901 (fresh)"));
-    assert!(starts[1].starts_with("orq queue: started p1 902 (fresh)"));
+    assert!(starts[0].starts_with(concat!(me!(), " queue: started p1 901 (fresh)")));
+    assert!(starts[1].starts_with(concat!(me!(), " queue: started p1 902 (fresh)")));
     assert!(!ls.iter().any(|l| l.contains("discovery card")));
 }
 #[test] // 19
@@ -381,7 +404,8 @@ fn queued_child_refuses_before_item_lock_worktree_journal_or_external_tool() {
     assert_eq!(
         text(&out.stderr),
         format!(
-            "orq refused: item 901 has no complete discovery card\nWhy: projects.p1.card_gate = true in {q}, so a fresh item starts only with a complete card; docs/items/item-901-w.md: no Success signal bullet with text under ## Discovery card\nNext: write the missing parts in docs/items/item-901-w.md and commit them, or set projects.p1.card_gate = false in {q}, then run again\n"
+            "{me} refused: item 901 has no complete discovery card\nWhy: projects.p1.card_gate = true in {q}, so a fresh item starts only with a complete card; docs/items/item-901-w.md: no Success signal bullet with text under ## Discovery card\nNext: write the missing parts in docs/items/item-901-w.md and commit them, or set projects.p1.card_gate = false in {q}, then run again\n",
+            me = me!()
         )
     );
     assert!(!f.d.join("items/p1-901.lock").exists());

@@ -1,3 +1,5 @@
+include!("fixtures/me.rs");
+
 #[allow(dead_code)]
 #[path = "fixtures/write_set.rs"]
 mod write_set;
@@ -10,11 +12,23 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-const USAGE: &str = "orq: usage: orq run <project> <item> [--dry-run] | orq --version\n";
-const REPORT_USAGE: &str = "orq: usage: orq report <project> [<item>] [--json]\n";
-const STATUS_USAGE: &str = "orq: usage: orq status <file> [--json]\n";
-const QUEUE_USAGE: &str = "orq: usage: orq queue <file> [--once]\n";
-const PENDING_USAGE: &str = "orq: usage: orq pending <file> [--json]\n";
+const USAGE: &str = concat!(
+    me!(),
+    ": usage: ",
+    me!(),
+    " run <project> <item> [--dry-run] | ",
+    me!(),
+    " --version\n"
+);
+const REPORT_USAGE: &str = concat!(
+    me!(),
+    ": usage: ",
+    me!(),
+    " report <project> [<item>] [--json]\n"
+);
+const STATUS_USAGE: &str = concat!(me!(), ": usage: ", me!(), " status <file> [--json]\n");
+const QUEUE_USAGE: &str = concat!(me!(), ": usage: ", me!(), " queue <file> [--once]\n");
+const PENDING_USAGE: &str = concat!(me!(), ": usage: ", me!(), " pending <file> [--json]\n");
 
 struct Temp {
     root: PathBuf,
@@ -60,7 +74,7 @@ fn tripwires(temp: &Temp) {
     }
 }
 fn invoke_as(temp: &Temp, arg0: Option<&OsStr>, args: &[OsString]) -> Output {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_orq"));
+    let mut command = Command::new(env!(concat!("CARGO_BIN_EXE_", me!())));
     if let Some(arg0) = arg0 {
         command.arg0(arg0);
     }
@@ -88,7 +102,8 @@ fn invoke(temp: &Temp, args: &[OsString]) -> Output {
 }
 fn not_utf8(shown: &str) -> String {
     format!(
-        "orq refused: argument {shown} is not UTF-8\nWhy: orq reads paths and item ids as UTF-8 text, and its journal, queue and slot files hold them as UTF-8\nNext: give that argument in UTF-8 (rename the file or folder if its name is not), then run orq again\n"
+        "{me} refused: argument {shown} is not UTF-8\nWhy: {me} reads paths and item ids as UTF-8 text, and its journal, queue and slot files hold them as UTF-8\nNext: give that argument in UTF-8 (rename the file or folder if its name is not), then run {me} again\n",
+        me = me!()
     )
 }
 fn exact(output: Output, code: i32, stderr: &str) {

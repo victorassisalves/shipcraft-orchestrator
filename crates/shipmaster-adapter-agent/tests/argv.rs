@@ -1,3 +1,5 @@
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 #[allow(dead_code)]
 #[path = "fixtures/support.rs"]
 mod support;
@@ -227,7 +229,7 @@ fn refused(result: Result<shipmaster_core::SessionEnd, ToolError>, what: &str) {
         "expected refusal: {result:?}"
     );
     if let Err(ToolError::Refused(r)) = result {
-        assert_eq!(r.by(), "orq");
+        assert_eq!(r.by(), me!());
         assert_eq!(r.what(), what);
         assert_eq!(r.text().lines().count(), 3);
     }

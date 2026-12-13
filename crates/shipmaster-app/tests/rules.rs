@@ -1,4 +1,6 @@
 //! Item 093: safety checks can be called without an entry point or process environment.
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_app::rules::*;
 use shipmaster_core::{Refusal, RefusalCode};
 const MISSING: &str = "/nonexistent-orq-093/q.toml";
@@ -73,19 +75,28 @@ fn a_notify_program_that_cannot_run_is_refused() {
             &req(None, Some(path), false),
             &Environment::default(),
         ));
-        assert_eq!(r.what(), "--notify names no program orq can run");
+        assert_eq!(
+            r.what(),
+            concat!("--notify names no program ", me!(), " can run")
+        );
         assert_eq!(r.why(), format!("{path} is not an executable regular file"));
         assert_eq!(r.next(), NEXT);
     }
 }
 #[test]
 fn notify_program_names_a_relative_path() {
-    for (command, path) in [("orq queue", "bin/notify"), ("orq run", "notify")] {
+    for (command, path) in [
+        (concat!(me!(), " queue"), "bin/notify"),
+        (concat!(me!(), " run"), "notify"),
+    ] {
         let r = match notify_program(command, path) {
             Err(r) => r,
             Ok(_) => panic!("a relative notify program must be refused"),
         };
-        assert_eq!(r.what(), "--notify names no program orq can run");
+        assert_eq!(
+            r.what(),
+            concat!("--notify names no program ", me!(), " can run")
+        );
         assert_eq!(r.why(), format!("{path} is not an absolute path"));
         assert_eq!(r.next(), NEXT);
     }

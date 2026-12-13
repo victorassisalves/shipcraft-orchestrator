@@ -1,4 +1,6 @@
 #![allow(dead_code)]
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_core::*;
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -322,7 +324,7 @@ fn first(f: &Fake, want: &str) -> (Refusal, Vec<String>) {
     assert_eq!(e.text().lines().count(), 3, "{want}");
     assert_eq!(
         e.text().lines().next(),
-        Some(format!("orq refused: {want}").as_str()),
+        Some(format!("{me} refused: {want}", me = me!()).as_str()),
         "{want}"
     );
     (e, p)
@@ -341,31 +343,40 @@ fn red_only(f: &Fake, label: &str) {
 }
 fn expected(files: bool) -> Vec<String> {
     let mut p = vec![
-        "orq: item 002: A title".into(),
-        format!("orq: branch {BRANCH} created from main"),
-        format!("orq: red started: {}", codex()),
-        "orq: red ended: exit 0".into(),
-        format!("orq: shipcraft red: locked {LOCK}"),
-        "orq: commit: test: RED for item 002".into(),
-        format!("orq: red committed: lock {LOCK}"),
-        "orq: green started: claude".into(),
-        "orq: green ended: exit 0".into(),
+        concat!(me!(), ": item 002: A title").into(),
+        format!("{me}: branch {BRANCH} created from main", me = me!()),
+        format!("{me}: red started: {}", codex(), me = me!()),
+        concat!(me!(), ": red ended: exit 0").into(),
+        format!("{me}: shipcraft red: locked {LOCK}", me = me!()),
+        concat!(me!(), ": commit: test: RED for item 002").into(),
+        format!("{me}: red committed: lock {LOCK}", me = me!()),
+        concat!(me!(), ": green started: claude").into(),
+        concat!(me!(), ": green ended: exit 0").into(),
     ];
     if files {
-        p.push("orq: commit: feat: GREEN for item 002".into());
+        p.push(concat!(me!(), ": commit: feat: GREEN for item 002").into());
     }
     p.extend([
-        format!("orq: green committed: lock {LOCK} closed"),
-        "orq: stopped at pr: orq run opens the PR in a later version".into(),
-        format!("orq: next: run shipcraft pr on {BRANCH} to open the PR"),
+        format!("{me}: green committed: lock {LOCK} closed", me = me!()),
+        concat!(
+            me!(),
+            ": stopped at pr: ",
+            me!(),
+            " run opens the PR in a later version"
+        )
+        .into(),
+        format!(
+            "{me}: next: run shipcraft pr on {BRANCH} to open the PR",
+            me = me!()
+        ),
     ]);
     p
 }
 
 const S: &str = "cccccccccccccccccccccccccccccccccccccccc";
 const F: &str = "/work/main.orq/draft-002";
-const STARTED: &str = "orq: draft started: claude in /work/main.orq/draft-002";
-const REMOVED: &str = "orq: draft: removed /work/main.orq/draft-002";
+const STARTED: &str = concat!(me!(), ": draft started: claude in /work/main.orq/draft-002");
+const REMOVED: &str = concat!(me!(), ": draft: removed /work/main.orq/draft-002");
 fn fail(what: &str, detail: &str) -> ToolError {
     ToolError::Failed {
         what: what.into(),
@@ -443,7 +454,8 @@ impl LockFiles for Fake {
 }
 fn kept(reason: &str) -> String {
     format!(
-        "orq: draft: kept {F}: {reason}; remove it with git worktree remove --force {F} once no process works in it and you no longer need its work"
+        "{me}: draft: kept {F}: {reason}; remove it with git worktree remove --force {F} once no process works in it and you no longer need its work",
+        me = me!()
     )
 }
 fn today(f: &Fake) -> String {
@@ -486,7 +498,7 @@ fn draft_starts_between_branch_and_red_in_main_checkouts_detached_tree() {
         expected
     );
     assert_eq!(p[2], STARTED);
-    assert!(p[3].starts_with("orq: red started:"));
+    assert!(p[3].starts_with(concat!(me!(), ": red started:")));
     let reqs = f.draft_requests.borrow();
     assert_eq!(reqs.len(), 1);
     let req = &reqs[0];
@@ -522,15 +534,16 @@ fn join_is_ordered_and_passes_reports_then_keeps_or_removes_after_green_facts() 
         }
         let (r, p) = f.run_drafted();
         assert!(r.is_ok(), "{n}: {r:?}");
-        let red = at(&p, &format!("orq: red committed: lock {LOCK}"));
+        let red = at(&p, &format!("{me}: red committed: lock {LOCK}", me = me!()));
         assert_eq!(
             &p[red + 1..red + 4],
             paths(&[
-                "orq: draft: waiting for the draft session",
-                "orq: draft ended: exit 0",
+                concat!(me!(), ": draft: waiting for the draft session"),
+                concat!(me!(), ": draft ended: exit 0"),
                 &format!(
-                    "orq: join: 2 path(s) laid over the RED commit, 1 left marked as a conflict, {} left out",
-                    left.len()
+                    "{me}: join: 2 path(s) laid over the RED commit, 1 left marked as a conflict, {} left out",
+                    left.len(),
+                    me = me!()
                 )
             ])
         );
@@ -580,10 +593,14 @@ fn join_is_ordered_and_passes_reports_then_keeps_or_removes_after_green_facts() 
             REMOVED.into()
         } else {
             format!(
-                "orq: draft: could not remove {F}: busy; once no process works in it (lsof -t +d {F} prints nothing), remove it with git worktree remove --force {F}"
+                "{me}: draft: could not remove {F}: busy; once no process works in it (lsof -t +d {F} prints nothing), remove it with git worktree remove --force {F}",
+                me = me!()
             )
         };
-        let green = at(&p, &format!("orq: green committed: lock {LOCK} closed"));
+        let green = at(
+            &p,
+            &format!("{me}: green committed: lock {LOCK} closed", me = me!()),
+        );
         assert_eq!(p[green + 1], line);
         let mut tail = expected(false)[7..].to_vec();
         tail.insert(3, line);
@@ -617,7 +634,7 @@ fn unusable_draft_skips_join_at_first_failed_condition_and_starts_from_red() {
             }
             4 => {
                 f.draft_heads = queue(vec![Ok(S.into()), Err(fail("git rev-parse", "g"))]);
-                "orq cannot read the draft: g".into()
+                concat!(me!(), " cannot read the draft: g").into()
             }
             5 => {
                 f.draft_heads = queue(vec![Ok(S.into()), Ok(H.into())]);
@@ -625,7 +642,7 @@ fn unusable_draft_skips_join_at_first_failed_condition_and_starts_from_red() {
             }
             6 => {
                 f.parents = Err(fail("git rev-list", "p"));
-                "orq cannot read the RED commit: p".into()
+                concat!(me!(), " cannot read the RED commit: p").into()
             }
             7 => {
                 f.parents = Ok(paths(&[H, S]));
@@ -637,26 +654,37 @@ fn unusable_draft_skips_join_at_first_failed_condition_and_starts_from_red() {
             }
             9 => {
                 f.readings = Err(fail(READINGS_FILE, "y"));
-                "orq cannot read the draft: y".into()
+                concat!(me!(), " cannot read the draft: y").into()
             }
             10 => {
                 f.locked = Err(fail("shipcraft lock", "z"));
-                format!("orq cannot read lock {LOCK}: z")
+                format!("{me} cannot read lock {LOCK}: z", me = me!())
             }
             _ => {
                 f.staged = Err(fail("draft", "the draft changed the submodule sub"));
-                "orq cannot read the draft: the draft changed the submodule sub".into()
+                concat!(
+                    me!(),
+                    " cannot read the draft: the draft changed the submodule sub"
+                )
+                .into()
             }
         };
         let (r, p) = f.run_drafted();
         assert!(r.is_ok(), "{n}: {r:?}");
         let skip = at(
             &p,
-            &format!("orq: join: skipped: {reason}; the GREEN starts from the RED commit alone"),
+            &format!(
+                "{me}: join: skipped: {reason}; the GREEN starts from the RED commit alone",
+                me = me!()
+            ),
         );
         assert_eq!(p[skip + 1], kept("the join was skipped"));
-        assert_eq!(p[skip + 2], "orq: green started: claude");
-        assert!(!p[skip + 2..].iter().any(|s| s.starts_with("orq: draft:")));
+        assert_eq!(p[skip + 2], concat!(me!(), ": green started: claude"));
+        assert!(
+            !p[skip + 2..]
+                .iter()
+                .any(|s| s.starts_with(concat!(me!(), ": draft:")))
+        );
         assert_eq!(f.requests.borrow()[1].prompt(), from_red(&f));
         let calls = draft_calls(&f);
         assert!(
@@ -675,7 +703,10 @@ fn unusable_draft_skips_join_at_first_failed_condition_and_starts_from_red() {
         };
         assert_eq!(calls.last(), Some(&last), "{n}");
         if n == 3 {
-            assert!(!p.iter().any(|s| s.starts_with("orq: draft ended:")));
+            assert!(
+                !p.iter()
+                    .any(|s| s.starts_with(concat!(me!(), ": draft ended:")))
+            );
         }
     }
 }
@@ -711,8 +742,8 @@ fn draft_start_failures_fall_back_and_remove_only_a_tree_that_nobody_used() {
             extra.push(REMOVED.into());
         }
         extra.push(format!(
-            "orq: draft: not started: {detail}; the GREEN starts after the RED, as without --draft"
-        ));
+            "{me}: draft: not started: {detail}; the GREEN starts after the RED, as without --draft"
+        , me = me!()));
         want.splice(2..2, extra);
         assert_eq!(p, want, "{n}");
         assert_eq!(f.requests.borrow()[1].prompt(), from_red(&f));
@@ -763,7 +794,7 @@ fn refusal_before_wait_stops_draft_keeps_tree_and_preserves_original_refusal() {
         assert_eq!(
             &p[p.len() - 2..],
             paths(&[
-                "orq: draft: stopped",
+                concat!(me!(), ": draft: stopped"),
                 &kept("the run stopped before the join")
             ])
         );
@@ -771,7 +802,7 @@ fn refusal_before_wait_stops_draft_keeps_tree_and_preserves_original_refusal() {
             .calls()
             .into_iter()
             .rev()
-            .find(|s| !s.starts_with("orq:"))
+            .find(|s| !s.starts_with(concat!(me!(), ":")))
             .unwrap();
         assert!(at(&f.calls(), &last_port) < at(&f.calls(), "draft:stop"));
     }
@@ -784,15 +815,14 @@ fn failed_apply_refuses_with_both_checkout_recovery_and_starts_no_green() {
     assert_eq!(
         r.unwrap_err().text(),
         format!(
-            "orq refused: orq could not lay the draft's changes over the RED commit on {BRANCH}\nWhy: error: patch failed: src/lib.rs:1; git apply --3way may have left changes or conflict entries in /work/project\nNext: check git status on {BRANCH} and set aside or drop what the join left there, then run orq run again, which resumes at the GREEN; the draft stays at {F}: remove it with git worktree remove --force {F} when you no longer need it"
+            "{me} refused: {me} could not lay the draft's changes over the RED commit on {BRANCH}\nWhy: error: patch failed: src/lib.rs:1; git apply --3way may have left changes or conflict entries in /work/project\nNext: check git status on {BRANCH} and set aside or drop what the join left there, then run {me} run again, which resumes at the GREEN; the draft stays at {F}: remove it with git worktree remove --force {F} when you no longer need it",
+            me = me!()
         )
     );
     assert_eq!(f.count("run"), 1);
     assert_eq!(f.count(&format!("draft:remove:{F}")), 0);
-    assert!(
-        !p.iter()
-            .any(|s| s.starts_with("orq: join:") || s.starts_with("orq: green started"))
-    );
+    assert!(!p.iter().any(|s| s.starts_with(concat!(me!(), ": join:"))
+        || s.starts_with(concat!(me!(), ": green started"))));
 }
 
 #[test] // 10
@@ -808,7 +838,8 @@ fn timed_out_apply_keeps_checkout_recovery_and_carries_the_deadline_code() {
     assert_eq!(
         refusal.text(),
         format!(
-            "orq refused: orq could not lay the draft's changes over the RED commit on {BRANCH}\nWhy: timed out after 300 s; git apply --3way may have left changes or conflict entries in /work/project\nNext: check git status on {BRANCH} and set aside or drop what the join left there, then run orq run again, which resumes at the GREEN; the draft stays at {F}: remove it with git worktree remove --force {F} when you no longer need it"
+            "{me} refused: {me} could not lay the draft's changes over the RED commit on {BRANCH}\nWhy: timed out after 300 s; git apply --3way may have left changes or conflict entries in /work/project\nNext: check git status on {BRANCH} and set aside or drop what the join left there, then run {me} run again, which resumes at the GREEN; the draft stays at {F}: remove it with git worktree remove --force {F} when you no longer need it",
+            me = me!()
         )
     );
     assert_eq!(

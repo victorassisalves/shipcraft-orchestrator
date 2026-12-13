@@ -1,4 +1,6 @@
 //! Item 053: read-only pending inbox, acceptance criteria 2–14.
+include!("fixtures/me.rs");
+
 #[path = "fixtures/run_support.rs"]
 #[allow(dead_code)]
 mod support;
@@ -13,12 +15,20 @@ use std::{
     process::{Command, Output},
 };
 use support::{Case, quote, text};
-const BIN: &str = env!("CARGO_BIN_EXE_orq");
+const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
 const T0: &str = "2026-01-05T10:00:00.000Z";
 const T1: &str = "2026-01-05T10:05:00.000Z";
 const RERUN: &str = "  next: read the evidence below; once the cause is fixed, run the command, which resumes the item or refuses again";
-const OK_END: &str = "  next: the PR stage stopped and no queue log names its PR; merge the item's PR yourself once its checks pass (orq never merges), then run the command, which sees the merge, ends the item and removes its worktree; run it before the merge and it waits for the merge again, starts a paid fix or review, or refuses again";
-const REPAIR: &str = "if it is, repair it by hand as AGENTS.md says (a new RED session runs shipcraft red --redo on the item's branch); if not, finish the GREEN by hand, or fix the item file and start over on a new branch; orq run does not run this repair again, so no command is given";
+const OK_END: &str = concat!(
+    "  next: the PR stage stopped and no queue log names its PR; merge the item's PR yourself once its checks pass (",
+    me!(),
+    " never merges), then run the command, which sees the merge, ends the item and removes its worktree; run it before the merge and it waits for the merge again, starts a paid fix or review, or refuses again"
+);
+const REPAIR: &str = concat!(
+    "if it is, repair it by hand as AGENTS.md says (a new RED session runs shipcraft red --redo on the item's branch); if not, finish the GREEN by hand, or fix the item file and start over on a new branch; ",
+    me!(),
+    " run does not run this repair again, so no command is given"
+);
 fn start(i: &str, p: &str, n: u32, at: &str) -> Value {
     let mut r = json!({"v":1,"kind":"start","item":i,"phase":p,"attempt":n,"agent":"codex","model":null,"effort":null,"at":at,"pack":"none","red_commit":null,"lock":null});
     if p == "fix" {
@@ -206,7 +216,7 @@ impl Fixture {
     }
     fn log(&self) {
         fs::create_dir_all(self.f.join("logs")).unwrap();
-        fs::write(self.f.join("logs/p1-901.log"),format!("orq queue: starting /bin/orq run {} 901 --worktree --queue={}\norq: red started: codex\norq: a progress line\norq queue: pid 12 ended with exit 1\n",self.p1.display(),self.q.display())).unwrap();
+        fs::write(self.f.join("logs/p1-901.log"),format!("{me} queue: starting /bin/orq run {} 901 --worktree --queue={}\n{me}: red started: codex\n{me}: a progress line\n{me} queue: pid 12 ended with exit 1\n",self.p1.display(),self.q.display(), me = me!())).unwrap();
     }
     fn command(&self, args: &[&str]) -> Command {
         let mut cmd = self
@@ -240,12 +250,13 @@ impl Fixture {
         serde_json::from_slice(&self.pending(true).stdout).unwrap()
     }
     fn header(&self) -> String {
-        format!("orq pending of {}", self.q.display())
+        format!("{me} pending of {}", self.q.display(), me = me!())
     }
     fn last(&self, n: usize) -> String {
         format!(
-            "pending: {n} waiting for a person; orq status {} shows the rest",
-            self.q.display()
+            "pending: {n} waiting for a person; {me} status {} shows the rest",
+            self.q.display(),
+            me = me!()
         )
     }
     fn run(&self, p: &Path, i: &str) -> String {
@@ -321,7 +332,7 @@ fn usage_and_repeated_json_flag() {
         assert!(out.stdout.is_empty());
         assert_eq!(
             text(&out.stderr),
-            "orq: usage: orq pending <file> [--json]\n"
+            concat!(me!(), ": usage: ", me!(), " pending <file> [--json]\n")
         );
     }
     ok(&f
@@ -557,7 +568,7 @@ fn branches_without_worktrees_and_old_layout_need_manual_actions() {
         &[],
         &[],
     );
-    assert_eq!(lines(&f.pending(false)),vec![f.header(),"p1/901/branch_exists: waits for a person: branch item/901-w exists and has no worktree".into(),"  next: delete branch item/901-w once its work is merged, or start the item by hand; orq queue never starts an item whose branch has no worktree".into(),"  branches: item/901-w".into(),format!("  item file: {}/docs/items/item-901-w.md",f.p1.display()),"p2/951/old_layout: waits for a person: branch item/951-w is checked out in the project checkout".into(),"  next: finish the work of branch item/951-w in the project checkout, then switch it back to main; the item holds the whole project until then".into(),"  branches: item/951-w".into(),format!("  item file: {}/docs/items/item-951-w.md",f.p2.display()),f.last(2)]);
+    assert_eq!(lines(&f.pending(false)),vec![f.header(),"p1/901/branch_exists: waits for a person: branch item/901-w exists and has no worktree".into(),concat!("  next: delete branch item/901-w once its work is merged, or start the item by hand; ", me!(), " queue never starts an item whose branch has no worktree").into(),"  branches: item/901-w".into(),format!("  item file: {}/docs/items/item-901-w.md",f.p1.display()),"p2/951/old_layout: waits for a person: branch item/951-w is checked out in the project checkout".into(),"  next: finish the work of branch item/951-w in the project checkout, then switch it back to main; the item holds the whole project until then".into(),"  branches: item/951-w".into(),format!("  item file: {}/docs/items/item-951-w.md",f.p2.display()),f.last(2)]);
     let j = f.json();
     for (n, action) in [(0, "clean_branch"), (1, "switch_back")] {
         let e = &j["entries"][n];

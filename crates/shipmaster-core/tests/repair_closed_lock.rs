@@ -1,4 +1,6 @@
 #![allow(dead_code)]
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 include!("fixtures/repair_gaps_support.rs");
 const BAD: &str = "orq-wrong-test.json is not a JSON object with the strings test and reason";
 fn w2rows(open: bool) -> Vec<JournalRow> {
@@ -21,19 +23,28 @@ fn w2rows(open: bool) -> Vec<JournalRow> {
 }
 fn r2next() -> String {
     format!(
-        "read /work/project/orq-wrong-test.json; as AGENTS.md says after a GREEN commit, repair the test by hand on {B}, or open the new RED on a new branch; orq never rewrites {B}; never set the file aside with git stash: orq would no longer see it and would open the PR; if the locked tests are right after all and no commit holds the file, move it out of the checkout and run orq run again"
+        "read /work/project/orq-wrong-test.json; as AGENTS.md says after a GREEN commit, repair the test by hand on {B}, or open the new RED on a new branch; {me} never rewrites {B}; never set the file aside with git stash: {me} would no longer see it and would open the PR; if the locked tests are right after all and no commit holds the file, move it out of the checkout and run {me} run again",
+        me = me!()
     )
 }
 fn report_refusal(bad: bool) -> Refusal {
     Refusal::new(
-        "orq",
+        me!(),
         &format!(
             "item 002 has orq-wrong-test.json at the top of /work/project, and its lock closed on {B}"
         ),
         &if bad {
-            format!("{BAD}; orq opens no PR for a GREEN that left a report")
+            format!(
+                "{BAD}; {me} opens no PR for a GREEN that left a report",
+                me = me!()
+            )
         } else {
-            "the file reports t::b as a wrong test; orq opens no PR for a GREEN that reported a wrong test".into()
+            concat!(
+                "the file reports t::b as a wrong test; ",
+                me!(),
+                " opens no PR for a GREEN that reported a wrong test"
+            )
+            .into()
         },
         &r2next(),
     )
@@ -44,8 +55,8 @@ fn no_pr(f: &Fake, p: &[String]) {
     }
     assert!(!f.calls().iter().any(|s| s.starts_with("stash:")));
     assert!(
-        !p.iter()
-            .any(|s| s.starts_with("orq: item") || s.starts_with("orq: resuming"))
+        !p.iter().any(|s| s.starts_with(concat!(me!(), ": item"))
+            || s.starts_with(concat!(me!(), ": resuming")))
     );
 }
 #[test] // criterion 4
@@ -83,11 +94,17 @@ fn closed_lock_report_refuses_before_pr_even_unreadable_or_after_crash() {
 }
 fn rule_b() -> Refusal {
     Refusal::new(
-        "orq",
+        me!(),
         &format!("the working tree on {B} has changes"),
-        "orq resumes an item only from committed facts, and these changes may be an interrupted session's work (1 changed path(s), the first orq-wrong-test.json); orq never sets work aside or deletes it",
+        concat!(
+            me!(),
+            " resumes an item only from committed facts, and these changes may be an interrupted session's work (1 changed path(s), the first orq-wrong-test.json); ",
+            me!(),
+            " never sets work aside or deletes it"
+        ),
         &format!(
-            "look at git status on {B}; set the changes aside with git stash push --include-untracked (git stash list keeps them), then run orq run again"
+            "look at git status on {B}; set the changes aside with git stash push --include-untracked (git stash list keeps them), then run {me} run again",
+            me = me!()
         ),
     )
 }
@@ -155,7 +172,7 @@ fn compare_twin(f: &Fake, old: &Fake, rows: Vec<JournalRow>, attempt: Option<u32
     assert_eq!(*j.rows.borrow(), *oj.rows.borrow());
     let mut calls = old.calls();
     if let Some(n) = attempt {
-        let at = at(&calls, "orq: item 002: A title", 0);
+        let at = at(&calls, concat!(me!(), ": item 002: A title"), 0);
         calls.splice(
             at..at,
             paths(&[
@@ -251,20 +268,22 @@ fn kept_report_without_journal_row_refuses_and_only_latest_attempt_is_looked_up(
         let (result, p) = repairing(&j, &x, &r);
         let expected = if case == 0 {
             Refusal::new(
-                "orq",
+                me!(),
                 &format!(
                     "item 002 has a kept wrong-test report of green attempt 1, and its lock closed on {B}"
                 ),
                 &format!(
-                    "orq kept it in {KEPT}, and the journal has no wrong_test row for it (a stop or a crash came in between); orq opens no PR for a GREEN that reported a wrong test"
+                    "{me} kept it in {KEPT}, and the journal has no wrong_test row for it (a stop or a crash came in between); {me} opens no PR for a GREEN that reported a wrong test",
+                    me = me!()
                 ),
                 &format!(
-                    "read {KEPT}; as AGENTS.md says after a GREEN commit, repair the test by hand on {B}, or open the new RED on a new branch; orq never rewrites {B}; if the locked tests are right after all, delete {KEPT} and run orq run again"
+                    "read {KEPT}; as AGENTS.md says after a GREEN commit, repair the test by hand on {B}, or open the new RED on a new branch; {me} never rewrites {B}; if the locked tests are right after all, delete {KEPT} and run {me} run again",
+                    me = me!()
                 ),
             )
         } else {
             Refusal::new(
-                "orq",
+                me!(),
                 "orq-wrong-test.json failed",
                 "cannot read y: z",
                 &format!(

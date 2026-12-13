@@ -1,4 +1,6 @@
 //! Item 068: exact refusal lines and no writes through links.
+include!("fixtures/me.rs");
+
 #[allow(dead_code)]
 #[path = "fixtures/run_support.rs"]
 mod support;
@@ -48,7 +50,10 @@ fn prepare(c: &Case) {
     c.write("notes.txt", "n\n");
 }
 fn orq(c: &Case, args: &[&str]) -> Output {
-    let mut cmd = c.clean_command(Path::new(env!("CARGO_BIN_EXE_orq")), &c.root.join("bin"));
+    let mut cmd = c.clean_command(
+        Path::new(env!(concat!("CARGO_BIN_EXE_", me!()))),
+        &c.root.join("bin"),
+    );
     cmd.env("PATH", c.child_path())
         .env_remove("ORQ_SESSION")
         .env("LC_ALL", "C")
@@ -92,8 +97,9 @@ fn symlinked_run_lock_refuses_the_run_and_keeps_the_outside_file() {
     refused(
         &out,
         &format!(
-            "orq refused: the run lock cannot be taken\nWhy: cannot take {}/orq/run.lock: orq/run.lock is a symlink\nNext: fix what the Why line says (orq keeps its run lock in the checkout's git dir), then run orq run again\n",
-            g.display()
+            "{me} refused: the run lock cannot be taken\nWhy: cannot take {}/orq/run.lock: orq/run.lock is a symlink\nNext: fix what the Why line says ({me} keeps its run lock in the checkout's git dir), then run {me} run again\n",
+            g.display(),
+            me = me!()
         ),
     );
     assert_eq!(fs::read(outside).unwrap(), b"keep\n");
@@ -111,8 +117,9 @@ fn symlinked_journal_refuses_the_run_and_creates_nothing_outside() {
     refused(
         &out,
         &format!(
-            "orq refused: the attempt journal cannot be opened\nWhy: cannot open {}/orq/journal.jsonl: orq/journal.jsonl is a symlink\nNext: fix what the Why line says (orq keeps its attempt journal in the repository's git common dir), then run orq run again\n",
-            g.display()
+            "{me} refused: the attempt journal cannot be opened\nWhy: cannot open {}/orq/journal.jsonl: orq/journal.jsonl is a symlink\nNext: fix what the Why line says ({me} keeps its attempt journal in the repository's git common dir), then run {me} run again\n",
+            g.display(),
+            me = me!()
         ),
     );
     assert!(!c.root.join("outside.jsonl").exists());
@@ -152,19 +159,21 @@ fn symlinked_queue_folder_refuses_orq_queue_and_orq_run_queue() {
     refused(
         &queue,
         &format!(
-            "orq refused: the queue lock of {} cannot be taken\nWhy: queue lock failed: {} is a symlink\nNext: fix what the Why line says (orq keeps its queue lock and its logs in {}), then run orq queue again\n",
+            "{me} refused: the queue lock of {} cannot be taken\nWhy: queue lock failed: {} is a symlink\nNext: fix what the Why line says ({me} keeps its queue lock and its logs in {}), then run {me} queue again\n",
             q.display(),
             f.display(),
-            f.display()
+            f.display(),
+            me = me!()
         ),
     );
     refused(
         &run,
         &format!(
-            "orq refused: queue folder {} cannot be used\nWhy: {} is a symlink\nNext: make {} a folder orq can write, or run orq run without --queue\n",
+            "{me} refused: queue folder {} cannot be used\nWhy: {} is a symlink\nNext: make {} a folder {me} can write, or run {me} run without --queue\n",
             f.display(),
             f.display(),
-            f.display()
+            f.display(),
+            me = me!()
         ),
     );
     assert_eq!(fs::read_dir(elsewhere).unwrap().count(), 0);

@@ -1,3 +1,5 @@
+include!("fixtures/me.rs");
+
 #[allow(dead_code)]
 #[path = "fixtures/run_support.rs"]
 mod support;
@@ -15,14 +17,17 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 use support::*;
 
-const BIN: &str = env!("CARGO_BIN_EXE_orq");
+const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
 const LOCK: &str = ".shipcraft/locks/66a3beb6a1da.json";
 const BRANCH: &str = "item/002-rounds-and-sha";
 const POLL: Duration = Duration::from_millis(50);
-const ITEM: &str = "orq: item 002: CI and review rounds, tied to the commit SHA (0.1 Pilot)";
-const BRANCH_LINE: &str = "orq: branch item/002-rounds-and-sha created from main";
-const RED_STARTED: &str = "orq: red started: codex (gpt-6.1-sol, effort medium)";
-const RED_ENDED: &str = "orq: red ended: exit 0";
+const ITEM: &str = concat!(
+    me!(),
+    ": item 002: CI and review rounds, tied to the commit SHA (0.1 Pilot)"
+);
+const BRANCH_LINE: &str = concat!(me!(), ": branch item/002-rounds-and-sha created from main");
+const RED_STARTED: &str = concat!(me!(), ": red started: codex (gpt-6.1-sol, effort medium)");
+const RED_ENDED: &str = concat!(me!(), ": red ended: exit 0");
 
 fn hold(c: &Case, name: &str) -> String {
     format!(
@@ -313,9 +318,10 @@ impl<'a> Guard<'a> {
             if let Some(status) = self.child.try_wait().unwrap() {
                 self.reaped = true;
                 panic!(
-                    "orq exited before {name} was ready: {status}; stdout: {}; stderr: {:?}",
+                    "{me} exited before {name} was ready: {status}; stdout: {}; stderr: {:?}",
                     fs::read_to_string(self.c.root.join("stdout")).unwrap(),
-                    fs::read_to_string(self.c.root.join("stderr"))
+                    fs::read_to_string(self.c.root.join("stderr")),
+                    me = me!()
                 );
             }
             if fs::read_to_string(self.c.root.join(format!("{name}.ready")))
@@ -344,11 +350,19 @@ impl<'a> Guard<'a> {
         loop {
             if let Some(status) = self.child.try_wait().unwrap() {
                 self.reaped = true;
-                assert!(Instant::now() <= deadline, "orq exit exceeded 3 s");
+                assert!(
+                    Instant::now() <= deadline,
+                    "{me} exit exceeded 3 s",
+                    me = me!()
+                );
                 self.snap.take().unwrap().after();
                 return status;
             }
-            assert!(Instant::now() < deadline, "orq did not exit within 3 s");
+            assert!(
+                Instant::now() < deadline,
+                "{me} did not exit within 3 s",
+                me = me!()
+            );
             thread::sleep(POLL);
         }
     }
@@ -434,7 +448,8 @@ fn run(mode: &str, blocked: bool) {
             assert_eq!(
                 stdout,
                 format!(
-                    "orq: worktree {w} created for {BRANCH} from main\n{ITEM}\norq: resuming item 002 at red on {BRANCH}\n{RED_STARTED}\n{RED_ENDED}\norq: worktree {w} kept for {BRANCH}; run the Next line's commands in {w}, not in {p} (there, git stash and git reset act on your own work), then go on with orq run {p} 002 --worktree\n"
+                    "{me}: worktree {w} created for {BRANCH} from main\n{ITEM}\n{me}: resuming item 002 at red on {BRANCH}\n{RED_STARTED}\n{RED_ENDED}\n{me}: worktree {w} kept for {BRANCH}; run the Next line's commands in {w}, not in {p} (there, git stash and git reset act on your own work), then go on with {me} run {p} 002 --worktree\n",
+                    me = me!()
                 )
             );
             commits(&c, "0", "baseline");
@@ -491,7 +506,8 @@ fn run(mode: &str, blocked: bool) {
         assert_eq!(
             fs::read_to_string(c.root.join("stderr")).unwrap(),
             format!(
-                "orq refused: orq run was interrupted\nWhy: orq got SIGTERM while no agent session ran\nNext: set aside the session's files (git stash push --include-untracked), then git switch main && git branch -D {BRANCH} to start over (this drops any commit on {BRANCH}), or finish the item by hand on {BRANCH}\n"
+                "{me} refused: {me} run was interrupted\nWhy: {me} got SIGTERM while no agent session ran\nNext: set aside the session's files (git stash push --include-untracked), then git switch main && git branch -D {BRANCH} to start over (this drops any commit on {BRANCH}), or finish the item by hand on {BRANCH}\n",
+                me = me!()
             )
         );
     }

@@ -1,3 +1,5 @@
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use AttemptResult::{Failed, Interrupted, Ok as EndOk, Refused, WrongTest};
 use JournalRow::{End as E, Start as S};
 use Phase::*;
@@ -213,19 +215,81 @@ fn waits_union_actions_and_sessions() {
 }
 
 const W_LINES: &[&str] = &[
-    "  wait outside orq 1: red 1 refused at 2026-11-30T00:55:20.000Z, until the rerun at 2026-11-30T01:03:20.000Z: 8m 00s",
-    "  wait outside orq 2: merge of lock aaaaaaaaaaaa, from its last passed CI at 2026-11-30T01:28:20.000Z, until the merge at 2026-11-30T01:33:20.000Z: 5m 00s",
-    "  waits outside orq: 13m 00s in all over 2 waits, overlaps counted once; open 0; merge waits unknown 0; actions outside orq: merges 1, reruns 1, hand repairs 0; orq sessions 3, repairs 0",
-    "  wait outside orq 1: green 2 failed at 2026-11-30T01:05:20.000Z, until the merge at 2026-11-30T01:23:20.000Z: 18m 00s",
-    "  wait outside orq 2: merge of lock bbbbbbbbbbbb, from its last passed CI at 2026-11-30T01:13:20.000Z, until the merge at 2026-11-30T01:23:20.000Z: 10m 00s",
-    "  waits outside orq: 18m 00s in all over 2 waits, overlaps counted once; open 0; merge waits unknown 0; actions outside orq: merges 1, reruns 0, hand repairs 1; orq sessions 4, repairs 1",
-    "  wait outside orq 1: fix 1 refused at 2026-11-30T01:03:20.000Z, open: no later start row and no merge Shipcraft saw",
-    "  waits outside orq: 0s in all over 1 waits, overlaps counted once; open 1; merge waits unknown 0; actions outside orq: merges 0, reruns 0, hand repairs 0; orq sessions 4, repairs 0",
-    "  waits outside orq: 0s in all over 0 waits, overlaps counted once; open 0; merge waits unknown 1; actions outside orq: merges 1, reruns 0, hand repairs 0; orq sessions 2, repairs 0",
+    concat!(
+        "  wait outside ",
+        me!(),
+        " 1: red 1 refused at 2026-11-30T00:55:20.000Z, until the rerun at 2026-11-30T01:03:20.000Z: 8m 00s"
+    ),
+    concat!(
+        "  wait outside ",
+        me!(),
+        " 2: merge of lock aaaaaaaaaaaa, from its last passed CI at 2026-11-30T01:28:20.000Z, until the merge at 2026-11-30T01:33:20.000Z: 5m 00s"
+    ),
+    concat!(
+        "  waits outside ",
+        me!(),
+        ": 13m 00s in all over 2 waits, overlaps counted once; open 0; merge waits unknown 0; actions outside ",
+        me!(),
+        ": merges 1, reruns 1, hand repairs 0; ",
+        me!(),
+        " sessions 3, repairs 0"
+    ),
+    concat!(
+        "  wait outside ",
+        me!(),
+        " 1: green 2 failed at 2026-11-30T01:05:20.000Z, until the merge at 2026-11-30T01:23:20.000Z: 18m 00s"
+    ),
+    concat!(
+        "  wait outside ",
+        me!(),
+        " 2: merge of lock bbbbbbbbbbbb, from its last passed CI at 2026-11-30T01:13:20.000Z, until the merge at 2026-11-30T01:23:20.000Z: 10m 00s"
+    ),
+    concat!(
+        "  waits outside ",
+        me!(),
+        ": 18m 00s in all over 2 waits, overlaps counted once; open 0; merge waits unknown 0; actions outside ",
+        me!(),
+        ": merges 1, reruns 0, hand repairs 1; ",
+        me!(),
+        " sessions 4, repairs 1"
+    ),
+    concat!(
+        "  wait outside ",
+        me!(),
+        " 1: fix 1 refused at 2026-11-30T01:03:20.000Z, open: no later start row and no merge Shipcraft saw"
+    ),
+    concat!(
+        "  waits outside ",
+        me!(),
+        ": 0s in all over 1 waits, overlaps counted once; open 1; merge waits unknown 0; actions outside ",
+        me!(),
+        ": merges 0, reruns 0, hand repairs 0; ",
+        me!(),
+        " sessions 4, repairs 0"
+    ),
+    concat!(
+        "  waits outside ",
+        me!(),
+        ": 0s in all over 0 waits, overlaps counted once; open 0; merge waits unknown 1; actions outside ",
+        me!(),
+        ": merges 1, reruns 0, hand repairs 0; ",
+        me!(),
+        " sessions 2, repairs 0"
+    ),
 ];
 const W_HEADERS: &[&str] = &[
-    "orq report: waits outside orq: median 15m 30s over 2 merged items; left out: 1 with an open wait, 1 merged with no wait from Shipcraft (latency, not effort; a merge wait counts from the last passed CI, so it includes the review)",
-    "orq report: human minutes: not measured: orq knows when an item stopped and when it moved again, not when a person worked",
+    concat!(
+        me!(),
+        " report: waits outside ",
+        me!(),
+        ": median 15m 30s over 2 merged items; left out: 1 with an open wait, 1 merged with no wait from Shipcraft (latency, not effort; a merge wait counts from the last passed CI, so it includes the review)"
+    ),
+    concat!(
+        me!(),
+        " report: human minutes: not measured: ",
+        me!(),
+        " knows when an item stopped and when it moved again, not when a person worked"
+    ),
 ];
 #[test] // AC 2: exact text, placement, an even median and unknown/open exclusions.
 fn text_places_latency_before_unmeasured_effort() {
@@ -235,7 +299,7 @@ fn text_places_latency_before_unmeasured_effort() {
     assert_eq!(lines(&text, "  wait"), W_LINES);
     let all_lines: Vec<_> = text.lines().collect();
     for (i, line) in all_lines.iter().enumerate() {
-        if line.starts_with("  waits outside orq:") {
+        if line.starts_with(concat!("  waits outside ", me!(), ":")) {
             assert_eq!(all_lines[i + 1], "  human minutes: not measured");
         }
     }
@@ -248,17 +312,18 @@ fn text_places_latency_before_unmeasured_effort() {
 }
 fn header(m: &str, k: u32, o: u32, u: u32) -> String {
     format!(
-        "orq report: waits outside orq: median {m} over {k} merged items; left out: {o} with an open wait, {u} merged with no wait from Shipcraft (latency, not effort; a merge wait counts from the last passed CI, so it includes the review)"
+        "{me} report: waits outside {me}: median {m} over {k} merged items; left out: {o} with an open wait, {u} merged with no wait from Shipcraft (latency, not effort; a merge wait counts from the last passed CI, so it includes the review)",
+        me = me!()
     )
 }
 fn no_wait_lines(n: &Numbers) {
     assert!(n.outside_waits().iter().all(Option::is_none));
     let text = n.to_string();
     for prefix in [
-        "orq report: waits",
-        "orq report: human minutes",
-        "  wait outside orq",
-        "  waits outside orq",
+        concat!(me!(), " report: waits"),
+        concat!(me!(), " report: human minutes"),
+        concat!("  wait outside ", me!()),
+        concat!("  waits outside ", me!()),
     ] {
         assert!(lines(&text, prefix).is_empty());
     }
@@ -416,7 +481,7 @@ fn boundary_waits_use_recorded_locks_and_timestamp_order() {
     let j = all[4].as_ref().unwrap();
     counts(j, "j", 0, [0, 1, 1, 0, 0, 1, 0]);
     assert!(j.waits().is_empty());
-    assert!(n.to_string().lines().any(|line| line == "  wait outside orq 2: merge of lock hh, from its last passed CI at 2026-11-30T01:12:20.000Z, until the merge at 2026-11-30T01:13:20.000Z: 1m 00s"));
+    assert!(n.to_string().lines().any(|line| line == concat!("  wait outside ", me!(), " 2: merge of lock hh, from its last passed CI at 2026-11-30T01:12:20.000Z, until the merge at 2026-11-30T01:13:20.000Z: 1m 00s")));
     assert_eq!(
         n.to_string().lines().nth(2),
         Some(header("18m 30s", 2, 2, 1).as_str())

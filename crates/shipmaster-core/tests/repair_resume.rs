@@ -1,4 +1,6 @@
 #![allow(dead_code)]
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 include!("fixtures/repair_resume_support.rs");
 fn expected_calls(stash: bool) -> Vec<String> {
     let mut calls = paths(&[
@@ -24,18 +26,27 @@ fn expected_calls(stash: bool) -> Vec<String> {
 }
 fn resume_prefix(stash: bool) -> Vec<String> {
     paths(&[
-        "orq: item 002: A title",
-        &format!("orq: resuming item 002 at repair on {B}"),
+        concat!(me!(), ": item 002: A title"),
+        &format!("{me}: resuming item 002 at repair on {B}", me = me!()),
         &if stash {
-            format!("orq: set aside: stash {S}; report kept at {KEPT}")
+            format!(
+                "{me}: set aside: stash {S}; report kept at {KEPT}",
+                me = me!()
+            )
         } else {
-            format!("orq: set aside: nothing to stash; report kept at {KEPT}")
+            format!(
+                "{me}: set aside: nothing to stash; report kept at {KEPT}",
+                me = me!()
+            )
         },
-        "orq: repair red started: codex (gpt-6.1-sol, effort medium)",
-        "orq: repair red ended: exit 0",
-        &format!("orq: shipcraft red --redo: redone {LOCK}"),
-        "orq: commit: test: repair the RED for item 002",
-        &format!("orq: red repaired: lock {LOCK} at {F1}"),
+        concat!(
+            me!(),
+            ": repair red started: codex (gpt-6.1-sol, effort medium)"
+        ),
+        concat!(me!(), ": repair red ended: exit 0"),
+        &format!("{me}: shipcraft red --redo: redone {LOCK}", me = me!()),
+        concat!(me!(), ": commit: test: repair the RED for item 002"),
+        &format!("{me}: red repaired: lock {LOCK} at {F1}", me = me!()),
     ])
 }
 fn pack(f: &Fake) -> Pack {
@@ -74,17 +85,18 @@ fn restart_resumes_recorded_repair_under_newer_stash_with_packs_crash_or_no_sess
         assert_eq!(result.lock(), Some(LOCK));
         let mut want = resume_prefix(true);
         want.extend(paths(&[
-            &format!("orq: restored: stash {S}"),
-            "orq: green started: claude",
+            &format!("{me}: restored: stash {S}", me = me!()),
+            concat!(me!(), ": green started: claude"),
         ]));
         if case == 1 {
             let pack = pack(&f);
             want.insert(
                 4,
                 format!(
-                    "orq: pack {} for red: /work/project/.git/orq/items/002/packs/{}.txt",
+                    "{me}: pack {} for red: /work/project/.git/orq/items/002/packs/{}.txt",
                     pack.version(),
-                    pack.version()
+                    pack.version(),
+                    me = me!()
                 ),
             );
             assert_eq!(f.requests.borrow()[0].prompt(), pack.text());
@@ -108,7 +120,7 @@ fn restart_resumes_recorded_repair_under_newer_stash_with_packs_crash_or_no_sess
         assert!(p.starts_with(&want), "case {case}: {p:?}");
         assert!(
             !p.iter()
-                .any(|s| s.starts_with("orq: green reported a wrong test"))
+                .any(|s| s.starts_with(concat!(me!(), ": green reported a wrong test")))
         );
         let calls = relevant(&f);
         assert_eq!(&calls[..expected_calls(true).len()], expected_calls(true));
@@ -169,11 +181,14 @@ fn restart_without_recorded_stash_requires_no_unrecorded_orq_entry() {
             assert_eq!(result.unwrap_err(), r1(&noredo(), &rn(2, KEPT)));
             assert_eq!(relevant(&f), expected_calls(false)[..3]);
             assert!(j.rows.borrow().is_empty());
-            assert!(!p.iter().any(|s| s.starts_with("orq: resuming")));
+            assert!(
+                !p.iter()
+                    .any(|s| s.starts_with(concat!(me!(), ": resuming")))
+            );
         } else {
             assert!(result.is_ok(), "{result:?}");
             let mut want = resume_prefix(false);
-            want.push("orq: green started: claude".into());
+            want.push(concat!(me!(), ": green started: claude").into());
             assert!(p.starts_with(&want));
             assert_eq!(
                 &relevant(&f)[..expected_calls(false).len()],
@@ -270,9 +285,9 @@ fn restart_keeps_r1_when_report_stash_session_or_red_facts_do_not_prove_resume()
         }
         let (result, p) = repairing_kept(&j, &x, &k, false);
         let why = match case {
-            4 => format!("green attempt 2 reported t::b as a wrong test, and no redo commit followed {F1}; orq does not resume a repair before its redo commit"),
+            4 => format!("green attempt 2 reported t::b as a wrong test, and no redo commit followed {F1}; {me} does not resume a repair before its redo commit", me = me!()),
             8 => format!("green attempt 1 reported t::b as a wrong test against lock {LOCK}, and the open lock is now {OTHER}; a repair keeps {LOCK}"),
-            9 => "green attempt 1 reported t::b as a wrong test, and no redo commit followed the RED commit; orq does not resume a repair before its redo commit".into(),
+            9 => concat!("green attempt 1 reported t::b as a wrong test, and no redo commit followed the RED commit; ", me!(), " does not resume a repair before its redo commit").into(),
             _ => noredo(),
         };
         let next = if case == 4 {
@@ -300,7 +315,10 @@ fn restart_keeps_r1_when_report_stash_session_or_red_facts_do_not_prove_resume()
         };
         assert_eq!(relevant(&f), expected, "case {case}");
         assert!(j.rows.borrow().is_empty());
-        assert!(!p.iter().any(|s| s.starts_with("orq: resuming")));
+        assert!(
+            !p.iter()
+                .any(|s| s.starts_with(concat!(me!(), ": resuming")))
+        );
     }
 }
 #[test] // criterion 7
@@ -322,7 +340,7 @@ fn restarted_repair_stops_before_session_or_on_unchanged_tests_without_green_mes
         let (result, p) = repairing_kept(&j, &x, &k, false);
         let expected = if unchanged {
             Refusal::new(
-                "orq",
+                me!(),
                 "the repair red session changed nothing (codex, exit 0)",
                 &format!(
                     "no commit after {R} and no change in the working tree; its final message above may say why"
@@ -331,14 +349,17 @@ fn restarted_repair_stops_before_session_or_on_unchanged_tests_without_green_mes
             )
         } else {
             Refusal::new(
-                "orq",
+                me!(),
                 "no RED brief (.shipcraft/briefs/red.md)",
                 "the repair RED's prompt starts with Shipcraft's RED brief",
                 &rn(1, KEPT),
             )
         };
         assert_eq!(result.unwrap_err(), expected);
-        assert!(!p.iter().any(|s| s.starts_with("orq: green final message:")));
+        assert!(
+            !p.iter()
+                .any(|s| s.starts_with(concat!(me!(), ": green final message:")))
+        );
         last_end(
             &j,
             Phase::Red,
@@ -388,9 +409,14 @@ fn resumed_attempt_does_not_spend_a_second_repair_in_wrong_test_cap() {
     let (result, _) = repairing_kept(&j, &x, &k, false);
     refusal(
         result,
-        "the green session reported a wrong test after orq's repair: t::b",
+        concat!(
+            "the green session reported a wrong test after ",
+            me!(),
+            "'s repair: t::b"
+        ),
         &format!(
-            "orq ran 1 repair(s) since the RED of lock {LOCK}, and it runs one per RED; this one needs a person"
+            "{me} ran 1 repair(s) since the RED of lock {LOCK}, and it runs one per RED; this one needs a person",
+            me = me!()
         ),
         &format!(
             "read the report in /work/project/.git/orq/items/002/wrong-test/green-2.json and the item file; repair the test by hand as AGENTS.md says, or fix the item file on main and start over with git switch main && git branch -D {B}"

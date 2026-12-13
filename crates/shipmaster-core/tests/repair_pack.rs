@@ -1,4 +1,6 @@
 #![allow(dead_code)]
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_core::*;
 const P: &str = "docs/items/item-002-rounds-and-sha.md";
 const MP: &str = "docs/items/item-901-readme-word.md";
@@ -69,7 +71,10 @@ fn green() -> Pack {
 const GREEN_LINES: &[&str] = &[
     "If a locked test looks wrong, do not work around it: write the file orq-wrong-test.json at the top of the checkout, holding one JSON object {\"test\": \"<the case as the open lock lists it>\", \"reason\": \"<why the item file says it is wrong>\"}, quote no code in it, commit nothing even though the brief says Commit, and stop.",
     "If the frozen interface itself looks wrong, report it the same way, with a test that shows it.",
-    "orq then sets your work aside, has a new RED session repair the test with shipcraft red --redo, restores your work and starts a new GREEN session.",
+    concat!(
+        me!(),
+        " then sets your work aside, has a new RED session repair the test with shipcraft red --redo, restores your work and starts a new GREEN session."
+    ),
 ];
 
 fn others() -> Vec<Pack> {
@@ -114,7 +119,8 @@ fn green_pack_reports_wrong_tests_with_or_without_red_context() {
 }
 fn repair_lines(commit: &str) -> String {
     format!(
-        "Lock {L} is open, and {commit} holds its tests. Repair the test the report names, from the item file. The GREEN's work is set aside: never look for it.\nKeep every case the lock lists, under its name, and change only test files: shipcraft red --redo refuses a repair that drops or renames a case, and its commit takes no stub, product code or config.\nNever run shipcraft red, shipcraft red --replace or git stash. If you leave the repaired tests uncommitted, orq runs shipcraft red --redo and commits them with the lock.\nIf the repair needs a renamed or dropped case, a changed stub, or a different interface, change nothing and say so in your final message: that needs a person."
+        "Lock {L} is open, and {commit} holds its tests. Repair the test the report names, from the item file. The GREEN's work is set aside: never look for it.\nKeep every case the lock lists, under its name, and change only test files: shipcraft red --redo refuses a repair that drops or renames a case, and its commit takes no stub, product code or config.\nNever run shipcraft red, shipcraft red --replace or git stash. If you leave the repaired tests uncommitted, {me} runs shipcraft red --redo and commits them with the lock.\nIf the repair needs a renamed or dropped case, a changed stub, or a different interface, change nothing and say so in your final message: that needs a person.",
+        me = me!()
     )
 }
 #[test] // criterion 2

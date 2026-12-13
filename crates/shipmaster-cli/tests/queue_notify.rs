@@ -1,4 +1,6 @@
 //! Item 070: queue notices through the real binary.
+include!("fixtures/me.rs");
+
 #[path = "fixtures/run_support.rs"]
 #[allow(dead_code)]
 mod support;
@@ -11,7 +13,7 @@ use std::{
     process::{Command, Output},
 };
 use support::{Case, quote, text};
-const BIN: &str = env!("CARGO_BIN_EXE_orq");
+const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
 const T0: &str = "2026-01-05T10:00:00.000Z";
 const T1: &str = "2026-01-05T10:05:00.000Z";
 fn start(i: &str, p: &str, n: u32, at: &str) -> Value {
@@ -222,8 +224,9 @@ impl Fixture {
     }
     fn done(&self) -> String {
         format!(
-            "orq queue: done: no child runs, no item lock is held, and nothing in Now can start that this orq queue has not started already; orq status {} says why the others wait",
-            self.q.display()
+            "{me} queue: done: no child runs, no item lock is held, and nothing in Now can start that this {me} queue has not started already; {me} status {} says why the others wait",
+            self.q.display(),
+            me = me!()
         )
     }
     fn recorded(&self) -> String {
@@ -244,18 +247,18 @@ fn orq_queue_notifies_each_listed_wait_once_and_skips_held_ones() {
     let ls = lines(&out);
     assert_eq!(
         ls.iter()
-            .filter(|s| s.starts_with("orq queue: notif"))
+            .filter(|s| s.starts_with(concat!(me!(), " queue: notif")))
             .cloned()
             .collect::<Vec<_>>(),
         [
-            format!("orq queue: notified pending {ID1}"),
-            format!("orq queue: notified pending {ID2}")
+            format!("{me} queue: notified pending {ID1}", me = me!()),
+            format!("{me} queue: notified pending {ID2}", me = me!())
         ]
     );
     assert_eq!(ls.last(), Some(&f.done()));
     assert!(
         !ls.iter()
-            .any(|s| s.contains("p1/902") || s.starts_with("orq queue: started "))
+            .any(|s| s.contains("p1/902") || s.starts_with(concat!(me!(), " queue: started ")))
     );
     let pending = f
         .command(&["pending", f.q.to_str().unwrap(), "--json"])
@@ -288,12 +291,14 @@ fn a_failing_notify_program_is_one_line_and_the_queue_ends_as_today() {
         lines(&out),
         [
             format!(
-                "orq queue: notify of {ID1} failed: {} exited with code 3",
-                n.display()
+                "{me} queue: notify of {ID1} failed: {} exited with code 3",
+                n.display(),
+                me = me!()
             ),
             format!(
-                "orq queue: notify of {ID2} failed: {} exited with code 3",
-                n.display()
+                "{me} queue: notify of {ID2} failed: {} exited with code 3",
+                n.display(),
+                me = me!()
             ),
             f.done()
         ]
@@ -333,7 +338,8 @@ fn an_unusable_notify_program_refuses_orq_queue_before_its_lock() {
             format!("{}\n", queue_session_refusal("ORQ_SESSION").text())
         } else {
             format!(
-                "orq refused: --notify names no program orq can run\nWhy: {why}\nNext: {next}\n"
+                "{me} refused: --notify names no program {me} can run\nWhy: {why}\nNext: {next}\n",
+                me = me!()
             )
         };
         assert_eq!(text(&out.stderr), want);

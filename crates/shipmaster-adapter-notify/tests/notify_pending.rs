@@ -1,3 +1,5 @@
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_adapter_notify::CommandNotifier;
 use shipmaster_core::{Notice, NoticeKind, Notifier, Sha, ToolError};
 use std::{
@@ -102,8 +104,9 @@ fn a_pending_notice_runs_the_program_with_the_event_and_the_id_only() {
     assert_eq!(
         result,
         Err(failed(format!(
-            "{} did not end within 300 ms; orq killed its process group",
-            slow.display()
+            "{} did not end within 300 ms; {me} killed its process group",
+            slow.display(),
+            me = me!()
         )))
     );
 }

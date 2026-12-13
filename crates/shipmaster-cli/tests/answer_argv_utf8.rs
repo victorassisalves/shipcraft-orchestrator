@@ -1,3 +1,5 @@
+include!("fixtures/me.rs");
+
 #[allow(dead_code)]
 #[path = "fixtures/write_set.rs"]
 mod write_set;
@@ -9,7 +11,12 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-const ANSWER_USAGE: &str = "orq: usage: orq answer <file> <id> retry|hold [--json]\n";
+const ANSWER_USAGE: &str = concat!(
+    me!(),
+    ": usage: ",
+    me!(),
+    " answer <file> <id> retry|hold [--json]\n"
+);
 
 struct Temp {
     root: PathBuf,
@@ -55,7 +62,7 @@ fn tripwires(temp: &Temp) {
     }
 }
 fn invoke(temp: &Temp, args: &[OsString], session: Option<&str>) -> Output {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_orq"));
+    let mut command = Command::new(env!(concat!("CARGO_BIN_EXE_", me!())));
     command.args(args).current_dir(&temp.root).env(
         "PATH",
         format!("{}:/usr/bin:/bin", temp.root.join("bin").display()),
@@ -80,7 +87,8 @@ fn invoke(temp: &Temp, args: &[OsString], session: Option<&str>) -> Output {
 }
 fn not_utf8(shown: &str) -> String {
     format!(
-        "orq refused: argument {shown} is not UTF-8\nWhy: orq reads paths and item ids as UTF-8 text, and its journal, queue and slot files hold them as UTF-8\nNext: give that argument in UTF-8 (rename the file or folder if its name is not), then run orq again\n"
+        "{me} refused: argument {shown} is not UTF-8\nWhy: {me} reads paths and item ids as UTF-8 text, and its journal, queue and slot files hold them as UTF-8\nNext: give that argument in UTF-8 (rename the file or folder if its name is not), then run {me} again\n",
+        me = me!()
     )
 }
 fn check(temp: &Temp, args: &[&[u8]], session: Option<&str>, code: i32, stderr: &str) {

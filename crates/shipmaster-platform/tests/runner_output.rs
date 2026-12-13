@@ -1,4 +1,6 @@
 #![cfg(unix)]
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_platform::runner::{Ended, Limits, OUTPUT_KEEP, cut_marker, deadline_detail, run};
 use std::{process::Command, time::Duration};
 fn shell(s: &str) -> Command {
@@ -34,7 +36,10 @@ fn expect_cut(kept: &[u8], total: usize) {
 #[test]
 fn an_output_past_its_limit_keeps_its_head_and_tail_around_a_marker() {
     assert_eq!(OUTPUT_KEEP, 8 * 1024 * 1024);
-    assert_eq!(cut_marker(1234), "\n[orq: 1234 bytes cut]\n");
+    assert_eq!(
+        cut_marker(1234),
+        concat!("\n[", me!(), ": 1234 bytes cut]\n")
+    );
     let out = 3 * OUTPUT_KEEP + 1000;
     let err = 2 * OUTPUT_KEEP + 1;
     let result = run(

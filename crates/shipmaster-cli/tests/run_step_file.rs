@@ -1,5 +1,7 @@
 #![cfg(unix)]
 #![allow(dead_code)]
+include!("fixtures/me.rs");
+
 #[allow(dead_code)]
 #[path = "fixtures/run_support.rs"]
 mod support;
@@ -7,7 +9,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use support::*;
-const BIN: &str = env!("CARGO_BIN_EXE_orq");
+const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
 const ITEM: &str = "docs/items/item-002-rounds-and-sha.md";
 const LOCK: &str = ".shipcraft/locks/66a3beb6a1da.json";
 fn record(c: &Case, name: &str) -> String {
@@ -220,7 +222,7 @@ fn a_queue_run_records_red_then_green_and_reads_null_once_ended() {
         text(&out.stderr)
     );
     assert!(
-        text(&out.stderr).starts_with("orq refused: shipcraft pr failed"),
+        text(&out.stderr).starts_with(concat!(me!(), " refused: shipcraft pr failed")),
         "{}",
         text(&out.stderr)
     );

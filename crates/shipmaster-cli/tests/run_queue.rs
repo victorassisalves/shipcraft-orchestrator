@@ -1,4 +1,6 @@
 //! Item 026: real binary, OS slots and groups; external tools are isolated fakes.
+include!("fixtures/me.rs");
+
 #[allow(dead_code)]
 #[path = "fixtures/run_support.rs"]
 mod support;
@@ -10,9 +12,16 @@ use std::process::{Child, Command, Output, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 use support::*;
-const BIN: &str = env!("CARGO_BIN_EXE_orq");
+const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
 const POLL: Duration = Duration::from_millis(50);
-const USAGE: &str = "orq: usage: orq run <project> <item> [--dry-run] | orq --version\n";
+const USAGE: &str = concat!(
+    me!(),
+    ": usage: ",
+    me!(),
+    " run <project> <item> [--dry-run] | ",
+    me!(),
+    " --version\n"
+);
 const BRANCH: &str = "item/901-readme-word";
 const H: &str = "68d2538787714139583150e290eeaac5d4742506";
 const D: &str = "d3ac435cd63faaaccdb3a882b31492ddcb140be8";
@@ -218,8 +227,9 @@ esac
     }
     fn wl(&self, kind: &str, limit: u32) -> String {
         format!(
-            "orq: no free {kind} slot in {} (limit {limit}); orq run waits and tries again every 5 s",
-            self.q.display()
+            "{me}: no free {kind} slot in {} (limit {limit}); {me} run waits and tries again every 5 s",
+            self.q.display(),
+            me = me!()
         )
     }
     fn hold(&self, name: &str) {
@@ -331,7 +341,11 @@ impl<'a> Run<'a> {
     fn running(&mut self, label: &str) {
         if let Some(status) = self.child.try_wait().unwrap() {
             self.reaped = true;
-            panic!("{label}: orq exited early {status}: {}", self.diagnostic());
+            panic!(
+                "{label}: {me} exited early {status}: {}",
+                self.diagnostic(),
+                me = me!()
+            );
         }
     }
     fn once(&mut self, label: &str, condition: impl Fn() -> bool) {
@@ -377,7 +391,10 @@ impl<'a> Run<'a> {
         }
         if code == Some(0) {
             assert!(read(&self.err).is_empty(), "{}", self.diagnostic());
-            assert_eq!(self.stdout().lines().last(), Some("orq: done: item 901"));
+            assert_eq!(
+                self.stdout().lines().last(),
+                Some(concat!(me!(), ": done: item 901"))
+            );
         }
     }
     fn signal(&mut self, signal: &str) {
@@ -407,7 +424,7 @@ fn exact(out: &Output, code: i32, stdout: &str, stderr: &str) {
 }
 fn wait_lines(out: &str) -> Vec<&str> {
     out.lines()
-        .filter(|l| l.starts_with("orq: no free ") && l.contains(" slot in "))
+        .filter(|l| l.starts_with(concat!(me!(), ": no free ")) && l.contains(" slot in "))
         .collect()
 }
 fn window<'a>(out: &'a str, start: &str, end: &str) -> Vec<&'a str> {
@@ -425,14 +442,14 @@ fn window<'a>(out: &'a str, start: &str, end: &str) -> Vec<&'a str> {
     lines[begin + 1..finish]
         .iter()
         .copied()
-        .filter(|l| l.starts_with("orq: no free ") && l.contains(" slot in "))
+        .filter(|l| l.starts_with(concat!(me!(), ": no free ")) && l.contains(" slot in "))
         .collect()
 }
 fn green_waits(out: &str) -> Vec<&str> {
     window(
         out,
-        "orq: green started: claude",
-        "orq: green ended: exit 0",
+        concat!(me!(), ": green started: claude"),
+        concat!(me!(), ": green ended: exit 0"),
     )
 }
 fn paired(events: &str, pr_only: bool) {
@@ -515,7 +532,8 @@ fn unusable_queue_is_refused_before_notify_or_run_side_effects() {
             1,
             "",
             &format!(
-                "orq refused: queue file {f} cannot be read\nWhy: {f} does not exist\nNext: give orq the path of a queue file it can read\n"
+                "{me} refused: queue file {f} cannot be read\nWhy: {f} does not exist\nNext: give {me} the path of a queue file it can read\n",
+                me = me!()
             ),
         );
     }
@@ -525,8 +543,9 @@ fn unusable_queue_is_refused_before_notify_or_run_side_effects() {
         1,
         "",
         &format!(
-            "orq refused: queue file {} is not valid\nWhy: limits.sessions is 3; it must be from 1 to 2\nNext: fix the queue file and run again\n",
-            q.q.display()
+            "{me} refused: queue file {} is not valid\nWhy: limits.sessions is 3; it must be from 1 to 2\nNext: fix the queue file and run again\n",
+            q.q.display(),
+            me = me!()
         ),
     );
     q.no_run(&q.p1);
@@ -544,7 +563,8 @@ fn project_must_be_listed_before_slot_folder_is_created() {
         1,
         "",
         &format!(
-            "orq refused: project {p} is not listed in queue file {f}\nWhy: orq run --queue takes its slots for a project of the queue file, and no project in {f} has the path {p}\nNext: add the project to [projects] in {f}, or run orq run without --queue\n"
+            "{me} refused: project {p} is not listed in queue file {f}\nWhy: {me} run --queue takes its slots for a project of the queue file, and no project in {f} has the path {p}\nNext: add the project to [projects] in {f}, or run {me} run without --queue\n",
+            me = me!()
         ),
     );
     q.no_run(&q.p1);
@@ -576,8 +596,23 @@ fn two_sessions_never_overlap_and_second_waits_once_across_polls() {
     paired(&q.events(), false);
     let out = b.stdout();
     assert_eq!(green_waits(&out), [q.wl("session", 1)]);
-    assert!(wait_lines(out.split("orq: green started: claude").next().unwrap()).is_empty());
-    assert!(wait_lines(a.stdout().split("orq: green ended: exit 0").next().unwrap()).is_empty());
+    assert!(
+        wait_lines(
+            out.split(concat!(me!(), ": green started: claude"))
+                .next()
+                .unwrap()
+        )
+        .is_empty()
+    );
+    assert!(
+        wait_lines(
+            a.stdout()
+                .split(concat!(me!(), ": green ended: exit 0"))
+                .next()
+                .unwrap()
+        )
+        .is_empty()
+    );
     q.slots_empty();
 }
 #[test] // AC 18
@@ -621,8 +656,8 @@ fn runner_wait_releases_session_and_two_pr_calls_never_overlap() {
     assert_eq!(
         window(
             &b.stdout(),
-            "orq: shipcraft pr started: ",
-            "orq: shipcraft pr ended: exit 0"
+            concat!(me!(), ": shipcraft pr started: "),
+            concat!(me!(), ": shipcraft pr ended: exit 0")
         ),
         [q.wl("runner", 1)]
     );
@@ -676,13 +711,15 @@ fn interrupt_during_wait_preserves_foreign_holder_and_records_interrupted() {
     assert_eq!(
         b.stdout(),
         format!(
-            "orq: item 901: Fix a word in the README (0.1 Pilot)\norq: branch {BRANCH} created from main\norq: mechanical lane: no RED and no lock; the green session makes the change\norq: green started: claude\n{wl}\n"
+            "{me}: item 901: Fix a word in the README (0.1 Pilot)\n{me}: branch {BRANCH} created from main\n{me}: mechanical lane: no RED and no lock; the green session makes the change\n{me}: green started: claude\n{wl}\n",
+            me = me!()
         )
     );
     assert_eq!(
         read(&b.err),
         format!(
-            "orq refused: orq run was interrupted\nWhy: orq got SIGINT while no agent session ran\nNext: set aside the session's files (git stash push --include-untracked), then git switch main && git branch -D {BRANCH} to start over (this drops any commit on {BRANCH}), or finish the item by hand on {BRANCH}\n"
+            "{me} refused: {me} run was interrupted\nWhy: {me} got SIGINT while no agent session ran\nNext: set aside the session's files (git stash push --include-untracked), then git switch main && git branch -D {BRANCH} to start over (this drops any commit on {BRANCH}), or finish the item by hand on {BRANCH}\n",
+            me = me!()
         )
     );
     assert!(!q.c.root.join("events").exists());
@@ -732,8 +769,9 @@ fn worktree_slot_records_worktree_git_dir_and_releases_after_run() {
         a.stdout().lines().last(),
         Some(
             format!(
-                "orq: worktree {} removed; {BRANCH} stays",
-                worktree.display()
+                "{me}: worktree {} removed; {BRANCH} stays",
+                worktree.display(),
+                me = me!()
             )
             .as_str()
         )
@@ -749,7 +787,7 @@ fn no_queue_ignores_even_a_busy_queue_and_keeps_its_bytes_and_lock() {
     a.finish(Some(0), 60);
     let out = a.stdout();
     assert!(wait_lines(&out).is_empty());
-    assert!(!out.contains("orq: slot notice: "));
+    assert!(!out.contains(concat!(me!(), ": slot notice: ")));
     assert_eq!(q.slot_files(), [q.folder.join("session-1.lock")]);
     assert_eq!(fs::read(q.folder.join("session-1.lock")).unwrap(), bytes);
     let probe = OpenOptions::new()
@@ -773,7 +811,8 @@ fn control_character_project_and_regular_file_slot_folder_are_refused() {
         1,
         "",
         &format!(
-            "orq refused: project {shown} cannot take slots\nWhy: its path {shown} holds a control character, which a slot file cannot record\nNext: move the project to a path without control characters, or run orq run without --queue\n"
+            "{me} refused: project {shown} cannot take slots\nWhy: its path {shown} holds a control character, which a slot file cannot record\nNext: move the project to a path without control characters, or run {me} run without --queue\n",
+            me = me!()
         ),
     );
     assert!(!q.folder.exists());
@@ -786,7 +825,8 @@ fn control_character_project_and_regular_file_slot_folder_are_refused() {
         1,
         "",
         &format!(
-            "orq refused: queue folder {f} cannot be used\nWhy: {f} is not a folder\nNext: make {f} a folder orq can write, or run orq run without --queue\n"
+            "{me} refused: queue folder {f} cannot be used\nWhy: {f} is not a folder\nNext: make {f} a folder {me} can write, or run {me} run without --queue\n",
+            me = me!()
         ),
     );
     assert!(q.folder.is_file());

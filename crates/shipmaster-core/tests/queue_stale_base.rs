@@ -1,5 +1,7 @@
 //! Item 031: stale-base gating through the frozen queue ports.
 #![allow(dead_code)]
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_core::*;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
@@ -8,9 +10,27 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 const F: &str = "/q/q.toml";
 const D: &str = "/q/q.toml.orq";
-const IDLE: &str = "orq queue: done: no child runs, no item lock is held, and nothing in Now can start that this orq queue has not started already; orq status /q/q.toml says why the others wait";
-const ONCE: &str = "orq queue: done (--once): every child this orq queue started has ended";
-const NEXT: &str = "Next: fix what the Why line says; orq status /q/q.toml shows what still runs; then run orq queue again";
+const IDLE: &str = concat!(
+    me!(),
+    " queue: done: no child runs, no item lock is held, and nothing in Now can start that this ",
+    me!(),
+    " queue has not started already; ",
+    me!(),
+    " status /q/q.toml says why the others wait"
+);
+const ONCE: &str = concat!(
+    me!(),
+    " queue: done (--once): every child this ",
+    me!(),
+    " queue started has ended"
+);
+const NEXT: &str = concat!(
+    "Next: fix what the Why line says; ",
+    me!(),
+    " status /q/q.toml shows what still runs; then run ",
+    me!(),
+    " queue again"
+);
 fn t() -> Timestamp {
     Timestamp::from_unix_millis(1796565787120)
 }
@@ -61,19 +81,22 @@ fn log(p: &str, i: &str) -> PathBuf {
 }
 fn start(p: &str, i: &str, kind: &str, pid: u32) -> String {
     format!(
-        "orq queue: started {p} {i} ({kind}), pid {pid}, log {}",
-        log(p, i).display()
+        "{me} queue: started {p} {i} ({kind}), pid {pid}, log {}",
+        log(p, i).display(),
+        me = me!()
     )
 }
 fn end(p: &str, i: &str, exit: &str, pid: u32) -> String {
     format!(
-        "orq queue: {p} {i} ended with {exit}, pid {pid}, log {}",
-        log(p, i).display()
+        "{me} queue: {p} {i} ended with {exit}, pid {pid}, log {}",
+        log(p, i).display(),
+        me = me!()
     )
 }
 fn bad(n: usize) -> String {
     format!(
-        "orq queue: {F} cannot be used now; nothing new starts until it reads again; children still running: {n}"
+        "{me} queue: {F} cannot be used now; nothing new starts until it reads again; children still running: {n}",
+        me = me!()
     )
 }
 #[derive(Default)]
@@ -286,28 +309,32 @@ fn run(
 }
 fn stale(p: &str, n: u32) -> String {
     format!(
-        "orq queue: project {p} waits for its base: main is {n} {} behind the last fetched origin/main; nothing fresh starts in {p} until git -C /w/{p} pull --ff-only",
-        if n == 1 { "commit" } else { "commits" }
+        "{me} queue: project {p} waits for its base: main is {n} {} behind the last fetched origin/main; nothing fresh starts in {p} until git -C /w/{p} pull --ff-only",
+        if n == 1 { "commit" } else { "commits" },
+        me = me!()
     )
 }
 fn unread(p: &str, error: &str) -> String {
     format!(
-        "orq queue: project {p} waits for its base: {error}; nothing fresh starts in {p} until it can be read"
+        "{me} queue: project {p} waits for its base: {error}; nothing fresh starts in {p} until it can be read",
+        me = me!()
     )
 }
 fn unfetched(p: &str, error: &str) -> String {
     format!(
-        "orq queue: project {p} waits for its base: origin/main was never fetched, and {error}; nothing fresh starts in {p} until a fetch works"
+        "{me} queue: project {p} waits for its base: origin/main was never fetched, and {error}; nothing fresh starts in {p} until a fetch works",
+        me = me!()
     )
 }
 fn notice(projects: &[&str]) -> String {
     format!(
-        "orq queue: cannot fetch origin main; the last fetched origin/main decides, and main is not behind it: {}",
+        "{me} queue: cannot fetch origin main; the last fetched origin/main decides, and main is not behind it: {}",
         projects
             .iter()
             .map(|p| format!("{p}: {XT}"))
             .collect::<Vec<_>>()
-            .join("; ")
+            .join("; "),
+        me = me!()
     )
 }
 const XT: &str = "git fetch failed: exit 128: fatal: x";
@@ -512,8 +539,11 @@ fn fetch_once_per_project_per_plan_and_only_for_fresh_starts() {
         (
             Ok(QueueEnd::Once),
             vec![
-                "orq queue: project p3 cannot be read: x; nothing fresh starts while it cannot"
-                    .into(),
+                concat!(
+                    me!(),
+                    " queue: project p3 cannot be read: x; nothing fresh starts while it cannot"
+                )
+                .into(),
                 ONCE.into()
             ]
         )

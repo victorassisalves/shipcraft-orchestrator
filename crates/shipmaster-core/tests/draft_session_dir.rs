@@ -1,4 +1,6 @@
 #![allow(dead_code)]
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_core::*;
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -326,7 +328,7 @@ fn first(f: &Fake, want: &str) -> (Refusal, Vec<String>) {
     assert_eq!(e.text().lines().count(), 3, "{want}");
     assert_eq!(
         e.text().lines().next(),
-        Some(format!("orq refused: {want}").as_str()),
+        Some(format!("{me} refused: {want}", me = me!()).as_str()),
         "{want}"
     );
     (e, p)
@@ -345,31 +347,40 @@ fn red_only(f: &Fake, label: &str) {
 }
 fn expected(files: bool) -> Vec<String> {
     let mut p = vec![
-        "orq: item 002: A title".into(),
-        format!("orq: branch {BRANCH} created from main"),
-        format!("orq: red started: {}", codex()),
-        "orq: red ended: exit 0".into(),
-        format!("orq: shipcraft red: locked {LOCK}"),
-        "orq: commit: test: RED for item 002".into(),
-        format!("orq: red committed: lock {LOCK}"),
-        "orq: green started: claude".into(),
-        "orq: green ended: exit 0".into(),
+        concat!(me!(), ": item 002: A title").into(),
+        format!("{me}: branch {BRANCH} created from main", me = me!()),
+        format!("{me}: red started: {}", codex(), me = me!()),
+        concat!(me!(), ": red ended: exit 0").into(),
+        format!("{me}: shipcraft red: locked {LOCK}", me = me!()),
+        concat!(me!(), ": commit: test: RED for item 002").into(),
+        format!("{me}: red committed: lock {LOCK}", me = me!()),
+        concat!(me!(), ": green started: claude").into(),
+        concat!(me!(), ": green ended: exit 0").into(),
     ];
     if files {
-        p.push("orq: commit: feat: GREEN for item 002".into());
+        p.push(concat!(me!(), ": commit: feat: GREEN for item 002").into());
     }
     p.extend([
-        format!("orq: green committed: lock {LOCK} closed"),
-        "orq: stopped at pr: orq run opens the PR in a later version".into(),
-        format!("orq: next: run shipcraft pr on {BRANCH} to open the PR"),
+        format!("{me}: green committed: lock {LOCK} closed", me = me!()),
+        concat!(
+            me!(),
+            ": stopped at pr: ",
+            me!(),
+            " run opens the PR in a later version"
+        )
+        .into(),
+        format!(
+            "{me}: next: run shipcraft pr on {BRANCH} to open the PR",
+            me = me!()
+        ),
     ]);
     p
 }
 
 const S: &str = "cccccccccccccccccccccccccccccccccccccccc";
 const F: &str = "/work/main.orq/draft-002";
-const STARTED: &str = "orq: draft started: claude in /work/main.orq/draft-002";
-const REMOVED: &str = "orq: draft: removed /work/main.orq/draft-002";
+const STARTED: &str = concat!(me!(), ": draft started: claude in /work/main.orq/draft-002");
+const REMOVED: &str = concat!(me!(), ": draft: removed /work/main.orq/draft-002");
 fn fail(what: &str, detail: &str) -> ToolError {
     ToolError::Failed {
         what: what.into(),
@@ -455,7 +466,8 @@ impl LockFiles for Fake {
 }
 fn kept(reason: &str) -> String {
     format!(
-        "orq: draft: kept {F}: {reason}; remove it with git worktree remove --force {F} once no process works in it and you no longer need its work"
+        "{me}: draft: kept {F}: {reason}; remove it with git worktree remove --force {F} once no process works in it and you no longer need its work",
+        me = me!()
     )
 }
 fn today(f: &Fake) -> String {
@@ -514,7 +526,10 @@ fn draft_session_uses_worktree_git_dir_and_directory_failure_falls_back() {
                 &p[2..4],
                 paths(&[
                     REMOVED,
-                    "orq: draft: not started: g; the GREEN starts after the RED, as without --draft"
+                    concat!(
+                        me!(),
+                        ": draft: not started: g; the GREEN starts after the RED, as without --draft"
+                    )
                 ])
             );
             assert_eq!(f.requests.borrow()[1].prompt(), from_red(&f));
@@ -550,7 +565,11 @@ fn existing_draft_probes_session_without_stopping_it_and_reports_live_or_unreada
                     4242,
                     &format!("{GD}/orq/session.json"),
                 )));
-                "; a draft session of an earlier orq run may still run in it (process group 4242): check it with pgrep -l -g 4242"
+                concat!(
+                    "; a draft session of an earlier ",
+                    me!(),
+                    " run may still run in it (process group 4242): check it with pgrep -l -g 4242"
+                )
             }
             1 => "",
             2 => {
@@ -567,7 +586,8 @@ fn existing_draft_probes_session_without_stopping_it_and_reports_live_or_unreada
         assert_eq!(
             p[2],
             format!(
-                "orq: draft: not started: {F} already exists{suffix}; the GREEN starts after the RED, as without --draft"
+                "{me}: draft: not started: {F} already exists{suffix}; the GREEN starts after the RED, as without --draft",
+                me = me!()
             )
         );
         let mut want = paths(&[

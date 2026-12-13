@@ -1,4 +1,6 @@
 //! Item 093: typed refusal codes preserve the existing metadata contract.
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_core::{Refusal, RefusalCode, refusal_code as code};
 
 #[test]
@@ -60,7 +62,7 @@ fn a_name_reads_back_its_kind() {
 
 fn refusals() -> [Refusal; 2] {
     [
-        Refusal::new("orq", "w", "y", "n"),
+        Refusal::new(me!(), "w", "y", "n"),
         Refusal::verbatim("git refused: x\nWhy: y\nNext: n").unwrap(),
     ]
 }

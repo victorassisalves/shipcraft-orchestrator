@@ -1,3 +1,5 @@
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_core::*;
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -217,7 +219,7 @@ fn refusal(f: &Fake, first: &str, after_branch: bool) -> Refusal {
     let e = result.unwrap_err();
     assert_eq!(
         e.text().lines().next(),
-        Some(format!("orq refused: {first}").as_str()),
+        Some(format!("{me} refused: {first}", me = me!()).as_str()),
         "{first}"
     );
     assert_eq!(e.text().lines().count(), 3, "{first}");
@@ -243,18 +245,18 @@ fn no_writes(f: &Fake) {
 }
 fn expected(kind: char, end: &str, green: &Role) -> Vec<String> {
     let mut v = vec![
-        "orq: item 002: A title".into(),
-        format!("orq: branch {BRANCH} created from main"),
-        format!("orq: red started: {}", codex()),
-        format!("orq: red ended: {end}"),
+        concat!(me!(), ": item 002: A title").into(),
+        format!("{me}: branch {BRANCH} created from main", me = me!()),
+        format!("{me}: red started: {}", codex(), me = me!()),
+        format!("{me}: red ended: {end}", me = me!()),
     ];
     if kind == 'c' {
-        v.push(format!("orq: shipcraft red: locked {LOCK}"));
+        v.push(format!("{me}: shipcraft red: locked {LOCK}", me = me!()));
     }
     if kind != 'a' {
-        v.push("orq: commit: test: RED for item 002".into());
+        v.push(concat!(me!(), ": commit: test: RED for item 002").into());
     }
-    v.extend([format!("orq: red committed: lock {LOCK}"), "orq: stopped at green: orq run starts the GREEN session in a later version".into(), format!("orq: next: start the GREEN session by hand as AGENTS.md says, with the [roles] green agent ({green}), .shipcraft/briefs/green.md, and the frozen interface of {PATH} in its prompt")]);
+    v.extend([format!("{me}: red committed: lock {LOCK}", me = me!()), concat!(me!(), ": stopped at green: ", me!(), " run starts the GREEN session in a later version").into(), format!("{me}: next: start the GREEN session by hand as AGENTS.md says, with the [roles] green agent ({green}), .shipcraft/briefs/green.md, and the frozen interface of {PATH} in its prompt", me = me!())]);
     v
 }
 
@@ -266,13 +268,15 @@ fn fix() -> ShippedFix {
 }
 fn line(cmd: &str) -> String {
     format!(
-        "This item fixes behavior a release already shipped, so its lock must record that: lock it with exactly `{cmd}`, never with plain `shipcraft red`, or leave the tests and stubs uncommitted with no lock, and orq runs that command and commits them. If Shipcraft refuses that command, do not change its arguments or the item file: leave the tests and stubs uncommitted with no lock, and say why."
+        "This item fixes behavior a release already shipped, so its lock must record that: lock it with exactly `{cmd}`, never with plain `shipcraft red`, or leave the tests and stubs uncommitted with no lock, and {me} runs that command and commits them. If Shipcraft refuses that command, do not change its arguments or the item file: leave the tests and stubs uncommitted with no lock, and say why.",
+        me = me!()
     )
 }
 
 fn missing_tag() -> String {
     format!(
-        "orq refused: item 002 names release v0.1.0 in its Fixes release: line, and this clone has no tag v0.1.0\nWhy: the lock records that release, and a release with no tag in this clone is a typo or a tag not fetched yet\nNext: fetch the project's tags (git fetch --tags), or write in the Fixes release: line of {PATH} the tag of the release that shipped the defect, or unknown, and commit it on main, then run again"
+        "{me} refused: item 002 names release v0.1.0 in its Fixes release: line, and this clone has no tag v0.1.0\nWhy: the lock records that release, and a release with no tag in this clone is a typo or a tag not fetched yet\nNext: fetch the project's tags (git fetch --tags), or write in the Fixes release: line of {PATH} the tag of the release that shipped the defect, or unknown, and commit it on main, then run again",
+        me = me!()
     )
 }
 
@@ -307,7 +311,7 @@ fn handover_checks_tag_then_locks_fix_with_exact_arguments_and_prompt() {
         let (r, p) = f.run();
         assert!(r.is_ok(), "{r:?}");
         let mut want = expected('c', "exit 0", &claude());
-        want[4] = format!("orq: {cmd}: locked {LOCK}");
+        want[4] = format!("{me}: {cmd}: locked {LOCK}", me = me!());
         assert_eq!(p, want);
         let mut calls = preflight();
         if !named {
@@ -392,7 +396,7 @@ fn tag_and_shipcraft_failures_refuse_at_the_correct_stage_without_commit() {
         let want = if missing {
             missing_tag()
         } else {
-            "orq refused: git show-ref failed\nWhy: exit 128\nNext: fix what git show-ref reported, then run again".into()
+            concat!(me!(), " refused: git show-ref failed\nWhy: exit 128\nNext: fix what git show-ref reported, then run again").into()
         };
         assert_eq!(r.unwrap_err().text(), want);
         assert!(p.is_empty());
@@ -410,8 +414,9 @@ fn tag_and_shipcraft_failures_refuse_at_the_correct_stage_without_commit() {
     assert_eq!(
         e.text(),
         format!(
-            "orq refused: shipcraft red --fix failed\nWhy: exited with 2; stderr: shipcraft: x\n{}",
-            recovery()
+            "{me} refused: shipcraft red --fix failed\nWhy: exited with 2; stderr: shipcraft: x\n{}",
+            recovery(),
+            me = me!()
         )
     );
     assert!(!f.calls().iter().any(|s| s == "stage_all" || s == "commit"));

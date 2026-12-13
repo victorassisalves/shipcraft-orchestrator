@@ -1,4 +1,6 @@
 //! Item 035, criteria 10–12: real run locks, deterministic reader retry clock.
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use serde_json::json;
 use shipmaster_adapter_journal::JournalFiles;
 use shipmaster_core::{Clock, RunHolder, RunLock, Timestamp, ToolError};
@@ -128,8 +130,9 @@ fn persistent_readers_exhaust_twenty_tries_without_writing_or_holding_the_lock()
         Err(ToolError::Failed {
             what: "run lock".into(),
             detail: format!(
-                "cannot take {}: other processes read it at each of orq's 20 tries (lsof lists the processes that have it open; a stopped orq status is one)",
-                c.lock().display()
+                "cannot take {}: other processes read it at each of {me}'s 20 tries (lsof lists the processes that have it open; a stopped {me} status is one)",
+                c.lock().display(),
+                me = me!()
             ),
         })
     );

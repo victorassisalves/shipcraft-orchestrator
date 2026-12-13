@@ -132,7 +132,7 @@ fn relevant(f: &Fake) -> Vec<String> {
 }
 fn r1(why: &str, next: &str) -> Refusal {
     Refusal::new(
-        "orq",
+        me!(),
         &format!("item 002 stopped in a wrong-test repair on {B}"),
         why,
         next,
@@ -140,38 +140,38 @@ fn r1(why: &str, next: &str) -> Refusal {
 }
 fn noredo() -> String {
     format!(
-        "green attempt 1 reported t::b as a wrong test, and no redo commit followed {R}; orq does not resume a repair before its redo commit"
-    )
+        "green attempt 1 reported t::b as a wrong test, and no redo commit followed {R}; {me} does not resume a repair before its redo commit"
+    , me = me!())
 }
 fn closed() -> Refusal {
     r1(
         &format!(
-            "green attempt 1 reported t::b as a wrong test, and lock {LOCK} closed after it; orq opens no PR for a GREEN that reported a wrong test"
-        ),
+            "green attempt 1 reported t::b as a wrong test, and lock {LOCK} closed after it; {me} opens no PR for a GREEN that reported a wrong test"
+        , me = me!()),
         &format!(
-            "read the report in {KEPT}; if a redo commit of {LOCK} on {B} came before the GREEN that closed it, the repair is done: open the PR by hand with shipcraft pr; otherwise, as AGENTS.md says after a GREEN commit, repair the test by hand on {B}, or open the new RED on a new branch; orq never rewrites {B}"
-        ),
+            "read the report in {KEPT}; if a redo commit of {LOCK} on {B} came before the GREEN that closed it, the repair is done: open the PR by hand with shipcraft pr; otherwise, as AGENTS.md says after a GREEN commit, repair the test by hand on {B}, or open the new RED on a new branch; {me} never rewrites {B}"
+        , me = me!()),
     )
 }
 fn r2next() -> String {
     format!(
-        "read /work/project/orq-wrong-test.json; as AGENTS.md says after a GREEN commit, repair the test by hand on {B}, or open the new RED on a new branch; orq never rewrites {B}; never set the file aside with git stash: orq would no longer see it and would open the PR; if the locked tests are right after all and no commit holds the file, move it out of the checkout and run orq run again"
-    )
+        "read /work/project/orq-wrong-test.json; as AGENTS.md says after a GREEN commit, repair the test by hand on {B}, or open the new RED on a new branch; {me} never rewrites {B}; never set the file aside with git stash: {me} would no longer see it and would open the PR; if the locked tests are right after all and no commit holds the file, move it out of the checkout and run {me} run again"
+    , me = me!())
 }
 fn rule_b(first: &str) -> Refusal {
     Refusal::new(
-        "orq",
+        me!(),
         &format!("the working tree on {B} has changes"),
         &format!(
-            "orq resumes an item only from committed facts, and these changes may be an interrupted session's work (1 changed path(s), the first {first}); orq never sets work aside or deletes it"
-        ),
+            "{me} resumes an item only from committed facts, and these changes may be an interrupted session's work (1 changed path(s), the first {first}); {me} never sets work aside or deletes it"
+        , me = me!()),
         &format!(
-            "look at git status on {B}; set the changes aside with git stash push --include-untracked (git stash list keeps them), then run orq run again"
-        ),
+            "look at git status on {B}; set the changes aside with git stash push --include-untracked (git stash list keeps them), then run {me} run again"
+        , me = me!()),
     )
 }
 fn restore_next_recorded() -> String {
     format!(
-        "the repair commit {F1} is on {B}; what the apply restored, if anything, is in the working tree, and git keeps \"{SUB}\" in git stash list after a failed apply; resolve it (git status), drop that entry once its changes are in the tree (git stash drop stash@{{<n>}} with the n git stash list shows for it), finish the GREEN by hand (its commit closes the lock), then run orq run again, which opens the PR once that entry is gone from git stash list, or open the PR by hand with shipcraft pr"
-    )
+        "the repair commit {F1} is on {B}; what the apply restored, if anything, is in the working tree, and git keeps \"{SUB}\" in git stash list after a failed apply; resolve it (git status), drop that entry once its changes are in the tree (git stash drop stash@{{<n>}} with the n git stash list shows for it), finish the GREEN by hand (its commit closes the lock), then run {me} run again, which opens the PR once that entry is gone from git stash list, or open the PR by hand with shipcraft pr"
+    , me = me!())
 }

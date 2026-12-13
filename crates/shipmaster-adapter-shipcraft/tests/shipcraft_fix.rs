@@ -1,3 +1,5 @@
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 #[allow(dead_code)]
 #[path = "fixtures/run_support.rs"]
 mod support;
@@ -142,7 +144,10 @@ fn protected_globs_tokens_boundaries_and_bad_config() {
             cli(&c).protected(&[]),
             Err(ToolError::Failed {
                 what: "shipcraft config".into(),
-                detail: format!("test glob {glob} uses a pattern orq does not read")
+                detail: format!(
+                    "test glob {glob} uses a pattern {me} does not read",
+                    me = me!()
+                )
             })
         );
     }

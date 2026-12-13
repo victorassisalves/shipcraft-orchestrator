@@ -1,5 +1,7 @@
 #![cfg(unix)]
 #![allow(dead_code)]
+include!("fixtures/me.rs");
+
 #[allow(dead_code)]
 #[path = "fixtures/run_support.rs"]
 mod support;
@@ -10,7 +12,7 @@ use std::process::{Child, ExitStatus, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 use support::*;
-const BIN: &str = env!("CARGO_BIN_EXE_orq");
+const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
 const BRANCH: &str = "item/002-rounds-and-sha";
 const LOCK: &str = ".shipcraft/locks/66a3beb6a1da.json";
 const POLL: Duration = Duration::from_millis(50);
@@ -182,11 +184,11 @@ impl<'a> Guard<'a> {
         }
     }
     fn running(&mut self, label: &str) {
-        match self.child.try_wait().expect("try_wait orq") {
+        match self.child.try_wait().expect(concat!("try_wait ", me!())) {
             None => {}
             Some(status) => {
                 self.reaped = true;
-                panic!("{label}: orq exited early: {status}");
+                panic!("{label}: {me} exited early: {status}", me = me!());
             }
         }
     }
@@ -225,7 +227,7 @@ impl<'a> Guard<'a> {
         kill_own_group: bool,
     ) -> (ExitStatus, String, String, Instant) {
         let status = loop {
-            if let Some(status) = self.child.try_wait().expect("try_wait orq") {
+            if let Some(status) = self.child.try_wait().expect(concat!("try_wait ", me!())) {
                 self.reaped = true;
                 // The no-session fake still owns this group: kill before any assertion.
                 if kill_own_group {
@@ -236,7 +238,7 @@ impl<'a> Guard<'a> {
                 }
                 break status;
             }
-            assert!(Instant::now() < deadline, "orq exit deadline");
+            assert!(Instant::now() < deadline, "{me} exit deadline", me = me!());
             thread::sleep(POLL);
         };
         let exited = Instant::now();
@@ -286,13 +288,17 @@ impl Drop for Guard<'_> {
 }
 fn red_lines() -> Vec<String> {
     vec![
-        "orq: item 002: CI and review rounds, tied to the commit SHA (0.1 Pilot)".into(),
-        format!("orq: branch {BRANCH} created from main"),
-        "orq: red started: codex (gpt-6.1-sol, effort medium)".into(),
-        "orq: red ended: exit 0".into(),
-        format!("orq: shipcraft red: locked {LOCK}"),
-        "orq: commit: test: RED for item 002".into(),
-        format!("orq: red committed: lock {LOCK}"),
+        concat!(
+            me!(),
+            ": item 002: CI and review rounds, tied to the commit SHA (0.1 Pilot)"
+        )
+        .into(),
+        format!("{me}: branch {BRANCH} created from main", me = me!()),
+        concat!(me!(), ": red started: codex (gpt-6.1-sol, effort medium)").into(),
+        concat!(me!(), ": red ended: exit 0").into(),
+        format!("{me}: shipcraft red: locked {LOCK}", me = me!()),
+        concat!(me!(), ": commit: test: RED for item 002").into(),
+        format!("{me}: red committed: lock {LOCK}", me = me!()),
     ]
 }
 fn stdout_lines(n: usize) -> String {
@@ -301,19 +307,27 @@ fn stdout_lines(n: usize) -> String {
 fn refusal(signal: &str, session: Option<(&str, &str)>, branch: bool) -> String {
     let why = match session {
         Some((phase, agent)) => format!(
-            "orq got {signal} during the {phase} session ({agent}) and stopped that session's process group"
+            "{me} got {signal} during the {phase} session ({agent}) and stopped that session's process group",
+            me = me!()
         ),
-        None => format!("orq got {signal} while no agent session ran"),
+        None => format!("{me} got {signal} while no agent session ran", me = me!()),
     };
     let next = if branch {
         format!(
             "set aside the session's files (git stash push --include-untracked), then git switch main && git branch -D {BRANCH} to start over (this drops any commit on {BRANCH}), or finish the item by hand on {BRANCH}"
         )
     } else {
-        "run orq run again; if it refuses because the item's branch exists, follow its Next line"
-            .into()
+        concat!(
+            "run ",
+            me!(),
+            " run again; if it refuses because the item's branch exists, follow its Next line"
+        )
+        .into()
     };
-    format!("orq refused: orq run was interrupted\nWhy: {why}\nNext: {next}\n")
+    format!(
+        "{me} refused: {me} run was interrupted\nWhy: {why}\nNext: {next}\n",
+        me = me!()
+    )
 }
 fn calls(c: &Case) -> String {
     fs::read_to_string(c.root.join("shipcraft.calls")).unwrap()

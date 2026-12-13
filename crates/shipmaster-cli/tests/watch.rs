@@ -1,4 +1,6 @@
 #![cfg(unix)]
+include!("fixtures/me.rs");
+
 #[path = "fixtures/watch_support.rs"]
 #[allow(dead_code)]
 mod support;
@@ -254,9 +256,10 @@ fn an_events_folder_that_is_a_link_or_a_file_is_refused() {
         };
         let why = format!("{} {detail}", path.display());
         let want = format!(
-            "orq refused: the events of p1 901 in {} cannot be read\nWhy: {why}\nNext: check {}: orq writes it during a --queue run and never follows a link there",
+            "{me} refused: the events of p1 901 in {} cannot be read\nWhy: {why}\nNext: check {}: {me} writes it during a --queue run and never follows a link there",
             w.q.display(),
-            w.dir.display()
+            w.dir.display(),
+            me = me!()
         );
         refusal(
             &w,
@@ -273,8 +276,9 @@ fn an_events_folder_that_is_a_link_or_a_file_is_refused() {
 fn an_unknown_project_or_a_bad_queue_file_is_an_orq_error() {
     let w = W::new("refusals");
     let want = format!(
-        "orq refused: project p9 is not in queue file {}\nWhy: orq watch reads the events of a project the queue file names, and it names p1\nNext: name one of its projects, or add p9 to the queue file\n",
-        w.q.display()
+        "{me} refused: project p9 is not in queue file {}\nWhy: {me} watch reads the events of a project the queue file names, and it names p1\nNext: name one of its projects, or add p9 to the queue file\n",
+        w.q.display(),
+        me = me!()
     );
     for flags in [vec![], vec!["--follow"]] {
         let mut args = vec![w.q.to_str().unwrap(), "p9", "901"];
@@ -364,7 +368,10 @@ fn the_text_view_lists_the_events_and_the_next_command() {
     let w = W::new("text");
     let out = w.watch(&[]);
     success(&out);
-    assert_eq!(text(&out.stdout), "orq watch p1 901: not live\nno events\n");
+    assert_eq!(
+        text(&out.stdout),
+        concat!(me!(), " watch p1 901: not live\nno events\n")
+    );
     w.file(
         "2-red.jsonl",
         &[
@@ -379,8 +386,9 @@ fn the_text_view_lists_the_events_and_the_next_command() {
     assert_eq!(
         text(&out.stdout),
         format!(
-            "orq watch p1 901: live\nevents before seq 4 were dropped\n4 2026-12-13T10:00:04.000Z red message I will read the brief.\n5 2026-12-13T10:00:05.000Z red tool {TOOL}\nmore: orq watch {} p1 901 --after=5\n",
-            w.q.display()
+            "{me} watch p1 901: live\nevents before seq 4 were dropped\n4 2026-12-13T10:00:04.000Z red message I will read the brief.\n5 2026-12-13T10:00:05.000Z red tool {TOOL}\nmore: {me} watch {} p1 901 --after=5\n",
+            w.q.display(),
+            me = me!()
         )
     );
 }

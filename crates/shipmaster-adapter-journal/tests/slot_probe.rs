@@ -1,4 +1,6 @@
 //! Criteria 13–14: real slot files, locks, groups and a session port.
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use SlotKind::{Runner, Session};
 use shipmaster_adapter_journal::SlotFiles;
 use shipmaster_core::{
@@ -214,11 +216,17 @@ fn ended_run_texts_distinguish_groups_sessions_readers_and_unknowns() {
     for (text, why) in [
         (
             "garbage",
-            "not a slot holder orq wrote; empty it once no orq run holds it",
+            concat!(
+                "not a slot holder ",
+                me!(),
+                " wrote; empty it once no ",
+                me!(),
+                " run holds it"
+            ),
         ),
         (
             r#"{"v":2,"pid":4242,"session_dir":"/x"}"#,
-            "written by a newer orq (v 2)",
+            concat!("written by a newer ", me!(), " (v 2)"),
         ),
     ] {
         fs::write(&p, text).unwrap();

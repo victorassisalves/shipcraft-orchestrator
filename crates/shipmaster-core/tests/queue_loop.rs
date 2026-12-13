@@ -1,4 +1,6 @@
 //! Item 030: the loop is driven only through its frozen ports.
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_core::*;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
@@ -8,9 +10,27 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 const F: &str = "/q/q.toml";
 const D: &str = "/q/q.toml.orq";
-const IDLE: &str = "orq queue: done: no child runs, no item lock is held, and nothing in Now can start that this orq queue has not started already; orq status /q/q.toml says why the others wait";
-const ONCE: &str = "orq queue: done (--once): every child this orq queue started has ended";
-const NEXT: &str = "Next: fix what the Why line says; orq status /q/q.toml shows what still runs; then run orq queue again";
+const IDLE: &str = concat!(
+    me!(),
+    " queue: done: no child runs, no item lock is held, and nothing in Now can start that this ",
+    me!(),
+    " queue has not started already; ",
+    me!(),
+    " status /q/q.toml says why the others wait"
+);
+const ONCE: &str = concat!(
+    me!(),
+    " queue: done (--once): every child this ",
+    me!(),
+    " queue started has ended"
+);
+const NEXT: &str = concat!(
+    "Next: fix what the Why line says; ",
+    me!(),
+    " status /q/q.toml shows what still runs; then run ",
+    me!(),
+    " queue again"
+);
 fn t() -> Timestamp {
     Timestamp::from_unix_millis(1796565787120)
 }
@@ -61,19 +81,22 @@ fn log(p: &str, i: &str) -> PathBuf {
 }
 fn start(p: &str, i: &str, kind: &str, pid: u32) -> String {
     format!(
-        "orq queue: started {p} {i} ({kind}), pid {pid}, log {}",
-        log(p, i).display()
+        "{me} queue: started {p} {i} ({kind}), pid {pid}, log {}",
+        log(p, i).display(),
+        me = me!()
     )
 }
 fn end(p: &str, i: &str, exit: &str, pid: u32) -> String {
     format!(
-        "orq queue: {p} {i} ended with {exit}, pid {pid}, log {}",
-        log(p, i).display()
+        "{me} queue: {p} {i} ended with {exit}, pid {pid}, log {}",
+        log(p, i).display(),
+        me = me!()
     )
 }
 fn bad(n: usize) -> String {
     format!(
-        "orq queue: {F} cannot be used now; nothing new starts until it reads again; children still running: {n}"
+        "{me} queue: {F} cannot be used now; nothing new starts until it reads again; children still running: {n}",
+        me = me!()
     )
 }
 #[derive(Default)]
@@ -314,7 +337,20 @@ fn pure_request_exit_facts_and_session_refusal_contract() {
     assert!(!QueueFactsRead::new(vec![]).unread());
     assert_eq!(
         queue_session_refusal("ORQ_SESSION").text(),
-        "orq refused: orq queue does not run inside an agent session that orq started\nWhy: ORQ_SESSION is set, and orq sets it in every agent session it starts; a session must not start the queue or change what it runs\nNext: run orq queue from your own shell, outside every agent session; if this shell is not one, run unset ORQ_SESSION, then run orq queue again"
+        concat!(
+            me!(),
+            " refused: ",
+            me!(),
+            " queue does not run inside an agent session that ",
+            me!(),
+            " started\nWhy: ORQ_SESSION is set, and ",
+            me!(),
+            " sets it in every agent session it starts; a session must not start the queue or change what it runs\nNext: run ",
+            me!(),
+            " queue from your own shell, outside every agent session; if this shell is not one, run unset ORQ_SESSION, then run ",
+            me!(),
+            " queue again"
+        )
     );
     assert_eq!(QUEUE_TICK, Duration::from_secs(30));
     assert_eq!(QUEUE_POLL, Duration::from_millis(250));
@@ -368,12 +404,14 @@ fn queue_lock_retries_stable_changed_unknown_and_failed_holders_before_any_read(
         assert!(lines.is_empty());
         let want = if let Some(p) = pid {
             format!(
-                "orq refused: another orq queue runs on {F} (pid {p}, since {})\nWhy: one orq queue per queue file; it holds {D}/queue.lock\nNext: wait for it to end, or, if pid {p} is still that orq queue (ps -p {p}), stop it with kill -INT {p} (its children keep running), then run orq queue again",
-                t()
+                "{me} refused: another {me} queue runs on {F} (pid {p}, since {})\nWhy: one {me} queue per queue file; it holds {D}/queue.lock\nNext: wait for it to end, or, if pid {p} is still that {me} queue (ps -p {p}), stop it with kill -INT {p} (its children keep running), then run {me} queue again",
+                t(),
+                me = me!()
             )
         } else {
             format!(
-                "orq refused: another orq queue runs on {F}\nWhy: one orq queue per queue file; it holds {D}/queue.lock, whose holder is not written yet or is not a line orq wrote\nNext: wait for it to end, then run orq queue again"
+                "{me} refused: another {me} queue runs on {F}\nWhy: one {me} queue per queue file; it holds {D}/queue.lock, whose holder is not written yet or is not a line {me} wrote\nNext: wait for it to end, then run {me} queue again",
+                me = me!()
             )
         };
         assert_eq!(r.unwrap_err().text(), want);
@@ -401,7 +439,8 @@ fn queue_lock_retries_stable_changed_unknown_and_failed_holders_before_any_read(
     assert_eq!(
         r.unwrap_err().text(),
         format!(
-            "orq refused: the queue lock of {F} cannot be taken\nWhy: queue lock failed: cannot create {D}: denied\nNext: fix what the Why line says (orq keeps its queue lock and its logs in {D}), then run orq queue again"
+            "{me} refused: the queue lock of {F} cannot be taken\nWhy: queue lock failed: cannot create {D}: denied\nNext: fix what the Why line says ({me} keeps its queue lock and its logs in {D}), then run {me} queue again",
+            me = me!()
         )
     );
     assert_eq!(f.logs(), [format!("take {}", t())]);
@@ -554,10 +593,24 @@ fn failed_spawn_and_watch_stop_later_starts_but_drain_other_children() {
     assert_eq!(
         r.unwrap_err().text(),
         format!(
-            "orq refused: orq queue stopped starting items: it could not start p1 902\nWhy: child failed: cannot start /bin/orq: denied\n{NEXT}"
+            "{me} refused: {me} queue stopped starting items: it could not start p1 902\nWhy: child failed: cannot start /bin/orq: denied\n{NEXT}",
+            me = me!()
         )
     );
-    assert_eq!(lines,[start("p1","901","fresh",101),"orq queue: p1 902 cannot start: child failed: cannot start /bin/orq: denied; this orq queue starts nothing more".into(),end("p1","901","exit 1",101)]);
+    assert_eq!(
+        lines,
+        [
+            start("p1", "901", "fresh", 101),
+            concat!(
+                me!(),
+                " queue: p1 902 cannot start: child failed: cannot start /bin/orq: denied; this ",
+                me!(),
+                " queue starts nothing more"
+            )
+            .into(),
+            end("p1", "901", "exit 1", 101)
+        ]
+    );
     assert_eq!(f.times("spawn"), [0, 0]);
     assert_eq!(f.times("gather"), [0]);
     assert!(f.times("read").is_empty());
@@ -573,10 +626,11 @@ fn failed_spawn_and_watch_stop_later_starts_but_drain_other_children() {
     assert_eq!(
         r.unwrap_err().text(),
         format!(
-            "orq refused: orq queue stopped starting items: it cannot watch p1 902 (pid 102)\nWhy: child failed: cannot wait for pid 102: x\n{NEXT}"
+            "{me} refused: {me} queue stopped starting items: it cannot watch p1 902 (pid 102)\nWhy: child failed: cannot wait for pid 102: x\n{NEXT}",
+            me = me!()
         )
     );
-    assert_eq!(lines,[start("p1","901","fresh",101),start("p1","902","fresh",102),end("p1","901","exit 1",101),start("p1","903","fresh",103),"orq queue: p1 902 cannot be watched: child failed: cannot wait for pid 102: x; pid 102 may still run; this orq queue starts nothing more".into(),end("p1","903","exit 0",103)]);
+    assert_eq!(lines,[start("p1","901","fresh",101),start("p1","902","fresh",102),end("p1","901","exit 1",101),start("p1","903","fresh",103),concat!(me!(), " queue: p1 902 cannot be watched: child failed: cannot wait for pid 102: x; pid 102 may still run; this ", me!(), " queue starts nothing more").into(),end("p1","903","exit 0",103)]);
     assert_eq!(f.times("gather"), [0, 5000]);
     assert_eq!(f.requests.borrow().len(), 3);
 }
@@ -611,7 +665,7 @@ fn idle_waits_for_a_working_lock_listing_and_passes_held_ids_to_gather() {
     f.ends(&[("901", 61000, 0)]);
     let (r, lines) = f.run(&sp, false);
     assert_eq!(r, Ok(QueueEnd::Idle));
-    assert_eq!(lines,["orq queue: item locks cannot be listed: item lock failed: cannot list /q/q.toml.orq/items: denied; nothing fresh starts and this orq queue does not end while they cannot".into(),"orq queue: waiting for item locks: p1/950; orq status /q/q.toml shows their holders".into(),start("p1","901","fresh",101),end("p1","901","exit 0",101),IDLE.into()]);
+    assert_eq!(lines,[concat!(me!(), " queue: item locks cannot be listed: item lock failed: cannot list /q/q.toml.orq/items: denied; nothing fresh starts and this ", me!(), " queue does not end while they cannot").into(),concat!(me!(), " queue: waiting for item locks: p1/950; ", me!(), " status /q/q.toml shows their holders").into(),start("p1","901","fresh",101),end("p1","901","exit 0",101),IDLE.into()]);
     assert_eq!(
         f.logs()
             .into_iter()
@@ -655,12 +709,18 @@ fn once_waits_for_initial_children_without_rereading_and_reports_start_failure()
     assert_eq!(
         r.unwrap_err().text(),
         format!(
-            "orq refused: orq queue stopped starting items: it could not start p1 901\nWhy: child failed: boom\n{NEXT}"
+            "{me} refused: {me} queue stopped starting items: it could not start p1 901\nWhy: child failed: boom\n{NEXT}",
+            me = me!()
         )
     );
     assert_eq!(
         lines,
-        ["orq queue: p1 901 cannot start: child failed: boom; this orq queue starts nothing more"]
+        [concat!(
+            me!(),
+            " queue: p1 901 cannot start: child failed: boom; this ",
+            me!(),
+            " queue starts nothing more"
+        )]
     );
     assert_eq!(f.times("spawn"), [0]);
     assert!(!f.logs().iter().any(|l| l.starts_with("sleep ")));
@@ -670,9 +730,9 @@ fn invalid_files_are_deduplicated_by_bytes_and_path_changes_cannot_move_the_lock
     let sp = s3();
     let mut f = Fixture::new(&sp);
     f.ends(&[("901", 400000, 0), ("902", 400000, 0), ("903", 420000, 0)]);
-    let r1 = Refusal::new("orq", "queue file /q/q.toml is not valid", "r1", "n");
-    let r2 = Refusal::new("orq", "queue file /q/q.toml is not valid", "r2", "n");
-    let r3 = Refusal::new("orq", "queue file /q/q.toml cannot be read", "r3", "n");
+    let r1 = Refusal::new(me!(), "queue file /q/q.toml is not valid", "r1", "n");
+    let r2 = Refusal::new(me!(), "queue file /q/q.toml is not valid", "r2", "n");
+    let r3 = Refusal::new(me!(), "queue file /q/q.toml cannot be read", "r3", "n");
     let (a, b, c) = (r1.clone(), r2.clone(), r3.clone());
     f.source = Box::new(move |n| match n {
         30000..=300000 | 360000 => Err(QueueRefused::new(a.clone(), Some(b"x"))),
@@ -725,7 +785,34 @@ fn invalid_files_are_deduplicated_by_bytes_and_path_changes_cannot_move_the_lock
     });
     let (r, lines) = f.run(&sp, false);
     assert_eq!(r, Ok(QueueEnd::Idle));
-    assert_eq!(lines,[start("p1","901","fresh",101),end("p1","901","exit 0",101),bad(0),"orq refused: queue file /q/q.toml now resolves to /q/other.toml".into(),"Why: this orq queue keeps its locks and logs in /q/q.toml.orq".into(),"Next: put /q/q.toml back as it was, or stop this orq queue and run orq queue /q/other.toml".into(),IDLE.into()]);
+    assert_eq!(
+        lines,
+        [
+            start("p1", "901", "fresh", 101),
+            end("p1", "901", "exit 0", 101),
+            bad(0),
+            concat!(
+                me!(),
+                " refused: queue file /q/q.toml now resolves to /q/other.toml"
+            )
+            .into(),
+            concat!(
+                "Why: this ",
+                me!(),
+                " queue keeps its locks and logs in /q/q.toml.orq"
+            )
+            .into(),
+            concat!(
+                "Next: put /q/q.toml back as it was, or stop this ",
+                me!(),
+                " queue and run ",
+                me!(),
+                " queue /q/other.toml"
+            )
+            .into(),
+            IDLE.into()
+        ]
+    );
     assert_eq!(f.times("read"), [1000, 31000]);
     assert_eq!(f.times("gather"), [0, 31000]);
 }
@@ -776,7 +863,7 @@ fn unread_project_blocks_fresh_but_allows_resume_and_cannot_cause_idle_exit() {
     f.ends(&[("951", 1000, 0), ("901", 32000, 0)]);
     let (r, lines) = f.run(&sp, false);
     assert_eq!(r, Ok(QueueEnd::Idle));
-    assert_eq!(lines,["orq queue: project p3 cannot be read: git rev-parse failed: x; nothing fresh starts while it cannot".into(),start("p2","951","resume",101),end("p2","951","exit 0",101),start("p1","901","fresh",102),end("p1","901","exit 0",102),IDLE.into()]);
+    assert_eq!(lines,[concat!(me!(), " queue: project p3 cannot be read: git rev-parse failed: x; nothing fresh starts while it cannot").into(),start("p2","951","resume",101),end("p2","951","exit 0",101),start("p1","901","fresh",102),end("p1","901","exit 0",102),IDLE.into()]);
     assert_eq!(f.times("gather"), [0, 1000, 31000, 32000]);
     assert_eq!(f.times("spawn"), [0, 31000]);
 }

@@ -1,4 +1,6 @@
 #![allow(dead_code)]
+include!("fixtures/me.rs");
+
 #[allow(dead_code)]
 #[path = "fixtures/run_support.rs"]
 mod support;
@@ -7,7 +9,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Output;
 use support::*;
-const BIN: &str = env!("CARGO_BIN_EXE_orq");
+const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
 const ITEM: &str = "docs/items/item-002-rounds-and-sha.md";
 const BRANCH: &str = "item/002-rounds-and-sha";
 const LOCK: &str = ".shipcraft/locks/66a3beb6a1da.json";
@@ -184,32 +186,36 @@ fn invoke(c: &Case) -> Output {
 }
 fn red_lines() -> Vec<String> {
     vec![
-        "orq: item 002: CI and review rounds, tied to the commit SHA (0.1 Pilot)".into(),
-        format!("orq: branch {BRANCH} created from main"),
-        "orq: red started: codex (gpt-6.1-sol, effort medium)".into(),
-        "orq: red ended: exit 0".into(),
-        format!("orq: shipcraft red: locked {LOCK}"),
-        "orq: commit: test: RED for item 002".into(),
-        format!("orq: red committed: lock {LOCK}"),
+        concat!(
+            me!(),
+            ": item 002: CI and review rounds, tied to the commit SHA (0.1 Pilot)"
+        )
+        .into(),
+        format!("{me}: branch {BRANCH} created from main", me = me!()),
+        concat!(me!(), ": red started: codex (gpt-6.1-sol, effort medium)").into(),
+        concat!(me!(), ": red ended: exit 0").into(),
+        format!("{me}: shipcraft red: locked {LOCK}", me = me!()),
+        concat!(me!(), ": commit: test: RED for item 002").into(),
+        format!("{me}: red committed: lock {LOCK}", me = me!()),
     ]
 }
 fn expected(codex: bool) -> String {
     let mut p = red_lines();
     p.push(
         if codex {
-            "orq: green started: codex (gpt-6.1-sol, effort medium)"
+            concat!(me!(), ": green started: codex (gpt-6.1-sol, effort medium)")
         } else {
-            "orq: green started: claude"
+            concat!(me!(), ": green started: claude")
         }
         .into(),
     );
-    p.push("orq: green ended: exit 0".into());
+    p.push(concat!(me!(), ": green ended: exit 0").into());
     if codex {
-        p.push("orq: commit: feat: GREEN for item 002".into());
+        p.push(concat!(me!(), ": commit: feat: GREEN for item 002").into());
     }
     p.extend([
-        format!("orq: green committed: lock {LOCK} closed"),
-        "orq: shipcraft pr started: feat: item 002, CI and review rounds, tied to the commit SHA (0.1 Pilot)".into(),
+        format!("{me}: green committed: lock {LOCK} closed", me = me!()),
+        concat!(me!(), ": shipcraft pr started: feat: item 002, CI and review rounds, tied to the commit SHA (0.1 Pilot)").into(),
     ]);
     format!("{}\n", p.join("\n"))
 }
@@ -299,24 +305,30 @@ fn draft_run_joins_code_keeps_locked_config_and_reports_join_to_fresh_green() {
     assert_eq!(out.status.code(), Some(1), "{stdout}\n{stderr}");
     assert_eq!(
         stderr,
-        "orq refused: shipcraft pr failed\nWhy: exit 97\nNext: check gh pr view item/002-rounds-and-sha (shipcraft pr may have pushed the branch and opened its PR), fix what failed, then run shipcraft pr on item/002-rounds-and-sha again and merge the PR yourself\n"
+        concat!(
+            me!(),
+            " refused: shipcraft pr failed\nWhy: exit 97\nNext: check gh pr view item/002-rounds-and-sha (shipcraft pr may have pushed the branch and opened its PR), fix what failed, then run shipcraft pr on item/002-rounds-and-sha again and merge the PR yourself\n"
+        )
     );
     let draft = draft_path(&c);
     let f = draft.display();
     let mut want = red_lines();
-    want.insert(2, format!("orq: draft started: claude in {f}"));
+    want.insert(2, format!("{me}: draft started: claude in {f}", me = me!()));
     want.extend([
-        "orq: draft: waiting for the draft session".into(),
-        "orq: draft ended: exit 0".into(),
-        "orq: join: 1 path(s) laid over the RED commit, 0 left marked as a conflict, 2 left out"
-            .into(),
+        concat!(me!(), ": draft: waiting for the draft session").into(),
+        concat!(me!(), ": draft ended: exit 0").into(),
+        concat!(
+            me!(),
+            ": join: 1 path(s) laid over the RED commit, 0 left marked as a conflict, 2 left out"
+        )
+        .into(),
     ]);
     let old = expected(false);
     let tail = old.lines().skip(7);
     for line in tail {
         want.push(line.into());
-        if line.starts_with("orq: green committed:") {
-            want.push(format!("orq: draft: kept {f}: the join left out .shipcraft.toml; remove it with git worktree remove --force {f} once no process works in it and you no longer need its work"));
+        if line.starts_with(concat!(me!(), ": green committed:")) {
+            want.push(format!("{me}: draft: kept {f}: the join left out .shipcraft.toml; remove it with git worktree remove --force {f} once no process works in it and you no longer need its work", me = me!()));
         }
     }
     assert_eq!(stdout, format!("{}\n", want.join("\n")));
@@ -360,7 +372,11 @@ fn draft_run_joins_code_keeps_locked_config_and_reports_join_to_fresh_green() {
         "You start from the RED commit. A draft GREEN session",
         "Laid over the RED commit: crates/demo/src/draft.rs",
         "Left marked as a conflict: none",
-        "Left out (locked by the RED, the item file or orq's own): .shipcraft.toml, orq-readings.md",
+        concat!(
+            "Left out (locked by the RED, the item file or ",
+            me!(),
+            "'s own): .shipcraft.toml, orq-readings.md"
+        ),
         "| - chose the draft path\nThe RED session's report:\n",
     ] {
         assert!(prompt.contains(expected), "{expected}");
@@ -455,7 +471,8 @@ fn draft_without_project_opt_in_refuses_before_any_program_or_branch() {
     assert_eq!(
         text(&out.stderr),
         format!(
-            "orq refused: --draft needs Shipcraft's [roles] green_start = \"beside-red\" in {p}\nWhy: {p}/.shipcraft.toml does not set [roles] green_start = \"beside-red\", so the AGENTS.md block does not let a GREEN start beside the RED\nNext: set [roles] green_start = \"beside-red\" in .shipcraft.toml on the base branch, run shipcraft init (Shipcraft 2.98.0 or later) and commit what it rewrites, or run orq run again without --draft\n"
+            "{me} refused: --draft needs Shipcraft's [roles] green_start = \"beside-red\" in {p}\nWhy: {p}/.shipcraft.toml does not set [roles] green_start = \"beside-red\", so the AGENTS.md block does not let a GREEN start beside the RED\nNext: set [roles] green_start = \"beside-red\" in .shipcraft.toml on the base branch, run shipcraft init (Shipcraft 2.98.0 or later) and commit what it rewrites, or run {me} run again without --draft\n",
+            me = me!()
         )
     );
     no_programs(&c);

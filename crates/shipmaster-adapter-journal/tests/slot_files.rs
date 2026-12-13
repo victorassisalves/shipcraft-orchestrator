@@ -1,3 +1,5 @@
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use SlotKind::{Runner, Session};
 use serde_json::{Value, json};
 use shipmaster_adapter_journal::SlotFiles;
@@ -17,7 +19,13 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 
-const NOT: &str = "not a slot holder orq wrote; empty it once no orq run holds it";
+const NOT: &str = concat!(
+    "not a slot holder ",
+    me!(),
+    " wrote; empty it once no ",
+    me!(),
+    " run holds it"
+);
 struct Case {
     root: PathBuf,
     f: PathBuf,
@@ -466,7 +474,7 @@ fn invalid_holder_values_fail_closed_including_newer_versions() {
         &c,
         &s,
         format!("{newer}\n").as_bytes(),
-        "written by a newer orq (v 2)",
+        concat!("written by a newer ", me!(), " (v 2)"),
     );
     p.calls(&[]);
 }

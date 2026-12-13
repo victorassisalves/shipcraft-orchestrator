@@ -1,4 +1,6 @@
 //! Item 026: decorators tested through ports, without real sleeps.
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_core::*;
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -181,9 +183,20 @@ impl Fixture {
 const T: &str = "take session 2 /p/.git";
 const TR: &str = "take runner 1 /p/.git";
 const S: &str = "sleep 5000";
-const WS: &str = "notice orq: no free session slot in /q.toml (limit 2); orq run waits and tries again every 5 s";
-const WR: &str =
-    "notice orq: no free runner slot in /q.toml (limit 1); orq run waits and tries again every 5 s";
+const WS: &str = concat!(
+    "notice ",
+    me!(),
+    ": no free session slot in /q.toml (limit 2); ",
+    me!(),
+    " run waits and tries again every 5 s"
+);
+const WR: &str = concat!(
+    "notice ",
+    me!(),
+    ": no free runner slot in /q.toml (limit 1); ",
+    me!(),
+    " run waits and tries again every 5 s"
+);
 #[test] // AC 1 control
 fn constructors_and_poll_have_no_side_effects() {
     assert_eq!(SLOT_POLL, Duration::from_secs(5));
@@ -221,12 +234,12 @@ fn unjudgeable_slots_wait_and_deduplicate_sanitized_details() {
         "git_dir",
         T,
         WS,
-        "notice orq: slot notice: a",
+        concat!("notice ", me!(), ": slot notice: a"),
         S,
         T,
         S,
         T,
-        "notice orq: slot notice: b",
+        concat!("notice ", me!(), ": slot notice: b"),
         S,
         T,
         S,
@@ -288,7 +301,7 @@ fn runner_busy_or_unjudgeable_releases_session_before_notice_and_sleep() {
         assert_eq!(f.pr(), Ok(()));
         let mut expected = vec!["git_dir", T, TR, "release session 2", WR];
         if bad {
-            expected.push("notice orq: slot notice: r");
+            expected.push(concat!("notice ", me!(), ": slot notice: r"));
         }
         expected.extend([S, T, TR, "pr t", "release runner 1", "release session 1"]);
         f.check(&expected);
@@ -342,7 +355,7 @@ fn waits_are_per_call_and_pr_errors_release_session() {
         "git_dir",
         T,
         WS,
-        "notice orq: slot notice: a",
+        concat!("notice ", me!(), ": slot notice: a"),
         S,
         T,
         "run go",
@@ -350,7 +363,7 @@ fn waits_are_per_call_and_pr_errors_release_session() {
         "git_dir",
         T,
         WS,
-        "notice orq: slot notice: a",
+        concat!("notice ", me!(), ": slot notice: a"),
         S,
         T,
         "run go",
@@ -362,12 +375,12 @@ fn waits_are_per_call_and_pr_errors_release_session() {
         "git_dir",
         T,
         WS,
-        "notice orq: slot notice: s",
+        concat!("notice ", me!(), ": slot notice: s"),
         S,
         T,
         TR,
         "release session 1",
-        "notice orq: slot notice: r",
+        concat!("notice ", me!(), ": slot notice: r"),
         S,
         T,
         TR,
@@ -384,5 +397,23 @@ fn explicit_limits_are_used_for_each_kind_on_every_retry() {
     let mut f = Fixture::new(&[Free(1), Busy, Free(1), Free(2)]);
     f.limits = QueueLimits::new(4, 1, 2);
     assert_eq!(f.pr(), Ok(()));
-    f.check(&["git_dir", "take session 1 /p/.git", "take runner 2 /p/.git", "release session 1", "notice orq: no free runner slot in /q.toml (limit 2); orq run waits and tries again every 5 s", S, "take session 1 /p/.git", "take runner 2 /p/.git", "pr t", "release runner 2", "release session 1"]);
+    f.check(&[
+        "git_dir",
+        "take session 1 /p/.git",
+        "take runner 2 /p/.git",
+        "release session 1",
+        concat!(
+            "notice ",
+            me!(),
+            ": no free runner slot in /q.toml (limit 2); ",
+            me!(),
+            " run waits and tries again every 5 s"
+        ),
+        S,
+        "take session 1 /p/.git",
+        "take runner 2 /p/.git",
+        "pr t",
+        "release runner 2",
+        "release session 1",
+    ]);
 }

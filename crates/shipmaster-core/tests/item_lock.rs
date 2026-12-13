@@ -1,4 +1,6 @@
 //! Item 027: retry decisions and exact refusals through ports, without sleeping.
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 use shipmaster_core::*;
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -12,9 +14,40 @@ use std::time::Duration;
 const LP: &str = "/q.toml.orq/items/p1-901.lock";
 const TK: &str = "take p1 901 cli,slots 2026-12-06T14:03:07.120Z";
 const S: &str = "sleep 50";
-const RH: &str = "orq refused: another orq run holds item 901 of project p1 (pid 4242, since 2026-12-06T14:03:07.000Z)\nWhy: one orq run --queue per item; it holds the item lock /q.toml.orq/items/p1-901.lock\nNext: wait for that run to end, or, if pid 4242 is still that orq run (ps -p 4242), stop it with kill -INT 4242 (it stops its session and records the attempt as interrupted), then run orq run again";
-const RN: &str = "orq refused: another orq run holds item 901 of project p1\nWhy: one orq run --queue per item; it holds the item lock /q.toml.orq/items/p1-901.lock, whose holder is not written yet or is not a line orq wrote\nNext: wait for that run to end, then run orq run again";
-const RB: &str = "orq refused: the item lock of item 901 of project p1 is busy\nWhy: other processes read /q.toml.orq/items/p1-901.lock at each of orq's 20 tries\nNext: find the process that holds a read lock on /q.toml.orq/items/p1-901.lock (lsof lists the processes that have it open; a stopped orq status is one), let it end, then run orq run again";
+const RH: &str = concat!(
+    me!(),
+    " refused: another ",
+    me!(),
+    " run holds item 901 of project p1 (pid 4242, since 2026-12-06T14:03:07.000Z)\nWhy: one ",
+    me!(),
+    " run --queue per item; it holds the item lock /q.toml.orq/items/p1-901.lock\nNext: wait for that run to end, or, if pid 4242 is still that ",
+    me!(),
+    " run (ps -p 4242), stop it with kill -INT 4242 (it stops its session and records the attempt as interrupted), then run ",
+    me!(),
+    " run again"
+);
+const RN: &str = concat!(
+    me!(),
+    " refused: another ",
+    me!(),
+    " run holds item 901 of project p1\nWhy: one ",
+    me!(),
+    " run --queue per item; it holds the item lock /q.toml.orq/items/p1-901.lock, whose holder is not written yet or is not a line ",
+    me!(),
+    " wrote\nNext: wait for that run to end, then run ",
+    me!(),
+    " run again"
+);
+const RB: &str = concat!(
+    me!(),
+    " refused: the item lock of item 901 of project p1 is busy\nWhy: other processes read /q.toml.orq/items/p1-901.lock at each of ",
+    me!(),
+    "'s 20 tries\nNext: find the process that holds a read lock on /q.toml.orq/items/p1-901.lock (lsof lists the processes that have it open; a stopped ",
+    me!(),
+    " status is one), let it end, then run ",
+    me!(),
+    " run again"
+);
 fn t0() -> Timestamp {
     Timestamp::from_unix_millis(1796565787120)
 }
@@ -254,7 +287,8 @@ fn port_errors_refuse_immediately_with_the_right_detail() {
         assert_eq!(
             f.call().unwrap_err().to_string(),
             format!(
-                "orq refused: the item lock of item 901 of project p1 cannot be taken\nWhy: {why}\nNext: fix what the Why line says (orq keeps its item locks in the items folder next to the queue file), then run orq run again"
+                "{me} refused: the item lock of item 901 of project p1 cannot be taken\nWhy: {why}\nNext: fix what the Why line says ({me} keeps its item locks in the items folder next to the queue file), then run {me} run again",
+                me = me!()
             )
         );
         f.check(&[TK]);

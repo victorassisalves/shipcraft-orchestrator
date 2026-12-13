@@ -1,3 +1,5 @@
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
+
 #[allow(dead_code)]
 #[path = "fixtures/support.rs"]
 mod support;
@@ -132,8 +134,9 @@ fn probe_checks_strict_session_line_and_never_signals_live_group() {
             Err(ToolError::Failed {
                 what: "session file".into(),
                 detail: format!(
-                    "cannot read {}: not a session line orq wrote; empty it once no orq session runs",
-                    sf.display()
+                    "cannot read {}: not a session line {me} wrote; empty it once no {me} session runs",
+                    sf.display(),
+                    me = me!()
                 )
             }),
             "{line}"

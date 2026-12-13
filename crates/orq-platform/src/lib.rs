@@ -45,17 +45,87 @@ pub struct ProcessRow {
     pub pid: u32,
     /// The parent's pid; once the parent has exited, the process that adopted it.
     pub parent: u32,
-    /// The start time ps prints, in seconds as if UTC; readings may differ by 1 s.
+    /// The start time `ps` prints (`lstart`, read as if it were UTC), in seconds. Two reads
+    /// of one process may differ by a second, so one process is a pid whose `started`
+    /// differs by at most 1: a pid used again by another process is told apart.
     pub started: u64,
-    /// Exited and not yet reaped (stat starts with Z).
+    /// Exited and not yet reaped (`stat` starts with `Z`).
     pub zombie: bool,
 }
 
 /// Item 101: every process `/bin/ps -A -o pid=,ppid=,stat=,lstart=` lists, run with
-/// `LC_ALL=C` and stdin and stderr null. Unreadable lines are skipped; a spawn or
-/// non-zero exit is an error. Not Unix: [`unsupported`].
+/// `LC_ALL=C` and stdin and stderr null, one row per line; a line it cannot read is
+/// skipped. `Err` when `ps` cannot start or exits non-zero. Not Unix: [`unsupported`].
 pub fn process_table() -> io::Result<Vec<ProcessRow>> {
-    Ok(Vec::new())
+    #[cfg(unix)]
+    {
+        let out = Command::new("/bin/ps")
+            .args(["-A", "-o", "pid=,ppid=,stat=,lstart="])
+            .env("LC_ALL", "C")
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()?;
+        if !out.status.success() {
+            return Err(io::Error::other(format!(
+                "/bin/ps ended with {}",
+                out.status
+            )));
+        }
+        Ok(String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .filter_map(process_row)
+            .collect())
+    }
+    #[cfg(not(unix))]
+    {
+        Err(unsupported())
+    }
+}
+
+/// One line of `ps`: pid, parent, stat, then the five words of `lstart`.
+#[cfg(unix)]
+fn process_row(line: &str) -> Option<ProcessRow> {
+    let words: Vec<&str> = line.split_whitespace().collect();
+    let [pid, parent, stat, _weekday, month, day, time, year] = words.as_slice() else {
+        return None;
+    };
+    let month = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ]
+    .iter()
+    .position(|name| name == month)? as u64
+        + 1;
+    let day: u64 = day.parse().ok()?;
+    let year: u64 = year.parse().ok()?;
+    let mut clock = time.split(':').map(|part| part.parse::<u64>().ok());
+    let (Some(Some(hours)), Some(Some(minutes)), Some(Some(seconds)), None) =
+        (clock.next(), clock.next(), clock.next(), clock.next())
+    else {
+        return None;
+    };
+    if !(1..=31).contains(&day) || year < 1970 || hours > 23 || minutes > 59 || seconds > 60 {
+        return None;
+    }
+    let days = days_from_civil(year, month, day);
+    Some(ProcessRow {
+        pid: pid.parse().ok()?,
+        parent: parent.parse().ok()?,
+        started: days * 86_400 + hours * 3600 + minutes * 60 + seconds,
+        zombie: stat.starts_with('Z'),
+    })
+}
+
+/// Days from 1970-01-01 to the date (`year` at least 1970, `month` 1 to 12): the
+/// days-from-civil formula.
+#[cfg(unix)]
+fn days_from_civil(year: u64, month: u64, day: u64) -> u64 {
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = year / 400;
+    let year_of_era = year - era * 400;
+    let shifted = if month > 2 { month - 3 } else { month + 9 };
+    let day_of_year = (153 * shifted + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    era * 146_097 + day_of_era - 719_468
 }
 
 /// How [`open`] opens a file beyond its `OpenOptions`.

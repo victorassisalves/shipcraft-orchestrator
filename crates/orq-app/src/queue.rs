@@ -50,7 +50,7 @@ pub fn prepare(file: &Path, env: &Environment) -> Result<PreparedQueue, Refusal>
         .flags()
         .iter()
         .find_map(|flag| flag.strip_prefix("--notify="))
-        .map(|path| notify_program("orq queue", path))
+        .map(|path| notify_program("orq queue", path).map(|program| program.0))
         .transpose()?;
     Ok(PreparedQueue {
         source,

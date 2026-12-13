@@ -95,7 +95,7 @@ pub fn check_and_prepare(
         session,
         queue,
         draft: request.draft,
-        notifier: checked.notifier,
+        notifier: checked.notifier.map(|program| program.0),
         state: Arc::new(Mutex::new(RunState::default())),
         worktree_run,
         item_lock: checked.item_lock,

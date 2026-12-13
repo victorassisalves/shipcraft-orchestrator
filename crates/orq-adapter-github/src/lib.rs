@@ -387,3 +387,18 @@ impl orq_core::ReviewNotes for GhCli {
         Ok(found.map(comment_text))
     }
 }
+
+impl orq_core::GithubChecks for GhCli {
+    fn check_runs(&self, _commit: &Sha, _name: &str) -> Result<Vec<orq_core::CheckRun>, ToolError> {
+        Err(ToolError::Failed {
+            what: String::new(),
+            detail: String::new(),
+        })
+    }
+    fn failed_log(&self, _run: u64, _root: &Path, _leaf: &str) -> Result<(), ToolError> {
+        Err(ToolError::Failed {
+            what: String::new(),
+            detail: String::new(),
+        })
+    }
+}

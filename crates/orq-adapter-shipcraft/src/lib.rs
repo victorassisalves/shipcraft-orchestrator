@@ -1169,3 +1169,12 @@ impl ShipcraftCli {
         }
     }
 }
+
+impl orq_core::CiConfig for ShipcraftCli {
+    fn ci_mode(&self, _base: &str) -> Result<orq_core::CiMode, ToolError> {
+        Err(ToolError::Failed {
+            what: String::new(),
+            detail: String::new(),
+        })
+    }
+}

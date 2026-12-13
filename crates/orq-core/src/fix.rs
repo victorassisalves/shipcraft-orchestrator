@@ -90,6 +90,71 @@ pub trait ReviewNotes {
     fn blocking_review(&self, number: u64, head: &Sha) -> Result<Option<String>, ToolError>;
 }
 
+/// How the base branch's `.shipcraft.toml` runs CI (item 118).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum CiMode {
+    /// The `shipcraft/ci` status alone judges CI.
+    Status,
+    /// `shipcraft/ci` re-checks commits; the named checks run the suite.
+    Recheck(Vec<String>),
+}
+
+/// Port: the CI mode Shipcraft judges a PR by. Never gains a required method.
+pub trait CiConfig {
+    /// Read `[execution] ci` and `suite_checks` at `origin/<base>`, falling back to the
+    /// working tree as Shipcraft does. Missing file or key defaults to `Status`.
+    fn ci_mode(&self, base: &str) -> Result<CiMode, ToolError>;
+}
+
+/// One check run of a commit, as GitHub reports it (item 118).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CheckRun {
+    name: String,
+    state: StatusState,
+    run: Option<u64>,
+    url: String,
+}
+impl CheckRun {
+    /// Completed successful runs are `Success`, other completed runs `Failure`, and
+    /// unfinished runs `Pending`. `run` names the Actions run it belongs to.
+    pub fn new(name: &str, state: StatusState, run: Option<u64>, url: &str) -> CheckRun {
+        Self {
+            name: name.into(),
+            state,
+            run,
+            url: url.into(),
+        }
+    }
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+    pub fn state(&self) -> StatusState {
+        self.state
+    }
+    pub fn run(&self) -> Option<u64> {
+        self.run
+    }
+    pub fn url(&self) -> &str {
+        &self.url
+    }
+}
+
+/// Port: GitHub's checks and failed Actions log. Never gains a required method or writes
+/// to GitHub.
+pub trait GithubChecks {
+    /// The latest check runs named `name` at `commit`, in GitHub's order.
+    fn check_runs(&self, commit: &Sha, name: &str) -> Result<Vec<CheckRun>, ToolError>;
+    /// Keep `gh run view <run> --log-failed` at `root/leaf`, dropping controls except
+    /// newline and tab, keeping at most the last `GITHUB_LOG_BYTES` from a line start.
+    /// Refuse symlink folders under `root`; open `<leaf>.tmp` without following a link
+    /// and rename it over `leaf`. An error leaves the log unchanged and no tmp we made.
+    fn failed_log(&self, run: u64, root: &Path, leaf: &str) -> Result<(), ToolError>;
+}
+
+/// How many bytes of a failed Actions run's log orq keeps (item 118).
+pub const GITHUB_LOG_BYTES: usize = 8 * 1024 * 1024;
+
 /// Port: what changed since a commit. Never gains a required method.
 pub trait VcsRange {
     /// Every path that differs between `from` and HEAD, both sides of a rename; sorted.
@@ -117,6 +182,15 @@ impl FixEvidence {
             status: status.clone(),
             evidence: Evidence::Ci(record.clone()),
         }
+    }
+    /// Item 118: failed suite checks and each Actions run's kept log path.
+    pub fn github(
+        head: Sha,
+        status: &CommitStatus,
+        _checks: &[CheckRun],
+        _logs: &[(u64, &str)],
+    ) -> FixEvidence {
+        FixEvidence::ci(head, status, &CiRecord::new("", "", &[], ""))
     }
     /// `comment`: the review comment as `ReviewNotes` returned it.
     pub fn review(head: Sha, status: &CommitStatus, url: &str, comment: &str) -> FixEvidence {

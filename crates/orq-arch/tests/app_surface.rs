@@ -504,3 +504,28 @@ fn the_app_layer_sources_hand_out_no_adapter_and_no_other_core_name() {
         found.join("\n")
     );
 }
+
+#[test]
+fn a_tuple_struct_where_clause_is_part_of_its_header() {
+    assert_eq!(
+        app_adapter_type_violations(&[(
+            RULES,
+            r#"
+use orq_adapter_git::GitCli;
+pub struct Wrapper<T>(T, GitCli) where T: Into<GitCli>;
+pub struct Spread<T>(pub T)
+where
+    T: AsRef<orq_adapter_git::GitCli>;
+pub(crate) struct Hidden<T>(T) where T: Into<GitCli>;
+"#
+        )]),
+        vec![
+            adapter_type(RULES, "GitCli", "the public struct `Wrapper`"),
+            adapter_type(
+                RULES,
+                "orq_adapter_git::GitCli",
+                "the public struct `Spread`"
+            )
+        ]
+    );
+}

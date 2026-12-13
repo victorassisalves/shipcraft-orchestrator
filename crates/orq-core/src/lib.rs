@@ -1971,7 +1971,9 @@ fn red_session(
     };
 
     // 12 and 13. The RED session.
-    progress(&RunEvent::Line(format!("orq: red started: {red_role}")));
+    progress(&RunEvent::RedStarted {
+        role: red_role.to_string(),
+    });
     let prompt = match rows.pack(PackKind::Red, spec, path, None, progress)? {
         Some(text) => text,
         None => PhasePrompt::new(Phase::Red, &brief, spec, path).to_string(),

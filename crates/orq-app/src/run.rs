@@ -12,7 +12,7 @@ use orq_adapter_agent::{AgentCli, DraftCli, SESSION_MARKER};
 use orq_adapter_git::GitCli;
 use orq_adapter_github::GhCli;
 use orq_adapter_item_files::ItemFiles;
-use orq_adapter_journal::{JournalFiles, SlotFiles, SystemClock};
+use orq_adapter_journal::{ItemLockFiles, JournalFiles, SlotFiles, SystemClock};
 use orq_adapter_notify::CommandNotifier;
 use orq_adapter_shipcraft::ShipcraftCli;
 use orq_core::{
@@ -78,7 +78,10 @@ pub fn check_and_prepare(
         .load(&item)
         .map(|spec| spec.id().to_owned())
         .unwrap_or_else(|_| item.clone());
-    let queue = checked.queue.map(|spec| QueueRun { spec });
+    let queue = checked
+        .queue
+        .zip(checked.queue_project)
+        .map(|(spec, project)| QueueRun { spec, project });
     let worktree_run = request.worktree.then(|| (project.clone(), item.clone()));
     Ok(PreparedRun {
         project,
@@ -103,6 +106,8 @@ pub fn check_and_prepare(
 /// What `orq run --queue=<file>` read before the run (item 026).
 struct QueueRun {
     spec: QueueSpec,
+    /// Item 098: the queue file's name of the project, its item lock's.
+    project: String,
 }
 
 /// Item 096: the adapters `run_until_cancelled` builds with the caller's cancel (choice 10).
@@ -298,15 +303,33 @@ impl PreparedRun {
             clock: &clock,
         };
         let state = Arc::clone(&self.state);
+        let (project, item) = (self.project.as_str(), self.item.as_str());
+        // Item 098: a queue run records its step beside its item lock.
+        let steps = self.queue.as_ref().map(|queue| {
+            (
+                ItemLockFiles::new(&queue.spec.folder()),
+                queue.project.as_str(),
+            )
+        });
         // Item 095 choice 6: the state holds the event before the entry's sink sees it.
         let mut sink = |event: &RunEvent| {
             if cancel.is_cancelled() {
                 return;
             }
-            lock(&state).apply(event);
+            let (before, after) = {
+                let mut state = lock(&state);
+                let before = state.step();
+                state.apply(event);
+                (before, state.step())
+            };
+            // Item 098: written outside the state's lock; a failed write changes nothing.
+            if let (Some((files, name)), Some(step)) = (&steps, after)
+                && before != after
+            {
+                let _ = files.write_step(name, item, step);
+            }
             progress(event);
         };
-        let (project, item) = (self.project.as_str(), self.item.as_str());
         if self.worktree_run.is_some() {
             let path = Path::new(project);
             let items = ItemFiles::new(path);

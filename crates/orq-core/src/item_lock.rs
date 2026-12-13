@@ -99,6 +99,11 @@ pub enum ItemLockTake {
     },
 }
 pub trait ItemLocks {
+    /// Item 098: the step `holder` recorded beside the lock of `project`'s item `id`;
+    /// `None` when none is recorded, it cannot be read, or another pid wrote it.
+    fn step(&self, _project: &str, _id: &str, _holder: &ItemHolder) -> Option<crate::RunStep> {
+        None
+    }
     fn take(
         &self,
         project: &str,

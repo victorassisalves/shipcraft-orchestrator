@@ -3,11 +3,64 @@
 //! printed before the events were typed, byte for byte.
 use crate::{FixReason, Sha};
 
+/// Item 098: the step of a running item, as `orq status --json` names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum RunStep {
+    Red,
+    Draft,
+    Green,
+    Fix,
+    Pr,
+    MergeWait,
+}
+impl RunStep {
+    const ALL: [RunStep; 6] = [
+        Self::Red,
+        Self::Draft,
+        Self::Green,
+        Self::Fix,
+        Self::Pr,
+        Self::MergeWait,
+    ];
+    /// "red", "draft", "green", "fix", "pr", "merge_wait".
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Red => "red",
+            Self::Draft => "draft",
+            Self::Green => "green",
+            Self::Fix => "fix",
+            Self::Pr => "pr",
+            Self::MergeWait => "merge_wait",
+        }
+    }
+    /// The inverse of `name`; any other text is `None` (case counts).
+    pub fn parse(name: &str) -> Option<RunStep> {
+        Self::ALL.into_iter().find(|step| step.name() == name)
+    }
+}
+
 /// One step of a run. The typed variants are the lines the run state reads; every other
 /// line is `Line`, with its text as printed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum RunEvent {
+    /// `orq: red started: <role>`.
+    RedStarted {
+        role: String,
+    },
+    /// `orq: repair red started: <role>`.
+    RepairRedStarted {
+        role: String,
+    },
+    /// `orq: draft: waiting for the draft session`.
+    DraftWait,
+    /// `orq: waiting for your merge of PR #<number> (shipcraft merge <number>, or the button
+    /// on <url>); orq never merges`.
+    MergeWait {
+        number: u64,
+        url: String,
+    },
     BranchCreated {
         branch: String,
         base: String,
@@ -68,6 +121,13 @@ pub enum RunEvent {
 impl std::fmt::Display for RunEvent {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::RedStarted { role } => write!(f, "orq: red started: {role}"),
+            Self::RepairRedStarted { role } => write!(f, "orq: repair red started: {role}"),
+            Self::DraftWait => f.write_str("orq: draft: waiting for the draft session"),
+            Self::MergeWait { number, url } => write!(
+                f,
+                "orq: waiting for your merge of PR #{number} (shipcraft merge {number}, or the button on {url}); orq never merges"
+            ),
             Self::BranchCreated { branch, base } => {
                 write!(f, "orq: branch {branch} created from {base}")
             }
@@ -147,11 +207,41 @@ pub struct RunState {
     fix_round: Option<Sha>,
     repair: Option<RepairState>,
     worktree: Option<(String, String)>,
+    step: Option<RunStep>,
 }
 impl RunState {
+    /// The step the run entered last; `None` before its first.
+    pub fn step(&self) -> Option<RunStep> {
+        self.step
+    }
+    /// The step `event` enters, if any (item 098).
+    fn entered(event: &RunEvent) -> Option<RunStep> {
+        match event {
+            RunEvent::RedStarted { .. } | RunEvent::RepairRedStarted { .. } => Some(RunStep::Red),
+            RunEvent::DraftWait => Some(RunStep::Draft),
+            RunEvent::GreenStarted { .. } => Some(RunStep::Green),
+            RunEvent::FixStarted { .. } => Some(RunStep::Fix),
+            RunEvent::PrStarted { .. } => Some(RunStep::Pr),
+            RunEvent::MergeWait { .. } => Some(RunStep::MergeWait),
+            RunEvent::Resuming { phase, .. } => match phase.as_str() {
+                "red" => Some(RunStep::Red),
+                "green" => Some(RunStep::Green),
+                "pr" => Some(RunStep::Pr),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
     /// Folds one event into the state.
     pub fn apply(&mut self, event: &RunEvent) {
+        if let Some(step) = Self::entered(event) {
+            self.step = Some(step);
+        }
         match event {
+            RunEvent::RedStarted { .. }
+            | RunEvent::RepairRedStarted { .. }
+            | RunEvent::DraftWait
+            | RunEvent::MergeWait { .. } => {}
             RunEvent::WorktreeCreated {
                 worktree, branch, ..
             }

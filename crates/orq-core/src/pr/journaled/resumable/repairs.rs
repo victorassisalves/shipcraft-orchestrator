@@ -491,9 +491,9 @@ impl JournalRows<'_> {
         // 5. The repair RED session.
         let spec = plan.item();
         let path = spec.path().unwrap_or_default();
-        progress(&RunEvent::Line(format!(
-            "orq: repair red started: {red_role}"
-        )));
+        progress(&RunEvent::RepairRedStarted {
+            role: red_role.to_string(),
+        });
         // Item 038: with packs, the repair RED's pack, after its start row and the clean tree.
         let extra = PackExtra::Repair {
             report: &format!("Test: {test}\n{}", report.reason()),

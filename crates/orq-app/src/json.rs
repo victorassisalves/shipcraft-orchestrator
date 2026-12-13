@@ -3,8 +3,8 @@
 use orq_core::{
     Areas, AttemptEnd, AttemptNumbers, AttemptResult, AttemptStart, ItemHolder, ItemNumbers,
     ItemStatus, JournalRow, NOT_MEASURED, Numbers, OUTSIDE_EFFORT, OutsideWaitStart, OutsideWaits,
-    PendingAnswer, PendingChoice, PendingEntry, PendingView, Phase, QueueSpec, Refusal, Sha,
-    SlotKind, SlotState, StatusView, Sums, Tokens, outside_median,
+    PendingAnswer, PendingChoice, PendingEntry, PendingView, Phase, QueueSpec, Refusal, RunStep,
+    Sha, SlotKind, SlotState, StatusView, Sums, Tokens, outside_median,
 };
 use serde_json::{Map, Value, json};
 use std::path::Path;
@@ -140,6 +140,8 @@ fn item_status_json(folder: &Path, project: &str, item: &ItemStatus) -> Value {
         "item_lock_error": item.item_lock_error(),
         "run_lock": run_lock,
         "run_lock_error": item.run_lock_error(),
+        "step": item.step().map(RunStep::name),
+        "title": item.title(),
         "last_row": item.rows().last().map_or(Value::Null, row_json),
         "card": {
             "complete": item.card().complete(),

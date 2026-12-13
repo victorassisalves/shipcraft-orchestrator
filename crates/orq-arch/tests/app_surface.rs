@@ -529,3 +529,52 @@ pub(crate) struct Hidden<T>(T) where T: Into<GitCli>;
         ]
     );
 }
+
+#[test]
+fn a_root_use_group_is_read() {
+    let source = "use {orq_adapter_notify::CommandNotifier, std::path::Path};\npub fn take(_: CommandNotifier, _: &Path) {}\npub type Program = CommandNotifier;\npub use {orq_adapter_git::GitCli};";
+    assert_eq!(
+        app_adapter_type_violations(&[(RULES, source)]),
+        vec![adapter_type(
+            RULES,
+            "CommandNotifier",
+            "the public function `take`"
+        )]
+    );
+    assert_eq!(
+        app_re_export_violations(&[(RULES, source)]),
+        vec![
+            type_alias(RULES, "Program", "CommandNotifier"),
+            re_export(RULES, "`orq_adapter_git::GitCli`, an adapter item")
+        ]
+    );
+}
+
+#[test]
+fn a_crate_alias_is_resolved() {
+    let source = "use orq_adapter_notify as notify;\npub use notify::CommandNotifier;\npub fn f(_: notify::CommandNotifier) {}\nfn private(_: notify::CommandNotifier) {}";
+    assert_eq!(
+        app_re_export_violations(&[(RULES, source)]),
+        vec![re_export(
+            RULES,
+            "`orq_adapter_notify::CommandNotifier`, an adapter item"
+        )]
+    );
+    assert_eq!(
+        app_adapter_type_violations(&[(RULES, source)]),
+        vec![adapter_type(
+            RULES,
+            "notify::CommandNotifier",
+            "the public function `f`"
+        )]
+    );
+}
+
+#[test]
+fn a_raw_identifier_alias_is_matched() {
+    let source = "use orq_adapter_git::GitCli as r#Git;\npub fn f(_: r#Git) {}";
+    assert_eq!(
+        app_adapter_type_violations(&[(RULES, source)]),
+        vec![adapter_type(RULES, "r#Git", "the public function `f`")]
+    );
+}

@@ -579,3 +579,37 @@ fn tool_summary(block: &Value) -> String {
         None => name.to_owned(),
     }
 }
+
+/// Item 117: facts about a session among the kept events.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SessionSeen {
+    pub session: u64,
+    pub role: String,
+    pub agent: String,
+    pub model: Option<String>,
+    pub first_at: String,
+    pub ended: bool,
+}
+
+/// Item 117: one contiguous page and all kept sessions.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EventPage {
+    pub events: Vec<Value>,
+    pub more: bool,
+    pub dropped_before: Option<u64>,
+    pub after: u64,
+    pub sessions: Vec<SessionSeen>,
+}
+
+impl ItemEvents {
+    /// Item 117: reads the kept events after a cursor, without writing.
+    pub fn read(&self, after: u64, _limit: usize) -> Result<EventPage, orq_core::ToolError> {
+        Ok(EventPage {
+            events: Vec::new(),
+            more: false,
+            dropped_before: None,
+            after,
+            sessions: Vec::new(),
+        })
+    }
+}

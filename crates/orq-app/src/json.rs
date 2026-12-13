@@ -593,3 +593,8 @@ fn outside_waits_json(numbers: &Numbers) -> Option<Value> {
         "items": items,
     }))
 }
+
+/// Item 117: the `orq-watch` v1 document.
+pub fn watch_document(_page: &crate::watch::WatchPage) -> Value {
+    Value::Null
+}

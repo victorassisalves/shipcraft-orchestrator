@@ -316,6 +316,10 @@ pub mod refusal_code {
     pub const ANSWER_ID_UNKNOWN: &str = "answer_id_unknown";
     pub const ANSWER_CHOICE_NOT_TAKEN: &str = "answer_choice_not_taken";
     pub const COMMAND_DEADLINE: &str = "command_deadline";
+    /// Item 117: a project not named by the queue file.
+    pub const WATCH_PROJECT_UNKNOWN: &str = "watch_project_unknown";
+    /// Item 117: an events folder cannot be read safely.
+    pub const EVENTS_UNREADABLE: &str = "events_unreadable";
     /// The usage document's code (choice 7); no `Refusal` carries it.
     pub const USAGE: &str = "usage";
 }
@@ -394,6 +398,8 @@ impl std::fmt::Display for RefusalCode {
 
 /// Item 082: the keys of a refusal's `args`; a key's meaning never changes.
 pub mod refusal_arg {
+    /// Item 117: a project's name in the queue file.
+    pub const PROJECT: &str = "project";
     pub const ARGUMENT: &str = "argument";
     pub const FILE: &str = "file";
     pub const JOURNAL: &str = "journal";
@@ -2944,3 +2950,7 @@ pub use draft::*;
 
 mod run_event;
 pub use run_event::*;
+
+/// Item 117: the watch document's schema and version.
+pub const WATCH_SCHEMA: &str = "orq-watch";
+pub const WATCH_VERSION: u32 = 1;

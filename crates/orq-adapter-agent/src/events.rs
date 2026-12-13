@@ -563,7 +563,13 @@ fn tool_summary(block: &Value) -> String {
         .get("input")
         .and_then(|input| input.get(field))
         .and_then(Value::as_str)
-        .and_then(|v| v.lines().next());
+        .and_then(|v| {
+            if name == "Bash" {
+                v.lines().next()
+            } else {
+                Some(v)
+            }
+        });
     match value {
         Some(value) => format!("{name}: {value}"),
         None => name.to_owned(),

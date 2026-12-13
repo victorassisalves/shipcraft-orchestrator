@@ -176,6 +176,9 @@ pub struct ItemEvents {
     key: String,
     /// The item's last `seq`, read once from its kept files; its lock is the item's lock.
     last: Arc<Mutex<Option<u64>>>,
+    /// Held while a session picks its `<n>` and creates its file, so that the runners of one
+    /// run never pick the same `<n>` under different roles.
+    numbering: Arc<Mutex<()>>,
 }
 
 /// The `<n>` of a session file name `<n>-<role>.jsonl` (`tmp`: `<n>-<role>.jsonl.tmp`).
@@ -194,6 +197,7 @@ impl ItemEvents {
             folder: folder.to_owned(),
             key: key.to_owned(),
             last: Arc::new(Mutex::new(None)),
+            numbering: Arc::new(Mutex::new(())),
         }
     }
 
@@ -263,6 +267,7 @@ impl ItemEvents {
             return None;
         }
         self.prepare();
+        let numbering = locked(&self.numbering);
         let dir = links::folders(&self.folder, &format!("events/{key}")).ok()?;
         let next = self.sessions(false).last().map_or(1, |(n, _)| n + 1);
         let (name, file) = (next..next + 100).find_map(|n| {
@@ -274,6 +279,7 @@ impl ItemEvents {
             }
         })??;
         self.retain();
+        drop(numbering);
         let session = SessionEvents {
             item: Arc::clone(&self.last),
             role: role.to_owned(),

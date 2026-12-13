@@ -445,3 +445,52 @@ fn a_local_base_config_reads_shipcraft_ci_alone() {
     assert!(!read(&c, "gh.calls").contains("check-runs"));
     no_log_call(&c);
 }
+#[test]
+fn a_failed_check_without_a_log_beside_one_with_a_log_is_refused() {
+    let c = Case::new("github-mixed-missing-log");
+    prepare(&c, RECHECK, None);
+    failed_first(&c, Some("success"));
+    put(
+        &c,
+        "checks.json.1",
+        &json!({
+            "total_count": 2,
+            "check_runs": [
+                {
+                    "id": 301,
+                    "name": "suite",
+                    "status": "completed",
+                    "conclusion": "failure",
+                    "details_url": CHECK_URL,
+                    "html_url": CHECK_URL
+                },
+                {
+                    "id": 302,
+                    "name": "suite",
+                    "status": "completed",
+                    "conclusion": "failure",
+                    "details_url": "https://example.invalid/check/302",
+                    "html_url": "https://example.invalid/check/302"
+                }
+            ]
+        })
+        .to_string(),
+    );
+    let out = invoke(&c);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    let g = read(&c, "g1").trim_end().to_owned();
+    let mut p = prefix(&g, true);
+    quoted(&mut p, SUITE_REFUSAL);
+    round(&mut p, &g, 1);
+    assert_eq!(text(&out.stdout), lines(&p));
+    assert_eq!(
+        text(&out.stderr),
+        format!(
+            "orq refused: no GitHub CI log at {g}\nWhy: GitHub check suite failed at {g}, and a failed check names no GitHub Actions run\n{}",
+            log_next()
+        )
+    );
+    no_fix(&c);
+    no_log_call(&c);
+    assert!(!c.project.join(".git/orq/github-ci-4242.log").exists());
+}

@@ -460,6 +460,14 @@ impl Judge<'_> {
                         .into_iter()
                         .filter(|c| c.state() == StatusState::Failure),
                 );
+                // A failed commit status of this name is a failed check with no Actions run.
+                runs.extend(
+                    at.statuses
+                        .iter()
+                        .filter(|s| s.context() == name)
+                        .filter(|s| matches!(s.state(), StatusState::Failure | StatusState::Error))
+                        .map(|s| CheckRun::new(name, s.state(), None, url)),
+                );
                 "failed"
             } else if states.contains(&StatusState::Pending) {
                 "pending"

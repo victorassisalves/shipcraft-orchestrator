@@ -482,7 +482,8 @@ impl SessionEvents {
         }
     }
 
-    /// Writes `session_end` with `result` and closes the file.
+    /// Writes `session_end` with `result` and closes the file in the same step, under the
+    /// session's lock, so that no line ever follows it; after the end nothing is written.
     pub(crate) fn end(&self, result: &'static str) {
         let mut event = Event::new(
             "session_end",
@@ -490,7 +491,6 @@ impl SessionEvents {
         );
         event.result = Some(result);
         self.write(event);
-        locked(&self.inner).writer = None;
     }
 
     /// Masks, cuts and appends one event under the item's lock, with the next `seq`.
@@ -540,9 +540,12 @@ impl SessionEvents {
             return;
         };
         bytes.push(b'\n');
-        if writer.append(bytes).is_ok() {
+        let appended = writer.append(bytes).is_ok();
+        if appended {
             *last = Some(seq);
-        } else {
+        }
+        if !appended || event.kind == "session_end" {
+            // `session_end` closes the writer while `inner` is still held: no line follows it.
             inner.writer = None;
         }
     }

@@ -8,6 +8,7 @@
 //! returns: every adapter of the run gives `Cancelled` once the caller's cancel is set, so the
 //! core takes no step after it and releases the run lock (item 096).
 use crate::rules::{Environment, RunRequest, clean, run_checks};
+use orq_adapter_agent::events::ItemEvents;
 use orq_adapter_agent::{AgentCli, DraftCli, SESSION_MARKER};
 use orq_adapter_git::GitCli;
 use orq_adapter_github::GhCli;
@@ -202,10 +203,21 @@ impl PreparedRun {
 
     /// Item 096: the agent runners, the journal and the slots, each given the caller's cancel.
     fn wire(&self, cancel: &Cancel) -> Wired {
+        // Item 116: one item's events, shared by its runners so that `seq` grows across them.
+        let events = self.queue.as_ref().map(|queue| {
+            ItemEvents::new(
+                &queue.spec.folder(),
+                &format!("{}-{}", queue.project, self.item),
+            )
+        });
         let runner = || {
-            AgentCli::new()
+            let agents = AgentCli::new()
                 .with_item(&self.session)
-                .with_cancel(cancel.clone())
+                .with_cancel(cancel.clone());
+            match &events {
+                Some(events) => agents.with_events(events.clone()),
+                None => agents,
+            }
         };
         let agents = Arc::new(runner());
         let draft = self.draft.then(|| Arc::new(DraftCli::new(runner())));

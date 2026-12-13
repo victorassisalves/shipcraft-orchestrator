@@ -1,34 +1,565 @@
-//! Item 116: queue item session events (RED stubs).
+//! Item 116: each agent session of a queue run streams normalized events, masked and cut, to
+//! `<Q>.orq/events/<project>-<id>/<n>-<role>.jsonl`, at most [`EVENTS_CAP`] bytes each, the
+//! newest [`KEPT_SESSIONS`] per item. A file that cannot be written never changes the session.
+use orq_core::Timestamp;
+use orq_platform::{OpenFlags, links};
+use serde_json::{Map, Value};
+use std::collections::{HashMap, VecDeque};
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{SystemTime, UNIX_EPOCH};
 
-/// The maximum bytes retained in a session file.
+/// Item 116: the most bytes a session's events file holds; past it the oldest lines go.
 pub const EVENTS_CAP: usize = 1024 * 1024;
-/// The maximum characters in a summary.
+/// Item 116: the most characters of an event's `summary`.
 pub const SUMMARY_CHARS: usize = 300;
-/// The maximum characters in event text.
+/// Item 116: the most characters of an event's `text`.
 pub const TEXT_CHARS: usize = 2_000;
-/// The number of session files retained per item.
+/// Item 116: how many session files an item keeps.
 pub const KEPT_SESSIONS: usize = 3;
-/// Replacement for a masked secret.
+/// Item 116: what stands in place of a masked secret.
 pub const MASK: &str = "[masked]";
 
-/// Masks secrets before events are written.
-pub fn mask(text: &str, _secrets: &[String]) -> String {
-    text.to_owned()
+/// The words that make a variable's value, or the value after a name, a secret (choice 10).
+const SECRET_WORDS: &str = "KEY TOKEN SECRET PASSWORD PASSWD CREDENTIAL AUTH";
+/// The prefixes of a token-like run of at least 16 characters (choice 10, rule 3).
+const TOKEN_PREFIXES: &str =
+    "sk- ghp_ gho_ ghu_ ghs_ ghr_ github_pat_ glpat- xoxb- xoxp- xoxa- xoxs- AKIA AIza";
+/// Every events file and its `.tmp` are opened private, never through a link, never waiting.
+const FLAGS: OpenFlags = OpenFlags {
+    private: true,
+    no_follow: true,
+    non_blocking: true,
+};
+
+/// Whether `name` holds a secret word, ignoring case.
+pub(crate) fn secret_name(name: &str) -> bool {
+    let upper = name.to_ascii_uppercase();
+    SECRET_WORDS.split(' ').any(|word| upper.contains(word))
 }
 
-/// Where the sessions of one queue item write events.
+fn run_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-'
+}
+
+/// Item 116: `text` with every secret replaced by [`MASK`] (choice 10).
+pub fn mask(text: &str, secrets: &[String]) -> String {
+    let mut secrets: Vec<&String> = secrets.iter().filter(|s| s.chars().count() >= 8).collect();
+    secrets.sort_by_key(|secret| std::cmp::Reverse(secret.len()));
+    let mut out = text.to_owned();
+    for secret in secrets {
+        out = out.replace(secret.as_str(), MASK);
+    }
+    if out.contains("PRIVATE KEY")
+        && let Some(at) = out.find("-----BEGIN")
+    {
+        out.replace_range(at.., MASK);
+    }
+    mask_values(&mask_tokens(&out))
+}
+
+/// The end of the run of `A-Z a-z 0-9 _ -` starting at `from`.
+fn run_end(bytes: &[u8], from: usize) -> usize {
+    bytes[from..]
+        .iter()
+        .position(|byte| !run_byte(*byte))
+        .map_or(bytes.len(), |n| from + n)
+}
+
+/// Rule 3: token-like runs.
+fn mask_tokens(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let (mut out, mut at, mut copied) = (String::with_capacity(text.len()), 0, 0);
+    while at < bytes.len() {
+        if !run_byte(bytes[at]) {
+            at += 1;
+            continue;
+        }
+        let end = run_end(bytes, at);
+        let run = &text[at..end];
+        let mixed = run.len() >= 32
+            && run.bytes().any(|b| b.is_ascii_uppercase())
+            && run.bytes().any(|b| b.is_ascii_lowercase())
+            && run.bytes().any(|b| b.is_ascii_digit());
+        if mixed || (run.len() >= 16 && TOKEN_PREFIXES.split(' ').any(|p| run.starts_with(p))) {
+            out.push_str(&text[copied..at]);
+            out.push_str(MASK);
+            copied = end;
+        }
+        at = end;
+    }
+    out.push_str(&text[copied..]);
+    out
+}
+
+/// Rule 4: the value after `Bearer ` or after a name holding a secret word and `=` or `:`.
+fn mask_values(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let stop = |b: &u8| b.is_ascii_whitespace() || b"\"',;&".contains(b);
+    let value_end = |from: usize| {
+        bytes[from..]
+            .iter()
+            .position(stop)
+            .map_or(bytes.len(), |n| from + n)
+    };
+    let (mut out, mut at, mut copied) = (String::with_capacity(text.len()), 0, 0);
+    while at < bytes.len() {
+        let starts = at == 0 || !run_byte(bytes[at - 1]);
+        if starts && bytes[at..].starts_with(b"Bearer ") {
+            let from = at + "Bearer ".len();
+            let end = value_end(from);
+            if end > from {
+                out.push_str(&text[copied..from]);
+                out.push_str(MASK);
+                copied = end;
+            }
+            at = end.max(from);
+            continue;
+        }
+        if !starts || !run_byte(bytes[at]) {
+            at += 1;
+            continue;
+        }
+        let end = run_end(bytes, at);
+        let named = secret_name(&text[at..end]);
+        at = end;
+        if !named {
+            continue;
+        }
+        let skip = |mut i: usize| {
+            while i < bytes.len() && (bytes[i] == b' ' || bytes[i] == b'"' || bytes[i] == b'\'') {
+                i += 1;
+            }
+            i
+        };
+        let sign = skip(end);
+        if sign >= bytes.len() || (bytes[sign] != b'=' && bytes[sign] != b':') {
+            continue;
+        }
+        let from = skip(sign + 1);
+        let stop_at = value_end(from);
+        if stop_at == from || text.get(from..stop_at) == Some("Bearer") {
+            // A `Bearer` value is kept; the value after it is the `Bearer` rule's.
+            at = from;
+            continue;
+        }
+        out.push_str(&text[copied..from]);
+        out.push_str(MASK);
+        copied = stop_at;
+        at = stop_at;
+    }
+    out.push_str(&text[copied..]);
+    out
+}
+
+/// `text` cut to `max` characters, and whether it was cut.
+fn cut(text: &str, max: usize) -> (String, bool) {
+    match text.char_indices().nth(max) {
+        Some((at, _)) => (text[..at].to_owned(), true),
+        None => (text.to_owned(), false),
+    }
+}
+
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Item 116: where an item's sessions write their events, shared by the runners of one run
+/// so that `seq` grows across them.
 #[derive(Clone)]
 pub struct ItemEvents {
-    _folder: PathBuf,
-    _key: String,
+    folder: PathBuf,
+    key: String,
+    /// The item's last `seq`, read once from its kept files; its lock is the item's lock.
+    last: Arc<Mutex<Option<u64>>>,
 }
+
+/// The `<n>` of a session file name `<n>-<role>.jsonl` (`tmp`: `<n>-<role>.jsonl.tmp`).
+fn session_number(name: &str, tmp: bool) -> Option<u64> {
+    let suffix = if tmp { ".jsonl.tmp" } else { ".jsonl" };
+    let (n, role) = name.strip_suffix(suffix)?.split_once('-')?;
+    let valid = !role.is_empty() && !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit());
+    valid.then(|| n.parse().ok()).flatten()
+}
+
 impl ItemEvents {
-    /// Events live under `<folder>/events/<key>/`.
+    /// Item 116: events under `<folder>/events/<key>/`; `folder` is the queue folder
+    /// (`<Q>.orq`) and `key` `<project>-<id>`.
     pub fn new(folder: &Path, key: &str) -> ItemEvents {
         Self {
-            _folder: folder.to_owned(),
-            _key: key.to_owned(),
+            folder: folder.to_owned(),
+            key: key.to_owned(),
+            last: Arc::new(Mutex::new(None)),
         }
+    }
+
+    fn dir(&self) -> PathBuf {
+        self.folder.join("events").join(&self.key)
+    }
+
+    /// The names in the item's folder with their `<n>`, unless a part of it is a link.
+    fn sessions(&self, tmp: bool) -> Vec<(u64, String)> {
+        let dir = self.dir();
+        let linked = [self.folder.join("events"), dir.clone()]
+            .iter()
+            .any(|p| fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink()));
+        let Some(entries) = fs::read_dir(&dir).ok().filter(|_| !linked) else {
+            return Vec::new();
+        };
+        let mut found: Vec<(u64, String)> = entries
+            .flatten()
+            .filter_map(|e| e.file_name().into_string().ok())
+            .filter_map(|name| session_number(&name, tmp).map(|n| (n, name)))
+            .collect();
+        found.sort();
+        found
+    }
+
+    /// Reads the item's last `seq` once, before a session's child starts: the highest `seq`
+    /// of the kept files' lines, each opened non-blocking and read only when regular.
+    pub(crate) fn prepare(&self) {
+        let mut last = locked(&self.last);
+        if last.is_some() {
+            return;
+        }
+        let dir = self.dir();
+        let mut highest = 0;
+        for (_, name) in self.sessions(false) {
+            let Ok(mut file) = links::open(OpenOptions::new().read(true), &dir, &name, FLAGS)
+            else {
+                continue;
+            };
+            let mut text = String::new();
+            if !file.metadata().is_ok_and(|m| m.is_file())
+                || file.read_to_string(&mut text).is_err()
+            {
+                continue;
+            }
+            for line in text.lines() {
+                if let Ok(value) = serde_json::from_str::<Value>(line)
+                    && let Some(seq) = value.get("seq").and_then(Value::as_u64)
+                {
+                    highest = highest.max(seq);
+                }
+            }
+        }
+        *last = Some(highest);
+    }
+
+    /// Starts a session's file and writes its `session_start`; `None` when it cannot.
+    pub(crate) fn start(
+        &self,
+        role: &str,
+        agent: &'static str,
+        model: Option<&str>,
+        secrets: Vec<String>,
+    ) -> Option<Arc<SessionEvents>> {
+        let key = &self.key;
+        if key.is_empty() || key.contains(['/', '\\']) || key.starts_with('.') {
+            return None;
+        }
+        self.prepare();
+        let dir = links::folders(&self.folder, &format!("events/{key}")).ok()?;
+        let next = self.sessions(false).last().map_or(1, |(n, _)| n + 1);
+        let (name, file) = (next..next + 100).find_map(|n| {
+            let name = format!("{n}-{role}.jsonl");
+            match create(&dir, &name) {
+                Ok(file) => Some(Some((name, file))),
+                Err(links::Refused::Io(e)) if e.kind() == ErrorKind::AlreadyExists => None,
+                Err(_) => Some(None),
+            }
+        })??;
+        self.retain();
+        let session = SessionEvents {
+            item: Arc::clone(&self.last),
+            role: role.to_owned(),
+            agent,
+            model: model.map(str::to_owned),
+            secrets,
+            inner: Mutex::new(Inner {
+                writer: Some(Writer {
+                    dir,
+                    name,
+                    file,
+                    lines: VecDeque::new(),
+                    size: 0,
+                }),
+                tools: HashMap::new(),
+            }),
+        };
+        let started = match model {
+            Some(model) => format!("{role} session started: {agent} {model}"),
+            None => format!("{role} session started: {agent}"),
+        };
+        session.write(Event::new("session_start", started));
+        Some(Arc::new(session))
+    }
+
+    /// Removes all but the newest `KEPT_SESSIONS` files, and the `.tmp` of the ones removed.
+    fn retain(&self) {
+        let dir = self.dir();
+        let sessions = self.sessions(false);
+        let cut = sessions.len().saturating_sub(KEPT_SESSIONS);
+        for (_, name) in &sessions[..cut] {
+            let _ = fs::remove_file(dir.join(name));
+        }
+        let kept: Vec<u64> = sessions[cut..].iter().map(|(n, _)| *n).collect();
+        for (n, name) in self.sessions(true) {
+            if !kept.contains(&n) {
+                let _ = fs::remove_file(dir.join(name));
+            }
+        }
+    }
+}
+
+/// Creates `dir/name` for appending, as a new private file opened with `FLAGS`.
+fn create(dir: &Path, name: &str) -> Result<File, links::Refused> {
+    links::open(
+        OpenOptions::new().append(true).create_new(true),
+        dir,
+        name,
+        FLAGS,
+    )
+}
+
+/// One event before it is masked and cut.
+struct Event {
+    kind: &'static str,
+    summary: String,
+    /// Appended after the masking and the cut: `: ok` or `: failed`.
+    suffix: &'static str,
+    text: Option<String>,
+    result: Option<&'static str>,
+}
+impl Event {
+    fn new(kind: &'static str, summary: String) -> Event {
+        Event {
+            kind,
+            summary,
+            suffix: "",
+            text: None,
+            result: None,
+        }
+    }
+}
+
+/// A session's open file and the lines it holds.
+struct Writer {
+    dir: PathBuf,
+    name: String,
+    file: File,
+    lines: VecDeque<Vec<u8>>,
+    size: usize,
+}
+impl Writer {
+    /// Appends `line`; past the cap, drops the oldest lines down to half the cap and rewrites
+    /// the file through its `.tmp`, never opened as found.
+    fn append(&mut self, line: Vec<u8>) -> io::Result<()> {
+        if self.size + line.len() > EVENTS_CAP {
+            while self.size + line.len() > EVENTS_CAP / 2 {
+                let Some(old) = self.lines.pop_front() else {
+                    break;
+                };
+                self.size -= old.len();
+            }
+            let tmp = format!("{}.tmp", self.name);
+            // A leftover there, a FIFO or a link included, is unlinked and never opened.
+            let _ = fs::remove_file(self.dir.join(&tmp));
+            let mut file =
+                create(&self.dir, &tmp).map_err(|e| io::Error::other(e.detail("tmp")))?;
+            if !file.metadata()?.is_file() {
+                return Err(io::Error::other("not a regular file"));
+            }
+            file.write_all(&self.lines.iter().flatten().copied().collect::<Vec<u8>>())?;
+            fs::rename(self.dir.join(&tmp), self.dir.join(&self.name))?;
+            self.file = file;
+        }
+        self.file.write_all(&line)?;
+        self.size += line.len();
+        self.lines.push_back(line);
+        Ok(())
+    }
+}
+
+struct Inner {
+    /// `None` once ended or after a failed write.
+    writer: Option<Writer>,
+    /// Each `tool_use` id's summary, for its `tool_result`.
+    tools: HashMap<String, String>,
+}
+
+/// A session's events, shared by its runner and stdout's drain thread.
+pub(crate) struct SessionEvents {
+    item: Arc<Mutex<Option<u64>>>,
+    role: String,
+    agent: &'static str,
+    model: Option<String>,
+    secrets: Vec<String>,
+    inner: Mutex<Inner>,
+}
+
+impl SessionEvents {
+    /// Maps one line of the agent's stdout to its events (claude only, choice 9).
+    pub(crate) fn line(&self, bytes: &[u8]) {
+        if self.agent != "claude" {
+            return;
+        }
+        let Ok(Value::Object(line)) = serde_json::from_slice::<Value>(bytes) else {
+            return;
+        };
+        let text = |v: &Value, key: &str| v.get(key).and_then(Value::as_str).map(str::to_owned);
+        let blocks = || {
+            line.get("message")
+                .and_then(|m| m.get("content"))
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default()
+        };
+        let mut events = Vec::new();
+        match line.get("type").and_then(Value::as_str) {
+            Some("assistant") => {
+                for block in blocks() {
+                    match block.get("type").and_then(Value::as_str) {
+                        Some("text") => {
+                            let Some(body) = text(&block, "text").filter(|t| !t.trim().is_empty())
+                            else {
+                                continue;
+                            };
+                            let mut event = Event::new("message", body.clone());
+                            event.text = Some(body);
+                            events.push(event);
+                        }
+                        Some("tool_use") => {
+                            let summary = tool_summary(&block);
+                            if let Some(id) = text(&block, "id") {
+                                locked(&self.inner).tools.insert(id, summary.clone());
+                            }
+                            events.push(Event::new("tool", summary));
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            Some("user") => {
+                for block in blocks() {
+                    if block.get("type").and_then(Value::as_str) != Some("tool_result") {
+                        continue;
+                    }
+                    let id = text(&block, "tool_use_id").unwrap_or_default();
+                    let summary = locked(&self.inner).tools.get(&id).cloned();
+                    let mut event = Event::new("tool", summary.unwrap_or_else(|| "tool".into()));
+                    event.suffix = match block.get("is_error").and_then(Value::as_bool) {
+                        Some(true) => ": failed",
+                        _ => ": ok",
+                    };
+                    events.push(event);
+                }
+            }
+            Some("result") => {
+                let subtype = text(&Value::Object(line.clone()), "subtype").unwrap_or_default();
+                let mut event = Event::new("result", format!("result: {subtype}"));
+                event.text = line
+                    .get("result")
+                    .and_then(Value::as_str)
+                    .filter(|t| !t.trim().is_empty())
+                    .map(str::to_owned);
+                events.push(event);
+            }
+            _ => {}
+        }
+        for event in events {
+            self.write(event);
+        }
+    }
+
+    /// Writes `session_end` with `result` and closes the file.
+    pub(crate) fn end(&self, result: &'static str) {
+        let mut event = Event::new(
+            "session_end",
+            format!("{} session ended: {result}", self.role),
+        );
+        event.result = Some(result);
+        self.write(event);
+        locked(&self.inner).writer = None;
+    }
+
+    /// Masks, cuts and appends one event under the item's lock, with the next `seq`.
+    fn write(&self, event: Event) {
+        let masked = mask(&event.summary, &self.secrets);
+        let one_line = masked.split_whitespace().collect::<Vec<_>>().join(" ");
+        let (mut summary, mut truncated) =
+            cut(&one_line, SUMMARY_CHARS.saturating_sub(event.suffix.len()));
+        summary.push_str(event.suffix);
+        let text = event.text.map(|text| {
+            let (text, cut_text) = cut(&mask(&text, &self.secrets), TEXT_CHARS);
+            truncated |= cut_text;
+            text
+        });
+        let mut last = locked(&self.item);
+        let mut inner = locked(&self.inner);
+        let Some(writer) = inner.writer.as_mut() else {
+            return;
+        };
+        let seq = last.unwrap_or(0) + 1;
+        let millis = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
+        let mut object = Map::new();
+        object.insert("seq".into(), seq.into());
+        object.insert(
+            "at".into(),
+            Timestamp::from_unix_millis(millis).to_string().into(),
+        );
+        object.insert("role".into(), self.role.clone().into());
+        object.insert("agent".into(), self.agent.into());
+        object.insert(
+            "model".into(),
+            self.model.clone().map_or(Value::Null, Value::from),
+        );
+        object.insert("kind".into(), event.kind.into());
+        object.insert("summary".into(), summary.into());
+        object.insert("truncated".into(), truncated.into());
+        if let Some(text) = text {
+            object.insert("text".into(), text.into());
+        }
+        if let Some(result) = event.result {
+            object.insert("result".into(), result.into());
+        }
+        let Ok(mut bytes) = serde_json::to_vec(&Value::Object(object)) else {
+            inner.writer = None;
+            return;
+        };
+        bytes.push(b'\n');
+        if writer.append(bytes).is_ok() {
+            *last = Some(seq);
+        } else {
+            inner.writer = None;
+        }
+    }
+}
+
+/// `<name>[: <field>]` of a `tool_use` block (choice 9).
+fn tool_summary(block: &Value) -> String {
+    let name = block.get("name").and_then(Value::as_str).unwrap_or("tool");
+    let field = match name {
+        "Bash" => "command",
+        "Read" | "Write" | "Edit" | "MultiEdit" => "file_path",
+        "NotebookEdit" => "notebook_path",
+        "Glob" | "Grep" => "pattern",
+        "Task" | "Agent" => "description",
+        _ => "",
+    };
+    let value = block
+        .get("input")
+        .and_then(|input| input.get(field))
+        .and_then(Value::as_str)
+        .and_then(|v| v.lines().next());
+    match value {
+        Some(value) => format!("{name}: {value}"),
+        None => name.to_owned(),
     }
 }

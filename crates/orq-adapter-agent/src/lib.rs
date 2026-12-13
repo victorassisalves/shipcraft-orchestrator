@@ -49,6 +49,9 @@ pub struct AgentCli {
     /// Item 096: with a cancel, a stopped or cancelled `run` returns `Cancelled`; without
     /// one, a stopped `run` parks.
     cancel: Option<orq_platform::Cancel>,
+    /// Item 116: where each session's events go, and whether this is the draft's runner.
+    events: Option<events::ItemEvents>,
+    draft: bool,
 }
 
 /// How long `stop_session` waits after the group's SIGTERM before its SIGKILL.
@@ -171,6 +174,8 @@ impl AgentCli {
             item: None,
             state: Mutex::default(),
             cancel: None,
+            events: None,
+            draft: false,
         }
     }
     /// Runs these programs. A path with a `/` is made absolute against orq's working
@@ -186,6 +191,8 @@ impl AgentCli {
             item: None,
             state: Mutex::default(),
             cancel: None,
+            events: None,
+            draft: false,
         }
     }
     /// The child's base environment is exactly these variables, minus every SHIPCRAFT_* one.
@@ -203,7 +210,8 @@ impl AgentCli {
     }
 
     /// Item 116: streams normalized session events to the queue item's files.
-    pub fn with_events(self, _events: events::ItemEvents) -> AgentCli {
+    pub fn with_events(mut self, events: events::ItemEvents) -> AgentCli {
+        self.events = Some(events);
         self
     }
 
@@ -474,6 +482,10 @@ impl AgentCli {
             None => None,
         };
 
+        let environment = self.child_environment(agent, session_tmp.as_deref());
+        if let Some(events) = &self.events {
+            events.prepare();
+        }
         let mut command = Command::new(&resolved.path);
         let arg0 = if resolved.bare {
             orq_platform::set_arg0(&mut command, program.as_os_str())
@@ -484,7 +496,7 @@ impl AgentCli {
             .args(&args)
             .current_dir(&dir)
             .env_clear()
-            .envs(self.child_environment(agent, session_tmp.as_deref()))
+            .envs(environment.iter().map(|(name, value)| (name, value)))
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -556,17 +568,41 @@ impl AgentCli {
             return Ok(SessionEnd::new(None, false).with_error(&format!("session file: {detail}")));
         }
         let session_file = recorded.and_then(Result::ok);
+        let events = self.events.as_ref().and_then(|events| {
+            let role = if self.draft {
+                "draft"
+            } else {
+                request.phase().name()
+            };
+            let secrets = environment
+                .iter()
+                .filter(|(name, _)| name.to_str().is_some_and(events::secret_name))
+                .filter_map(|(_, value)| value.to_str().map(str::to_owned))
+                .collect();
+            events.start(role, agent.name(), option(&request.role().model), secrets)
+        });
         let deadline = started.checked_add(request.timeout());
-        let session = self.supervise(child, deadline);
+        let session = self.supervise(child, deadline, events.clone());
+        let finish = |result: &'static str| {
+            if let Some(events) = &events {
+                events.end(if self.halted(&self.lock()) {
+                    "interrupted"
+                } else {
+                    result
+                });
+            }
+        };
         // Once stopped, `stop_session` empties the file when the whole group is gone.
         if let Some(path) = session_file.as_ref().filter(|_| !self.is_stopped()) {
             empty_session_file(path);
         }
         if let Some(line) = sandbox_refused(agent, &session) {
+            finish("refused");
             drop(claude_tmp);
             return Err(sandbox_failed(&line));
         }
         if let Some(line) = rejected_flag(agent, &session) {
+            finish("refused");
             drop(output_dir);
             drop(claude_tmp);
             return Err(flag_rejected(agent, &line));
@@ -582,6 +618,8 @@ impl AgentCli {
             }
             Agent::Claude => read_claude(&session),
         };
+        let ok = end.exit_code() == Some(0) && end.error().is_none() && !end.timed_out();
+        finish(if ok { "ok" } else { "failed" });
         drop(output_dir);
         drop(claude_tmp);
         Ok(end)
@@ -801,7 +839,14 @@ fn arguments(
             }
         }
         Agent::Claude => {
-            for arg in ["-p", "--permission-mode", "auto", "--output-format", "json"] {
+            for arg in [
+                "-p",
+                "--permission-mode",
+                "auto",
+                "--output-format",
+                "stream-json",
+                "--verbose",
+            ] {
                 push(arg.as_ref());
             }
             if let Some(model) = option(&role.model) {
@@ -970,22 +1015,41 @@ struct Drain {
     done: Receiver<()>,
 }
 impl Drain {
-    fn start(mut pipe: impl Read + Send + 'static) -> Drain {
+    /// Item 116: hands each complete line, and a last one with no newline, to `events`.
+    fn start(
+        mut pipe: impl Read + Send + 'static,
+        events: Option<Arc<events::SessionEvents>>,
+    ) -> Drain {
         let buffer = Arc::new(Mutex::new(Vec::new()));
         let (sender, done) = mpsc::channel();
         let shared = Arc::clone(&buffer);
         std::thread::spawn(move || {
             let mut chunk = [0u8; 8192];
+            let mut pending: Vec<u8> = Vec::new();
             loop {
                 match pipe.read(&mut chunk) {
                     Ok(0) => break,
-                    Ok(n) => match shared.lock() {
-                        Ok(mut buffer) => buffer.extend_from_slice(&chunk[..n]),
-                        Err(_) => break,
-                    },
+                    Ok(n) => {
+                        match shared.lock() {
+                            Ok(mut buffer) => buffer.extend_from_slice(&chunk[..n]),
+                            Err(_) => break,
+                        }
+                        if let Some(events) = &events {
+                            let mut from = pending.len();
+                            pending.extend_from_slice(&chunk[..n]);
+                            while let Some(at) = pending[from..].iter().position(|b| *b == b'\n') {
+                                events.line(&pending[..from + at]);
+                                pending.drain(..=from + at);
+                                from = 0;
+                            }
+                        }
+                    }
                     Err(error) if error.kind() == ErrorKind::Interrupted => continue,
                     Err(_) => break,
                 }
+            }
+            if let Some(events) = events.filter(|_| !pending.is_empty()) {
+                events.line(&pending);
             }
             let _ = sender.send(());
         });
@@ -1004,8 +1068,11 @@ impl Drain {
     }
 }
 
-fn drain(pipe: Option<impl Read + Send + 'static>) -> Option<Drain> {
-    pipe.map(Drain::start)
+fn drain(
+    pipe: Option<impl Read + Send + 'static>,
+    events: Option<Arc<events::SessionEvents>>,
+) -> Option<Drain> {
+    pipe.map(|pipe| Drain::start(pipe, events))
 }
 
 /// The signal number of SIGKILL, the same on every POSIX system.
@@ -1064,10 +1131,15 @@ impl AgentCli {
     /// another signal, is never a timeout. Once the runner is stopped, it sends no kill and
     /// only reaps the leader. After its SIGKILL it sends SIGKILL again until the group is
     /// empty, for at most 3 s, unless the runner is stopped (item 047).
-    fn supervise(&self, mut child: Child, deadline: Option<Instant>) -> Session {
+    fn supervise(
+        &self,
+        mut child: Child,
+        deadline: Option<Instant>,
+        events: Option<Arc<events::SessionEvents>>,
+    ) -> Session {
         let pgid = child.id();
-        let stdout: Option<Drain> = drain(child.stdout.take());
-        let stderr: Option<Drain> = drain(child.stderr.take());
+        let stdout: Option<Drain> = drain(child.stdout.take(), events);
+        let stderr: Option<Drain> = drain(child.stderr.take(), None);
         let mut timed_out = false;
         let status = loop {
             match child.try_wait() {
@@ -1198,24 +1270,45 @@ fn read_codex(session: &Session, message: Option<&str>) -> SessionEnd {
     end
 }
 
+/// Item 116: the one line of a stream-json output that is an object of type `result`.
+fn stream_result(stdout: &str) -> Option<serde_json::Map<String, Value>> {
+    let mut results = stdout
+        .lines()
+        .filter_map(|line| match serde_json::from_str(line) {
+            Ok(Value::Object(object))
+                if object.get("type").and_then(Value::as_str) == Some("result") =>
+            {
+                Some(object)
+            }
+            _ => None,
+        });
+    let result = results.next()?;
+    results.next().is_none().then_some(result)
+}
+
 fn read_claude(session: &Session) -> SessionEnd {
     let end = base_end(session);
-    let result = match serde_json::from_str::<Value>(&session.stdout) {
-        Ok(Value::Object(result))
+    let parsed = serde_json::from_str::<Value>(&session.stdout);
+    let streamed = parsed
+        .as_ref()
+        .err()
+        .and_then(|_| stream_result(&session.stdout));
+    let result = match (parsed, streamed) {
+        (_, Some(result)) => result,
+        (Ok(Value::Object(result)), None)
             if result.get("type").and_then(Value::as_str) == Some("result") =>
         {
             result
         }
-        Ok(_) if session.timed_out => return end,
-        Err(_) if session.timed_out => return end,
-        Ok(_) => {
+        _ if session.timed_out => return end,
+        (Ok(_), None) => {
             return end.with_error(&unreadable(
                 Agent::Claude,
                 "standard output is not one JSON object of type result",
                 &session.stderr,
             ));
         }
-        Err(error) => {
+        (Err(error), None) => {
             return end.with_error(&unreadable(
                 Agent::Claude,
                 &format!("standard output is not one JSON object ({error})"),
@@ -1416,7 +1509,8 @@ fn draft_failed(detail: &str) -> ToolError {
 }
 
 impl DraftCli {
-    pub fn new(agents: AgentCli) -> DraftCli {
+    pub fn new(mut agents: AgentCli) -> DraftCli {
+        agents.draft = true;
         Self {
             agents: std::sync::Arc::new(agents),
             state: Mutex::new(DraftState::default()),

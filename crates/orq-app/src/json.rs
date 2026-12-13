@@ -106,7 +106,7 @@ fn row_json(row: &JournalRow) -> Value {
     }
 }
 
-fn item_status_json(folder: &Path, project: &str, item: &ItemStatus) -> Value {
+fn item_status_json(folder: &Path, project: &str, key: &str, item: &ItemStatus) -> Value {
     let item_lock = item.item_lock().map(|state| {
         let path = folder
             .join("items")
@@ -130,6 +130,7 @@ fn item_status_json(folder: &Path, project: &str, item: &ItemStatus) -> Value {
     });
     json!({
         "id": item.id(),
+        "display_id": format!("{key}-{}", item.id()),
         "areas": areas_json(item.areas()),
         "held_areas": item.held_areas().map(areas_json),
         "item_file_error": item.item_file_error(),
@@ -181,6 +182,7 @@ pub fn status_document(spec: &QueueSpec, view: &StatusView) -> Value {
                 .collect();
             json!({
                 "name": name,
+                "key": project.key(),
                 "path": project.path().display().to_string(),
                 "problem": project.problem(),
                 "card_gate": project.card_gate(),
@@ -203,7 +205,7 @@ pub fn status_document(spec: &QueueSpec, view: &StatusView) -> Value {
                 "items": project
                     .items()
                     .iter()
-                    .map(|item| item_status_json(&folder, name, item))
+                    .map(|item| item_status_json(&folder, name, project.key(), item))
                     .collect::<Vec<_>>(),
             })
         })

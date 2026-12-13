@@ -155,6 +155,32 @@ fn check(
             ));
         }
     }
+    let queue_projects: Vec<QueueProject> = projects
+        .iter()
+        .map(|p| {
+            let mut project = QueueProject::new(&p.name, p.wip).with_path(&p.path);
+            if p.card_gate {
+                project = project.with_card_gate();
+            }
+            match &p.key {
+                Some(key) => project.with_key(key),
+                None => project,
+            }
+        })
+        .collect();
+    for (i, a) in queue_projects.iter().enumerate() {
+        if let Some(b) = queue_projects[i + 1..].iter().find(|b| b.key() == a.key()) {
+            return Err(invalid(
+                f,
+                &format!(
+                    "projects.{} and projects.{} have one key, `{}`; each project needs its own, and a project with no key has its name in upper case",
+                    a.name(),
+                    b.name(),
+                    a.key()
+                ),
+            ));
+        }
+    }
     for project in &projects {
         for d in &project.folders {
             if let Some(p) = places.iter().find(|p| p.starts_with(d)) {
@@ -179,17 +205,6 @@ fn check(
     let flags = flags(f, tables.run, &projects)?;
     let entries = entries(f, tables.queue, &projects)?;
 
-    let queue_projects: Vec<QueueProject> = projects
-        .iter()
-        .map(|p| {
-            let project = QueueProject::new(&p.name, p.wip).with_path(&p.path);
-            if p.card_gate {
-                project.with_card_gate()
-            } else {
-                project
-            }
-        })
-        .collect();
     let flags: Vec<&str> = flags.iter().map(String::as_str).collect();
     Ok(QueueSpec::new(
         canonical,
@@ -281,6 +296,8 @@ struct Project {
     path: PathBuf,
     /// Item 052: `card_gate = true`.
     card_gate: bool,
+    /// Item 119: the configured `key`, of the form `is_key` checks.
+    key: Option<String>,
     /// The folders a queue file and a `--notify` program must stay out of, in order.
     folders: Vec<PathBuf>,
 }
@@ -296,6 +313,15 @@ fn is_name(name: &str, extra: u8) -> bool {
     (1..=40).contains(&name.len())
         && name.as_bytes().first().is_some_and(ok)
         && name.bytes().all(|b| ok(&b) || b == extra)
+}
+
+/// Item 119: 1 to 8 of A to Z and 0 to 9, starting with a letter.
+fn is_key(key: &str) -> bool {
+    (1..=8).contains(&key.len())
+        && key.as_bytes().first().is_some_and(u8::is_ascii_uppercase)
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
 }
 
 fn projects(f: &str, folder: &Path, table: &toml::Table) -> Result<Vec<Project>, Refusal> {
@@ -317,7 +343,7 @@ fn projects(f: &str, folder: &Path, table: &toml::Table) -> Result<Vec<Project>,
             f,
             project,
             &format!("projects.{name}"),
-            &["path", "wip", "card_gate"],
+            &["path", "wip", "card_gate", "key"],
         )?;
         let written = match project.get("path") {
             None => return Err(invalid(f, &format!("projects.{name} has no path"))),
@@ -356,6 +382,22 @@ fn projects(f: &str, folder: &Path, table: &toml::Table) -> Result<Vec<Project>,
                 ));
             }
         };
+        let key = match project.get("key") {
+            None => None,
+            Some(toml::Value::String(key)) if is_key(key) => Some(key.clone()),
+            Some(toml::Value::String(key)) => {
+                return Err(invalid(
+                    f,
+                    &format!(
+                        "projects.{name}.key `{}` is not 1 to 8 of A to Z and 0 to 9, starting with a letter",
+                        show(key)
+                    ),
+                ));
+            }
+            Some(_) => {
+                return Err(invalid(f, &format!("projects.{name}.key must be a string")));
+            }
+        };
         let dot_orq = with_orq(&path);
         let mut folders = vec![path.clone(), dot_orq.clone()];
         folders.extend(fs::canonicalize(&dot_orq).ok());
@@ -366,6 +408,7 @@ fn projects(f: &str, folder: &Path, table: &toml::Table) -> Result<Vec<Project>,
             wip,
             path,
             card_gate,
+            key,
             folders,
         });
     }

@@ -405,7 +405,7 @@ Criteria 1 to 5 are `#[test]` functions in `crates/orq-cli/tests/watch_snapshots
 2. `orq_watch_v1_finished_ok_matches_its_golden_file`: the three, `…gate_echo: ok` (4), `result: success` with `text` `The RED is committed.` (5) and `end(6, "ok")`, with no lock: `live` false, `next` `"6"`, the session `ended`. Fails at RED.
 3. `orq_watch_v1_dead_without_session_end_matches_its_golden_file`: the three alone, with no lock: `live` false, no `session_end`, `next` `"3"`, the session `unknown`. Fails at RED.
 4. `orq_watch_v1_no_run_matches_its_golden_file`: no queue folder at all: `events` `[]`, `next` `"0"`, `more` false, `live` false, `dropped_before` null, `sessions` `[]`; afterwards `queues/q.toml.orq` still does not exist. Fails at RED.
-5. `orq_watch_v1_paginated_matches_its_golden_file`: `1-red.jsonl` with `seq` 1, 2, 4 and 6 and `2-draft.jsonl` with the draft's `session_start` (3, model `null`, `draft session started: claude`) and a message (5), `--limit=3`: events 1, 2 and 3 (3 with `session` 2), `next` `"3"`, `more` true, `sessions` the red session 1 and the draft session 2 (model `null`), both `unknown`. Fails at RED.
+5. `orq_watch_v1_paginated_matches_its_golden_file`: `1-red.jsonl` with `seq` 1, 2, 4 and 6 and `2-draft.jsonl` with the draft's `session_start` (3, model `null`, `draft session started: claude`) and a message (5), `--limit=3`: events 1, 2 and 3 (3 with `session` 2), `next` `"3"`, `more` true, `sessions` the red session 1, `ended` (its `session_end` is `seq` 6, past this page: `sessions` is built from every kept event), and the draft session 2 (model `null`), `unknown`. Fails at RED.
 
 Criteria 6 to 17 and 19 are `#[test]` functions in `crates/orq-cli/tests/watch.rs` (a new file, `#![cfg(unix)]`).
 

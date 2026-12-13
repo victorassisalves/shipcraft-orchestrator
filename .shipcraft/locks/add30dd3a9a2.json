@@ -239,7 +239,7 @@
     "crates/orq-cli/tests/fixtures/json-v1/orq-watch-finished.json": "sha256:2cf262f11b3067ce5f83ccf93b2446368436e62118cf1a75c1302abfc452d8b8",
     "crates/orq-cli/tests/fixtures/json-v1/orq-watch-live.json": "sha256:702461701c32562c8c7ed7fb286401328330d6c24fe726cee508fc63d9ae73b6",
     "crates/orq-cli/tests/fixtures/json-v1/orq-watch-no-run.json": "sha256:53ec0075d957b6d1312f2dde3f3b5cbd5b3e5b5c6170bb36ab0f9f2cea0d196e",
-    "crates/orq-cli/tests/fixtures/json-v1/orq-watch-paged.json": "sha256:568e37234ca6ba92b74b7e81bebd8520d6b3c141b5ab89c43b2a136e3c6dfb58",
+    "crates/orq-cli/tests/fixtures/json-v1/orq-watch-paged.json": "sha256:83b75e1e5132db6e7ba64f55fdd22803b919729f0473c469f27177f2cf3ef8fa",
     "crates/orq-cli/tests/fixtures/lock-closed.json": "sha256:93cf2c3cad520eaff30a9818e0a95344403b7ed631440fe6083f1ed095247373",
     "crates/orq-cli/tests/fixtures/lock-open.json": "sha256:af51bb16b2677f9ecf6d4922a9e3e4dc8c9051c6b47b2bc910192b9fec0895ef",
     "crates/orq-cli/tests/fixtures/lock-redone.json": "sha256:92dbc7607d664fbafce2b92eaf498a73bc28021d791202067c2c25fa5b15d996",
@@ -1952,5 +1952,5 @@
   "kind": "feature",
   "reported_at": null,
   "fixes_release": null,
-  "seal": "c179695ebf49e0bb7cf6ceeccfe5b4f921486f4da943fd83091f848124c7238a"
+  "seal": "fac974d825176b49d60a6a6671c0675ddff6b654358b5fbfd48f51f1b9fcb7af"
 }

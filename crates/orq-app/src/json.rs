@@ -593,3 +593,17 @@ fn outside_waits_json(numbers: &Numbers) -> Option<Value> {
         "items": items,
     }))
 }
+
+/// Item 117: the `orq-watch` v1 document of `page`.
+pub fn watch_document(page: &crate::watch::WatchPage) -> Value {
+    json!({
+        "schema": orq_core::WATCH_SCHEMA,
+        "version": orq_core::WATCH_VERSION,
+        "events": page.events,
+        "next": page.next,
+        "more": page.more,
+        "live": page.live,
+        "dropped_before": page.dropped_before,
+        "sessions": page.sessions,
+    })
+}

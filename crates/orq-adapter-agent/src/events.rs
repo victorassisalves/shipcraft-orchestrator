@@ -579,3 +579,219 @@ fn tool_summary(block: &Value) -> String {
         None => name.to_owned(),
     }
 }
+
+/// Item 117: the most bytes the reader reads of one events file (L5).
+const READ_CAP: u64 = 4 * EVENTS_CAP as u64;
+
+/// Item 117: a session of an item's kept events, as [`ItemEvents::read`] returns it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SessionSeen {
+    /// The `<n>` of its file `<n>-<role>.jsonl`.
+    pub session: u64,
+    /// The `role`, `agent` and `model` of its first kept event.
+    pub role: String,
+    pub agent: String,
+    pub model: Option<String>,
+    /// The `at` of its first kept event.
+    pub first_at: String,
+    /// Its `session_end` is among the kept events.
+    pub ended: bool,
+}
+
+/// Item 117: a page of an item's kept events, as [`ItemEvents::read`] returns it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EventPage {
+    /// Each event as its line holds it, with only the keys of the event shape, and `session`,
+    /// the `<n>` of the file it was read from.
+    pub events: Vec<Value>,
+    /// Kept events follow the last one of `events`.
+    pub more: bool,
+    /// The first event's `seq` when the events between the cursor and it are no longer kept.
+    pub dropped_before: Option<u64>,
+    /// The cursor the page was read after: `after`, or 0 when `after` is past the highest
+    /// kept `seq` (the item's history started again).
+    pub after: u64,
+    /// Every session of the kept events the page was read from, by `session`, whatever the
+    /// page holds.
+    pub sessions: Vec<SessionSeen>,
+}
+
+fn unreadable(detail: String) -> orq_core::ToolError {
+    orq_core::ToolError::Failed {
+        what: "item events".into(),
+        detail,
+    }
+}
+
+/// Item 117 choice 10: the kept form of one line, without `session`; `None` when skipped.
+fn kept_line(line: &[u8]) -> Option<(u64, Map<String, Value>)> {
+    let Ok(Value::Object(object)) = serde_json::from_slice::<Value>(line) else {
+        return None;
+    };
+    let seq = object
+        .get("seq")
+        .and_then(Value::as_u64)
+        .filter(|s| *s >= 1)?;
+    let mut kept = Map::new();
+    for key in ["at", "role", "agent", "kind", "summary"] {
+        kept.insert(
+            key.into(),
+            object.get(key).filter(|v| v.is_string())?.clone(),
+        );
+    }
+    kept.insert("seq".into(), seq.into());
+    kept.insert(
+        "truncated".into(),
+        object.get("truncated").filter(|v| v.is_boolean())?.clone(),
+    );
+    kept.insert(
+        "model".into(),
+        object
+            .get("model")
+            .filter(|v| v.is_string() || v.is_null())?
+            .clone(),
+    );
+    for key in ["text", "result"] {
+        match object.get(key) {
+            None => {}
+            Some(value @ Value::String(_)) => {
+                kept.insert(key.into(), value.clone());
+            }
+            Some(_) => return None,
+        }
+    }
+    Some((seq, kept))
+}
+
+impl ItemEvents {
+    /// Item 117: the item's folder checked as choice 11 says; `None` when it is missing.
+    fn listing(&self) -> Result<Option<fs::ReadDir>, orq_core::ToolError> {
+        let key = &self.key;
+        if key.is_empty() || key.contains(['/', '\\']) || key.starts_with('.') {
+            return Ok(None);
+        }
+        let dir = self.dir();
+        for path in [self.folder.join("events"), dir.clone()] {
+            let shown = path.display();
+            match fs::symlink_metadata(&path) {
+                Ok(meta) if meta.file_type().is_symlink() => {
+                    return Err(unreadable(format!("{shown} is a symlink")));
+                }
+                Ok(meta) if !meta.is_dir() => {
+                    return Err(unreadable(format!("{shown} is not a folder")));
+                }
+                Ok(_) => {}
+                Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+                Err(e) => return Err(unreadable(format!("cannot read {shown}: {e}"))),
+            }
+        }
+        match fs::read_dir(&dir) {
+            Ok(entries) => Ok(Some(entries)),
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(unreadable(format!("cannot list {}: {e}", dir.display()))),
+        }
+    }
+
+    /// Item 117: one scan of the item's kept events by `seq`, each with its file's `<n>`;
+    /// the first line of a `seq` in `<n>` order, then line order, wins.
+    fn scan(&self) -> Result<std::collections::BTreeMap<u64, (u64, Value)>, orq_core::ToolError> {
+        let mut found = std::collections::BTreeMap::new();
+        let Some(entries) = self.listing()? else {
+            return Ok(found);
+        };
+        let mut names: Vec<(u64, String)> = entries
+            .flatten()
+            .filter_map(|e| e.file_name().into_string().ok())
+            .filter_map(|name| session_number(&name, false).map(|n| (n, name)))
+            .collect();
+        names.sort();
+        let dir = self.dir();
+        for (n, name) in names {
+            let Ok(file) = links::open(OpenOptions::new().read(true), &dir, &name, FLAGS) else {
+                continue;
+            };
+            let mut bytes = Vec::new();
+            if !file.metadata().is_ok_and(|m| m.is_file())
+                || file.take(READ_CAP).read_to_end(&mut bytes).is_err()
+            {
+                continue;
+            }
+            // The text after the last newline is a line still being written.
+            let whole = bytes
+                .iter()
+                .rposition(|b| *b == b'\n')
+                .map_or(&bytes[..0], |end| &bytes[..end]);
+            for line in whole.split(|b| *b == b'\n') {
+                if let Some((seq, mut kept)) = kept_line(line) {
+                    found.entry(seq).or_insert_with(|| {
+                        kept.insert("session".into(), n.into());
+                        (n, Value::Object(kept))
+                    });
+                }
+            }
+        }
+        Ok(found)
+    }
+
+    /// Item 117: the kept events with `seq` above `after`, at most `limit` (1 or more), in
+    /// `seq` order and with no gap inside the page (choice 6 of item 117), and the sessions
+    /// they show. Missing folders give no events; a linked or unlistable folder is an error.
+    pub fn read(&self, after: u64, limit: usize) -> Result<EventPage, orq_core::ToolError> {
+        // Choice 7: only the events up to the first scan's highest `seq`, from the second.
+        let highest = self.scan()?.keys().next_back().copied().unwrap_or(0);
+        let kept: Vec<(u64, u64, Value)> = self
+            .scan()?
+            .into_iter()
+            .take_while(|(seq, _)| *seq <= highest)
+            .map(|(seq, (n, event))| (seq, n, event))
+            .collect();
+        let after = if after > highest { 0 } else { after };
+        let mut sessions: Vec<SessionSeen> = Vec::new();
+        for (_, n, event) in &kept {
+            let text = |key: &str| event.get(key).and_then(Value::as_str).unwrap_or("");
+            let ended = text("kind") == "session_end";
+            match sessions.iter_mut().find(|s| s.session == *n) {
+                Some(seen) => seen.ended |= ended,
+                None => sessions.push(SessionSeen {
+                    session: *n,
+                    role: text("role").into(),
+                    agent: text("agent").into(),
+                    model: event
+                        .get("model")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
+                    first_at: text("at").into(),
+                    ended,
+                }),
+            }
+        }
+        sessions.sort_by_key(|s| s.session);
+        let mut rest = kept
+            .into_iter()
+            .filter(|(seq, _, _)| *seq > after)
+            .peekable();
+        let dropped_before = rest
+            .peek()
+            .map(|(seq, _, _)| *seq)
+            .filter(|seq| *seq > after + 1);
+        let mut events = Vec::new();
+        let mut last = None;
+        while let Some((seq, _, _)) = rest.peek() {
+            let joins = last.is_none_or(|last: u64| *seq == last + 1);
+            if events.len() >= limit.max(1) || !joins {
+                break;
+            }
+            last = Some(*seq);
+            if let Some((_, _, event)) = rest.next() {
+                events.push(event);
+            }
+        }
+        Ok(EventPage {
+            events,
+            more: rest.peek().is_some(),
+            dropped_before,
+            after,
+            sessions,
+        })
+    }
+}

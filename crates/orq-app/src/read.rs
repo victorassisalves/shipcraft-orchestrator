@@ -35,7 +35,7 @@ pub struct Answered {
 }
 
 /// The queue file read of `status`, `pending` and `answer`, refused as `orq` refuses it.
-fn read_queue(file: &Path) -> Result<QueueSpec, Refusal> {
+pub(crate) fn read_queue(file: &Path) -> Result<QueueSpec, Refusal> {
     QueueFile::new()
         .read(file)
         .map_err(|refused| refused.refusal().clone())

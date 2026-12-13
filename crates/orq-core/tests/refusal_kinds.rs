@@ -20,8 +20,10 @@ fn every_kind_has_its_frozen_name() {
         code::ANSWER_ID_UNKNOWN,
         code::ANSWER_CHOICE_NOT_TAKEN,
         code::COMMAND_DEADLINE,
+        code::WATCH_PROJECT_UNKNOWN,
+        code::EVENTS_UNREADABLE,
     ];
-    assert_eq!(RefusalCode::ALL.len(), 16);
+    assert_eq!(RefusalCode::ALL.len(), 18);
     assert_eq!(
         RefusalCode::ALL
             .iter()

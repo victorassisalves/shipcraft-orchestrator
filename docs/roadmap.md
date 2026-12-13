@@ -124,3 +124,4 @@ No fixed text in screens; message catalogs per language; a lint rule refuses fix
 - Evaluation set of 20 to 50 delivered items for models, briefs and skills
 - Remote access with authentication
 - Hands-off as a source of tasks
+- STUDY-001: a database (SQLite) for the state, a study with no code and not a queue item. It measures build cost and binary size on the three operating systems, WAL on WSL and synced folders, concurrent run writers, all-or-nothing writes, migration from the journal, agents that grep the state, and restore. It starts when the history reaches tens of thousands of lines, several facts must be written all-or-nothing, or the state is shared across machines (ADR-017)

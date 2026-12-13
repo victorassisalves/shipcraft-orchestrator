@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.46.0](https://github.com/victorassisalves/shipmaster/compare/shipcraft-orchestrator-v0.45.0...shipcraft-orchestrator-v0.46.0) (2026-12-13)
+
+
+### Features
+
+* item 122, Codex sessions stream their events, and old event files are removed ([#160](https://github.com/victorassisalves/shipmaster/issues/160)) ([1616b57](https://github.com/victorassisalves/shipmaster/commit/1616b57f6fa4f20340ce6dcb915d80aec636fc8f))
+
 ## [0.45.0](https://github.com/victorassisalves/shipmaster/compare/shipcraft-orchestrator-v0.44.0...shipcraft-orchestrator-v0.45.0) (2026-12-13)
 
 

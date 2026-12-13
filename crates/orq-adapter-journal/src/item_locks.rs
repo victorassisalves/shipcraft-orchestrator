@@ -55,13 +55,43 @@ impl ItemLockFiles {
             std::process::id(),
             step.name()
         );
-        let written = orq_platform::open(
+        // Item 101: a folder at the temp file is refused; any other file that is not a
+        // regular one (a FIFO, a socket, a device, a link) is a leftover and is removed.
+        let not_regular = || {
+            step_failed(format!(
+                "cannot write {}: {} is not a regular file",
+                path.display(),
+                tmp.display()
+            ))
+        };
+        match fs::symlink_metadata(&tmp) {
+            Ok(meta) if meta.is_dir() => return Err(not_regular()),
+            Ok(meta) if !meta.is_file() => {
+                fs::remove_file(&tmp).map_err(|e| {
+                    step_failed(format!(
+                        "cannot write {}: cannot remove {}: {e}",
+                        path.display(),
+                        tmp.display()
+                    ))
+                })?;
+            }
+            _ => {}
+        }
+        let file = orq_platform::open(
             OpenOptions::new().write(true).create(true).truncate(true),
             &tmp,
-            crate::NO_FOLLOW,
+            crate::NO_FOLLOW_NO_WAIT,
         )
-        .and_then(|mut file| file.write_all(line.as_bytes()))
-        .and_then(|()| fs::rename(&tmp, &path));
+        .map_err(|e| {
+            let _ = fs::remove_file(&tmp);
+            step_failed(format!("cannot write {}: {e}", path.display()))
+        })?;
+        if !file.metadata().is_ok_and(|meta| meta.file_type().is_file()) {
+            return Err(not_regular());
+        }
+        let written = (&file)
+            .write_all(line.as_bytes())
+            .and_then(|()| fs::rename(&tmp, &path));
         written.map_err(|e| {
             let _ = fs::remove_file(&tmp);
             step_failed(format!("cannot write {}: {e}", path.display()))
@@ -232,8 +262,12 @@ impl ItemLocks for ItemLockFiles {
     fn step(&self, project: &str, id: &str, holder: &ItemHolder) -> Option<RunStep> {
         self.path(project, id).ok()?;
         let path = self.steps().join(format!("{project}-{id}.step"));
-        let file =
-            orq_platform::open(OpenOptions::new().read(true), &path, crate::NO_FOLLOW).ok()?;
+        let file = orq_platform::open(
+            OpenOptions::new().read(true),
+            &path,
+            crate::NO_FOLLOW_NO_WAIT,
+        )
+        .ok()?;
         if !file.metadata().ok()?.file_type().is_file() {
             return None;
         }

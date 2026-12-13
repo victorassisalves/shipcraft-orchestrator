@@ -3,9 +3,13 @@
 //! group; on a deadline or a cancel the runner stops the child itself (SIGTERM through
 //! [`crate::signal_process`], then `Child::kill` after a grace), never a group, and never a
 //! child it has already reaped (ADR-011's command runner amendment).
+//! Item 101: the stop reaches the child's descendants too, found in [`crate::process_table`]
+//! while the child still holds them, whatever their group. Each output keeps its first and
+//! last [`OUTPUT_KEEP`] bytes, with [`cut_marker`] in place of the bytes read and dropped.
 
-use crate::{GroupSignal, signal_process};
+use crate::{GroupSignal, ProcessRow, process_table, signal_process};
 use std::{
+    collections::{HashSet, VecDeque},
     io::{self, Read, Write},
     process::{Child, ChildStderr, ChildStdout, Command, ExitStatus, Output, Stdio},
     sync::{
@@ -15,6 +19,16 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+
+/// Item 101: each output keeps at most its first and its last 8 MiB; the bytes between are
+/// read and dropped, and [`cut_marker`] stands in their place.
+pub const OUTPUT_KEEP: usize = 8 * 1024 * 1024;
+
+/// Item 101: what stands between the kept head and tail of an output that lost `cut` bytes:
+/// `"\n[orq: <cut> bytes cut]\n"`.
+pub fn cut_marker(cut: u64) -> String {
+    format!("\n[orq: {cut} bytes cut]\n")
+}
 
 /// 5 minutes.
 pub const SHORT_DEADLINE: Duration = Duration::from_secs(5 * 60);
@@ -27,6 +41,8 @@ const POLL: Duration = Duration::from_millis(10);
 const TERM_GRACE: Duration = Duration::from_secs(3);
 /// How long the pipes' threads have to finish once the child is stopped.
 const PIPE_GRACE: Duration = Duration::from_secs(2);
+/// How often the stop reads the process table while a descendant is left.
+const TABLE_POLL: Duration = Duration::from_millis(100);
 
 #[derive(Clone, Copy, Debug)]
 pub struct Limits<'a> {
@@ -43,15 +59,52 @@ pub enum Ended {
     Cancelled,
 }
 
+/// Item 101: an output's first [`OUTPUT_KEEP`] bytes, its last ones, and how many between
+/// were dropped. Once taken, it keeps nothing more.
+#[derive(Default)]
+struct Kept {
+    head: Vec<u8>,
+    tail: VecDeque<u8>,
+    cut: u64,
+    taken: bool,
+}
+
+impl Kept {
+    fn push(&mut self, mut chunk: &[u8]) {
+        if self.taken {
+            return;
+        }
+        let room = OUTPUT_KEEP.saturating_sub(self.head.len()).min(chunk.len());
+        self.head.extend_from_slice(&chunk[..room]);
+        chunk = &chunk[room..];
+        self.tail.extend(chunk);
+        let over = self.tail.len().saturating_sub(OUTPUT_KEEP);
+        if over > 0 {
+            self.tail.drain(..over);
+            self.cut += over as u64;
+        }
+    }
+
+    fn take(&mut self) -> Vec<u8> {
+        self.taken = true;
+        let mut bytes = std::mem::take(&mut self.head);
+        if self.cut > 0 {
+            bytes.extend_from_slice(cut_marker(self.cut).as_bytes());
+        }
+        bytes.extend(std::mem::take(&mut self.tail));
+        bytes
+    }
+}
+
 /// One pipe read to its end on its own thread; the bytes so far stay readable.
 struct Pipe {
-    bytes: Arc<Mutex<Vec<u8>>>,
+    bytes: Arc<Mutex<Kept>>,
     done: Arc<AtomicBool>,
 }
 
 impl Pipe {
     fn read<R: Read + Send + 'static>(source: Option<R>) -> Pipe {
-        let bytes = Arc::new(Mutex::new(Vec::new()));
+        let bytes = Arc::new(Mutex::new(Kept::default()));
         let done = Arc::new(AtomicBool::new(false));
         match source {
             None => done.store(true, Ordering::SeqCst),
@@ -65,7 +118,7 @@ impl Pipe {
                             Ok(n) => into
                                 .lock()
                                 .unwrap_or_else(PoisonError::into_inner)
-                                .extend_from_slice(&chunk[..n]),
+                                .push(&chunk[..n]),
                             Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
                             Err(_) => break,
                         }
@@ -82,7 +135,10 @@ impl Pipe {
     }
 
     fn take(&self) -> Vec<u8> {
-        std::mem::take(&mut *self.bytes.lock().unwrap_or_else(PoisonError::into_inner))
+        self.bytes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
     }
 }
 
@@ -132,6 +188,7 @@ pub fn run(command: &mut Command, input: Option<&[u8]>, limits: Limits<'_>) -> i
                 Ok(found) => status = found,
                 Err(e) => {
                     stop(&mut child, false, &stdout, &stderr);
+                    drop((stdout.take(), stderr.take()));
                     return Err(e);
                 }
             }
@@ -153,6 +210,9 @@ pub fn run(command: &mut Command, input: Option<&[u8]>, limits: Limits<'_>) -> i
         }
         if cancelled(limits.cancel) {
             stop(&mut child, status.is_some(), &stdout, &stderr);
+            // A reader left behind on a pipe a process out of reach holds keeps nothing
+            // more, and what it kept so far is freed now (item 101, choice 10).
+            drop((stdout.take(), stderr.take()));
             return Ok(Ended::Cancelled);
         }
         if passed {
@@ -166,26 +226,58 @@ pub fn run(command: &mut Command, input: Option<&[u8]>, limits: Limits<'_>) -> i
     }
 }
 
-/// Stops the child: SIGTERM, up to [`TERM_GRACE`] for it to exit, then `Child::kill`. A
-/// child already reaped gets nothing, since its pid may name another process by now. Then
-/// up to [`PIPE_GRACE`] for the pipes' threads; one still blocked on a pipe a grandchild
-/// holds is left behind.
+/// Stops the child and its descendants (item 101): the process table is read once, then
+/// SIGTERM to the child and to each descendant, up to [`TERM_GRACE`] for the child to exit
+/// and every descendant to be gone, then `Child::kill` and SIGKILL to what still runs and
+/// to the descendants it has by then. A child already reaped gets nothing, nor do the
+/// processes it left, since its pid may name another process by now. Then up to
+/// [`PIPE_GRACE`] for the pipes' threads; one still blocked on a pipe a process out of
+/// reach holds is left behind.
 fn stop(child: &mut Child, reaped: bool, stdout: &Pipe, stderr: &Pipe) {
     if !reaped {
-        let _ = signal_process(GroupSignal::Term, child.id());
+        let pid = child.id();
+        let mut left = process_table()
+            .map(|table| descendants(&table, &[pid]))
+            .unwrap_or_default();
+        let _ = signal_process(GroupSignal::Term, pid);
+        for found in &left {
+            let _ = signal_process(GroupSignal::Term, found.pid);
+        }
         let until = Instant::now() + TERM_GRACE;
         let mut exited = false;
+        let mut read_at = Instant::now();
         while Instant::now() < until {
-            match child.try_wait() {
-                Ok(Some(_)) | Err(_) => {
-                    exited = true;
-                    break;
+            if !exited {
+                match child.try_wait() {
+                    Ok(Some(_)) | Err(_) => exited = true,
+                    Ok(None) => {}
                 }
-                Ok(None) => thread::sleep(POLL),
             }
+            if !left.is_empty() && read_at.elapsed() >= TABLE_POLL {
+                read_at = Instant::now();
+                if let Ok(table) = process_table() {
+                    left.retain(|found| running(&table, found));
+                }
+            }
+            if exited && left.is_empty() {
+                break;
+            }
+            thread::sleep(POLL);
         }
-        if !exited {
-            let _ = child.kill();
+        if !exited || !left.is_empty() {
+            let table = process_table().unwrap_or_default();
+            left.retain(|found| running(&table, found));
+            let mut roots: Vec<u32> = left.iter().map(|found| found.pid).collect();
+            if !exited {
+                roots.push(pid);
+                let _ = child.kill();
+            }
+            let mut killed = HashSet::new();
+            for found in left.iter().chain(&descendants(&table, &roots)) {
+                if killed.insert(found.pid) {
+                    let _ = signal_process(GroupSignal::Kill, found.pid);
+                }
+            }
         }
         let _ = child.wait();
     }
@@ -193,6 +285,30 @@ fn stop(child: &mut Child, reaped: bool, stdout: &Pipe, stderr: &Pipe) {
     while !(stdout.done() && stderr.done()) && Instant::now() < until {
         thread::sleep(POLL);
     }
+}
+
+/// Every process of `table` whose parent chain reaches one of `roots`, the roots left out;
+/// zombies are left out and not walked through.
+fn descendants(table: &[ProcessRow], roots: &[u32]) -> Vec<ProcessRow> {
+    let mut seen: HashSet<u32> = roots.iter().copied().collect();
+    let mut queue: VecDeque<u32> = roots.iter().copied().collect();
+    let mut found = Vec::new();
+    while let Some(parent) = queue.pop_front() {
+        for row in table {
+            if row.parent == parent && !row.zombie && seen.insert(row.pid) {
+                queue.push_back(row.pid);
+                found.push(row.clone());
+            }
+        }
+    }
+    found
+}
+
+/// Whether `found` still runs in `table`: its pid, not a zombie, started within 1 s of it.
+fn running(table: &[ProcessRow], found: &ProcessRow) -> bool {
+    table
+        .iter()
+        .any(|row| row.pid == found.pid && !row.zombie && row.started.abs_diff(found.started) <= 1)
 }
 
 /// `timed out after <seconds> s`, then `: ` and the last line of stderr that is not blank

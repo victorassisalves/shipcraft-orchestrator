@@ -885,6 +885,12 @@ const NO_FOLLOW: OpenFlags = OpenFlags {
     non_blocking: false,
 };
 
+/// Item 101: [`NO_FOLLOW`] with an open that never waits, on a FIFO for example.
+const NO_FOLLOW_NO_WAIT: OpenFlags = OpenFlags {
+    non_blocking: true,
+    ..NO_FOLLOW
+};
+
 mod slots;
 pub use slots::SlotFiles;
 

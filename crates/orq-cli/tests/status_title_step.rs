@@ -92,7 +92,7 @@ fn a_held_lock_shows_the_step_its_holder_recorded() {
         .as_array()
         .unwrap()
         .iter()
-        .find(|e| e["project"] == "p1" && e["id"] == "901")
+        .find(|e| e["project"] == "p1" && e["item"] == "901")
         .unwrap();
     assert_eq!(entry["state"], "running");
 }

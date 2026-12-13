@@ -317,7 +317,7 @@
     "crates/orq-cli/tests/status_held_locks.rs": "sha256:604baa96437b01e2736c69d81efe47b6956ddb57aa21517c10c9025717978c04",
     "crates/orq-cli/tests/status_merged.rs": "sha256:5213ad497a5ab239d305b5e7165d3a59f12d20b0d6accd8bd779bfd67639ab74",
     "crates/orq-cli/tests/status_stale_base.rs": "sha256:fbb16aa76a433f5065107d0e90b31fc42cea53d7a709c0c7adc627cad0e5d439",
-    "crates/orq-cli/tests/status_title_step.rs": "sha256:f723b9a862000f614840c150ae97971c6e92d6db75025e1b0f59fd43e120e3b0",
+    "crates/orq-cli/tests/status_title_step.rs": "sha256:d37a3cb87e1767f0cf934bb17b116a2ac5a0e3dfb6a1cefaa705fe3b6ac82f30",
     "crates/orq-core/tests/cancelled_run.rs": "sha256:77431e41aa99d3a580bbb6e23b3c8d048c1f8b56fee9f42120207a8386178923",
     "crates/orq-core/tests/card_refusal.rs": "sha256:92411c1f688d44f5118fa463d7dc10891c7e53264734ae6e6793d2ba19982a87",
     "crates/orq-core/tests/card_types.rs": "sha256:a0b9932d05b1427ddfaab351a4e3ba4e4359c1c16cea7bf1ba612087eee93c03",
@@ -1816,5 +1816,5 @@
   "kind": "feature",
   "reported_at": null,
   "fixes_release": null,
-  "seal": "b477f852b0196d6f6e16a9c2998cba464b2a05145d80639fa0b8d56135894b34"
+  "seal": "770414419bf9cab167eb639f4186a2f98a14320454405228777911a0097bf850"
 }

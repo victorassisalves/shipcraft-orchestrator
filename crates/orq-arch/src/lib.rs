@@ -481,7 +481,8 @@ pub fn app_re_export_violations(sources: &[(&str, &str)]) -> Vec<String> {
     let mut found = Vec::new();
     for (path, text) in sources {
         let code = code_text(text);
-        let (uses, aliases) = file_uses(&code);
+        let (uses, crates) = file_uses(&code);
+        let aliases: BTreeSet<String> = crates.into_keys().collect();
         let forbidden: BTreeSet<String> = uses
             .iter()
             .flat_map(|(_, _, bindings)| bindings)
@@ -549,7 +550,12 @@ pub fn app_adapter_type_violations(sources: &[(&str, &str)]) -> Vec<String> {
     let mut found = Vec::new();
     for (path, text) in sources {
         let code = code_text(text);
-        let (uses, aliases) = file_uses(&code);
+        let (uses, crates) = file_uses(&code);
+        let aliases: BTreeSet<String> = crates
+            .into_iter()
+            .filter(|(_, real)| real.starts_with("orq_adapter_"))
+            .map(|(alias, _)| alias)
+            .collect();
         let locals: BTreeSet<String> = uses
             .iter()
             .flat_map(|(_, _, bindings)| bindings)
@@ -759,19 +765,37 @@ fn unraw(name: &str) -> &str {
 
 /// The `use` statements of `code` (position, bare `pub`, bindings), each path whose first
 /// segment is a crate alias (`use orq_adapter_notify as notify;`) resolved to the crate's real
-/// name, and the set of those aliases (without a raw prefix).
-fn file_uses(code: &str) -> (Vec<UseStatement>, BTreeSet<String>) {
+/// name, and those aliases (without a raw prefix), each with its crate. An alias resolves
+/// through a chain of aliases (`use git as git2; use orq_adapter_git as git;`) in any line
+/// order; a chain that loops or ends outside the core and adapter crates names no crate.
+fn file_uses(code: &str) -> (Vec<UseStatement>, BTreeMap<String, String>) {
     let mut uses: Vec<UseStatement> = use_trees(code)
         .into_iter()
         .map(|(at, public, tree)| (at, public, use_bindings(tree)))
         .collect();
-    let crates: BTreeMap<String, String> = uses
+    let links: BTreeMap<String, String> = uses
         .iter()
         .flat_map(|(_, _, bindings)| bindings)
-        .filter(|binding| !binding.path.contains("::") && (binding.core() || binding.adapter()))
+        .filter(|binding| !binding.path.contains("::"))
         .filter_map(|binding| {
             let local = unraw(binding.local.as_deref()?);
-            (local != binding.path).then(|| (local.to_owned(), binding.path.clone()))
+            let target = unraw(&binding.path);
+            (local != target).then(|| (local.to_owned(), target.to_owned()))
+        })
+        .collect();
+    let crates: BTreeMap<String, String> = links
+        .keys()
+        .filter_map(|alias| {
+            let mut seen = BTreeSet::from([alias.as_str()]);
+            let mut name = links[alias].as_str();
+            while let Some(next) = links.get(name) {
+                if !seen.insert(name) {
+                    return None;
+                }
+                name = next;
+            }
+            (name == "orq_core" || name.starts_with("orq_adapter_"))
+                .then(|| (alias.clone(), name.to_owned()))
         })
         .collect();
     for binding in uses.iter_mut().flat_map(|(_, _, bindings)| bindings) {
@@ -780,7 +804,7 @@ fn file_uses(code: &str) -> (Vec<UseStatement>, BTreeSet<String>) {
             binding.path = format!("{real}{}", &binding.path[binding.first().len()..]);
         }
     }
-    (uses, crates.into_keys().collect())
+    (uses, crates)
 }
 
 fn tree_bindings(prefix: &str, tree: &str, bindings: &mut Vec<Binding>) {

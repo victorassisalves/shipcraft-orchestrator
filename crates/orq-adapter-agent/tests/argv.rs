@@ -144,7 +144,8 @@ fn bare_claude_argv_uses_auto_and_no_model_defaults() {
                 "--permission-mode",
                 "auto",
                 "--output-format",
-                "json",
+                "stream-json",
+                "--verbose",
                 "--setting-sources",
                 "project",
                 "--strict-mcp-config",
@@ -168,7 +169,14 @@ fn claude_full_and_independent_options_use_exact_argv() {
         (None, Some(" high "), vec!["--effort", " high "]),
     ] {
         let case = Case::new("claude-options");
-        let mut expected = vec!["-p", "--permission-mode", "auto", "--output-format", "json"];
+        let mut expected = vec![
+            "-p",
+            "--permission-mode",
+            "auto",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+        ];
         expected.extend(options);
         expected.extend([
             "--setting-sources",

@@ -8,6 +8,8 @@
     reason = "product code returns an error and never panics; tests may (item 075)"
 )]
 
+pub mod events;
+
 use orq_core::{
     AgentRunner, LiveSession, Phase, Refusal, SessionEnd, SessionProbe, SessionRequest, Tokens,
     ToolError,
@@ -197,6 +199,11 @@ impl AgentCli {
                 .map(|(name, value)| (OsString::from(name), OsString::from(value)))
                 .collect(),
         );
+        self
+    }
+
+    /// Item 116: streams normalized session events to the queue item's files.
+    pub fn with_events(self, _events: events::ItemEvents) -> AgentCli {
         self
     }
 

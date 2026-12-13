@@ -494,3 +494,57 @@ fn a_failed_check_without_a_log_beside_one_with_a_log_is_refused() {
     no_log_call(&c);
     assert!(!c.project.join(".git/orq/github-ci-4242.log").exists());
 }
+
+#[test]
+fn a_failed_status_beside_a_failed_actions_run_is_refused() {
+    let c = Case::new("github-mixed-status-missing-log");
+    prepare(
+        &c,
+        "ci = \"github\"\nsuite_checks = [\"status-only\", \"suite\"]",
+        None,
+    );
+    let gh = c.root.join("bin/gh");
+    let script = fs::read_to_string(&gh).unwrap().replace(
+        "case \"$2\" in",
+        "case \"$2\" in\n *'check_name=status-only&'*) printf '%s' '{\"total_count\":0,\"check_runs\":[]}'; exit 0 ;;",
+    );
+    fs::write(gh, script).unwrap();
+    failed_first(&c, Some("success"));
+    let mut status: Value = serde_json::from_str(&read(&c, "status.json.1")).unwrap();
+    status["statuses"].as_array_mut().unwrap().push(json!({
+        "context": "status-only",
+        "state": "failure",
+        "description": "external CI failed"
+    }));
+    status["total_count"] = json!(2);
+    put(&c, "status.json.1", &status.to_string());
+    pr(&c, 2, None);
+    statuses(&c, 2, Some("success"), true, RECHECK_DESC);
+    checks(&c, 2, &[("completed", Some("success"))], CHECK_URL);
+
+    let out = invoke(&c);
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "stdout: {}\nstderr: {}",
+        text(&out.stdout),
+        text(&out.stderr)
+    );
+    let g = read(&c, "g1").trim_end().to_owned();
+    let mut p = prefix(&g, true);
+    quoted(&mut p, SUITE_REFUSAL);
+    p.push(format!(
+        "orq: ci failed at {g}: GitHub check status-only, suite failed (round 1 of 2)"
+    ));
+    assert_eq!(text(&out.stdout), lines(&p));
+    assert_eq!(
+        text(&out.stderr),
+        format!(
+            "orq refused: no GitHub CI log at {g}\nWhy: GitHub check status-only, suite failed at {g}, and a failed check names no GitHub Actions run\n{}",
+            log_next()
+        )
+    );
+    no_fix(&c);
+    no_log_call(&c);
+    assert!(!c.project.join(".git/orq/github-ci-4242.log").exists());
+}

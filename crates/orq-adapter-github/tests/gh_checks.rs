@@ -230,3 +230,43 @@ fn failed_log_never_writes_through_a_symlink() {
         assert_eq!(fs::read_to_string(&target).unwrap(), "keep\n");
     }
 }
+
+#[test]
+fn failed_log_cuts_a_long_non_ascii_log_at_a_line_start() {
+    let c = Case::new("checks-log-non-ascii-tail");
+    let line = format!("x{}\n", "é".repeat(49));
+    let stdout = format!("{}last line\n", line.repeat(GITHUB_LOG_BYTES / 100 + 10));
+    // 8,388,608 / 100 = 83,886; total = 8,389,610, so cut = 1,002.
+    // Offset 2 in a 100-byte line is inside its first é (bytes 1 and 2).
+    assert!(!stdout.is_char_boundary(stdout.len() - GITHUB_LOG_BYTES));
+    let gh = cli(&c, &stdout, "", 0);
+    let root = c.root.join("git dir");
+    gh.failed_log(4242, &root, "orq/github-ci-4242.log")
+        .unwrap();
+    let log = fs::read_to_string(root.join("orq/github-ci-4242.log")).unwrap();
+    assert!(log.len() <= GITHUB_LOG_BYTES && log.len() > GITHUB_LOG_BYTES - 100);
+    assert!(log.starts_with(&line));
+    assert!(log.ends_with("last line\n"));
+    assert!(stdout.ends_with(&log));
+    assert!(!root.join("orq/github-ci-4242.log.tmp").exists());
+}
+
+#[test]
+fn failed_log_cuts_a_long_binary_log_at_a_line_start() {
+    let c = Case::new("checks-log-binary-tail");
+    let mut line = vec![0xff; 96];
+    line.push(b'\n');
+    // Lossy decoding expands each line to 96 * 3 + 1 = 289 bytes.
+    let mut stdout = line.repeat(GITHUB_LOG_BYTES / 289 + 11);
+    stdout.extend_from_slice(b"last line\n");
+    let gh = cli(&c, "", "", 0);
+    fs::write(c.root.join("gh.stdout"), &stdout).unwrap();
+    let root = c.root.join("git dir");
+    gh.failed_log(4242, &root, "orq/github-ci-4242.log")
+        .unwrap();
+    let log = fs::read_to_string(root.join("orq/github-ci-4242.log")).unwrap();
+    assert!(log.len() <= GITHUB_LOG_BYTES && log.len() > GITHUB_LOG_BYTES - 289);
+    assert!(log.starts_with(&format!("{}\n", "\u{FFFD}".repeat(96))));
+    assert!(log.ends_with("last line\n"));
+    assert!(!root.join("orq/github-ci-4242.log.tmp").exists());
+}

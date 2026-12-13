@@ -260,9 +260,11 @@ fn a_queue_run_streams_each_sessions_events_beside_its_item_lock() {
         green[0]["seq"].as_u64().unwrap(),
         red.last().unwrap()["seq"].as_u64().unwrap() + 1
     );
-    // Codex mapping is deliberately deferred to item 122.
-    assert_eq!(red.len(), 2);
-    assert_eq!(green.len(), 2);
+    // Item 122: codex sessions stream their mapped events, 13 for item 005's recording.
+    assert_eq!(red.len(), 15);
+    assert_eq!(green.len(), 15);
+    assert_eq!(red[1]["kind"], "message");
+    assert_eq!(red[13]["summary"], "result: completed");
 }
 #[test]
 fn a_plain_run_writes_no_events_file() {

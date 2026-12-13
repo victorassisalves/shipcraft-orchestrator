@@ -9,7 +9,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Item 116: the most bytes a session's events file holds; past it the oldest lines go.
 pub const EVENTS_CAP: usize = 1024 * 1024;
@@ -21,6 +21,15 @@ pub const TEXT_CHARS: usize = 2_000;
 pub const KEPT_SESSIONS: usize = 3;
 /// Item 116: what stands in place of a masked secret.
 pub const MASK: &str = "[masked]";
+
+/// Item 122: how long a session file is kept after it was last written (7 days).
+pub const EVENTS_MAX_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+
+/// Item 122: under `<folder>/events/`, removes the folder of each `<project>-<id>` of `done`,
+/// and every session file (`<n>-<role>.jsonl` and its `.tmp`) last modified more than
+/// [`EVENTS_MAX_AGE`] before `now`, then an item folder that this leaves empty. It never
+/// follows a link, never opens a file and never fails: what cannot be removed stays.
+pub fn clean(_folder: &Path, _done: &[String], _now: SystemTime) {}
 
 /// The words that make a variable's value, or the value after a name, a secret (choice 10).
 const SECRET_WORDS: &str = "KEY TOKEN SECRET PASSWORD PASSWD CREDENTIAL AUTH";

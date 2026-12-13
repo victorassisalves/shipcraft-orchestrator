@@ -1,0 +1,10 @@
+{"type": "item.started", "item": {"id": "command_execution", "type": "command_execution", "command": "/bin/zsh -lc 'cargo test -p orq-core --test gate_echo'"}}
+{"type": "item.completed", "item": {"id": "command_execution", "type": "command_execution", "command": "/bin/zsh -lc 'cargo test -p orq-core --test gate_echo'", "aggregated_output": "COMMAND-OUTPUT-BODY", "exit_code": 0, "status": "completed"}}
+{"type": "item.started", "item": {"id": "file_change", "type": "file_change", "changes": [{"kind": "add", "path": "/work/project/crates/orq-core/tests/gate_echo.rs"}, {"kind": "update", "path": "/work/project/crates/orq-core/src/lib.rs"}]}}
+{"type": "item.completed", "item": {"id": "file_change", "type": "file_change", "changes": [{"kind": "add", "path": "/work/project/crates/orq-core/tests/gate_echo.rs"}, {"kind": "update", "path": "/work/project/crates/orq-core/src/lib.rs"}], "status": "completed"}}
+{"type": "item.started", "item": {"id": "command_execution", "type": "command_execution", "command": "/bin/zsh -lc 'false\necho SECOND-LINE-BODY'"}}
+{"type": "item.completed", "item": {"id": "command_execution", "type": "command_execution", "command": "/bin/zsh -lc 'false\necho SECOND-LINE-BODY'", "aggregated_output": "FAILED-OUTPUT-BODY", "exit_code": 1, "status": "failed"}}
+{"type": "item.updated", "item": {"type": "todo_list", "text": "TODO-BODY"}}
+not json
+{"type": "item.completed", "item": {"type": "agent_message", "text": "The RED is committed."}}
+{"type": "turn.completed", "usage": {"input_tokens": 100, "cached_input_tokens": 40, "output_tokens": 20, "reasoning_output_tokens": 5}}

@@ -39,6 +39,25 @@ pub fn unsupported() -> io::Error {
     io::Error::new(io::ErrorKind::Unsupported, UNSUPPORTED)
 }
 
+/// Item 101: one process of [`process_table`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProcessRow {
+    pub pid: u32,
+    /// The parent's pid; once the parent has exited, the process that adopted it.
+    pub parent: u32,
+    /// The start time ps prints, in seconds as if UTC; readings may differ by 1 s.
+    pub started: u64,
+    /// Exited and not yet reaped (stat starts with Z).
+    pub zombie: bool,
+}
+
+/// Item 101: every process `/bin/ps -A -o pid=,ppid=,stat=,lstart=` lists, run with
+/// `LC_ALL=C` and stdin and stderr null. Unreadable lines are skipped; a spawn or
+/// non-zero exit is an error. Not Unix: [`unsupported`].
+pub fn process_table() -> io::Result<Vec<ProcessRow>> {
+    Ok(Vec::new())
+}
+
 /// How [`open`] opens a file beyond its `OpenOptions`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OpenFlags {

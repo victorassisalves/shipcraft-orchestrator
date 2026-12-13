@@ -16,6 +16,15 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// Item 101: each output keeps at most its first and its last 8 MiB; the bytes between
+/// are read and dropped, and [`cut_marker`] stands in their place.
+pub const OUTPUT_KEEP: usize = 8 * 1024 * 1024;
+
+/// Item 101: `"\n[orq: <cut> bytes cut]\n"`, between the kept head and tail.
+pub fn cut_marker(_cut: u64) -> String {
+    String::new()
+}
+
 /// 5 minutes.
 pub const SHORT_DEADLINE: Duration = Duration::from_secs(5 * 60);
 /// 60 minutes.

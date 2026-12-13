@@ -224,7 +224,7 @@ impl ItemEvents {
     }
 
     /// Reads the item's last `seq` once, before a session's child starts: the highest `seq`
-    /// of the kept files' lines, each opened non-blocking and read only when regular.
+    /// of the kept files' valid lines, each opened non-blocking and read only when regular.
     pub(crate) fn prepare(&self) {
         let mut last = locked(&self.last);
         if last.is_some() {
@@ -237,14 +237,15 @@ impl ItemEvents {
             else {
                 continue;
             };
-            let mut text = String::new();
-            if !file.metadata().is_ok_and(|m| m.is_file())
-                || file.read_to_string(&mut text).is_err()
+            let mut bytes = Vec::new();
+            if !file.metadata().is_ok_and(|m| m.is_file()) || file.read_to_end(&mut bytes).is_err()
             {
                 continue;
             }
-            for line in text.lines() {
-                if let Ok(value) = serde_json::from_str::<Value>(line)
+            // Each line on its own: a torn tail (a short write) is skipped, never the file.
+            for line in bytes.split(|&b| b == b'\n') {
+                if let Ok(line) = std::str::from_utf8(line)
+                    && let Ok(value) = serde_json::from_str::<Value>(line)
                     && let Some(seq) = value.get("seq").and_then(Value::as_u64)
                 {
                     highest = highest.max(seq);

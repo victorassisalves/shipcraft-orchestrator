@@ -26,8 +26,8 @@ Rule (ADR-011): macOS and Linux are supported, and the contract's tests run on b
 
 Today:
 - CI runs the full suite (`cargo nextest run --workspace`) on `ubuntu-latest` and on `macos-latest` (check `test-macos`) on every PR (item 076). Every hostile-environment case of this spec runs on both.
-- A `windows-latest` job (`windows-core`) runs `cargo check --workspace` and `cargo test -p orq-core` (items 076, 083, 077 and 091). The core joins the path parts it builds with `/` on every OS, so its tests pass there.
-- The whole workspace compiles on Windows (item 091): every OS-specific operation is in `orq-platform` (items 077 and 091), and there it refuses with `not supported on Windows yet; use WSL`. git, gh and shipcraft run with a deadline, 5 minutes, or 60 minutes for a command that may run hooks or tests; a deadline stops the command and the processes it started, and refuses with the code `command_deadline` (items 078 and 101); each output keeps its first and last 8 MiB (item 101).
+- A `windows-latest` job (`windows-core`) runs `cargo check --workspace` and `cargo test -p shipmaster-core` (items 076, 083, 077 and 091). The core joins the path parts it builds with `/` on every OS, so its tests pass there.
+- The whole workspace compiles on Windows (item 091): every OS-specific operation is in `shipmaster-platform` (items 077 and 091), and there it refuses with `not supported on Windows yet; use WSL`. git, gh and shipcraft run with a deadline, 5 minutes, or 60 minutes for a command that may run hooks or tests; a deadline stops the command and the processes it started, and refuses with the code `command_deadline` (items 078 and 101); each output keeps its first and last 8 MiB (item 101).
 - On Windows, orq runs under WSL, with WSL paths.
 
 ## Behavior
@@ -41,7 +41,7 @@ Rule:
 - A value that is not UTF-8 (a project path, a queue file, an item id, `orq answer`'s file, entry id or choice (item 073), or a path given to `--queue` or `--notify`) is refused in three lines, exit 1. Under `--json` of `orq status`, `orq pending`, `orq report` and `orq answer`, it is the `orq-error` document on stdout with code `argument_not_utf8`, stderr empty (item 082). This matches item 025, which refuses a non-UTF-8 session folder, and item 003 choice 9, where a failure that is not usage is a refusal with exit 1. For `orq run --queue`, spec-04 makes an `<item>` that is not an item id a usage error (exit 2); a non-UTF-8 `<item>` is refused (exit 1) before that check, since it cannot be read as an id at all.
 - orq reads its arguments as `OsString` and decides per argument. `std::env::args` is banned in the workspace through clippy's `disallowed-methods`, so the class stays closed.
 
-Today: any non-UTF-8 argument panics in `std::env::args()` before dispatch and orq exits 101 (`crates/orq-cli/src/main.rs:1226`; pr8-65711026657a-F1).
+Today: any non-UTF-8 argument panics in `std::env::args()` before dispatch and orq exits 101 (`crates/shipmaster-cli/src/main.rs:1226`; pr8-65711026657a-F1).
 
 Enforced by: item 057 (E3), including the clippy ban, for argv; item 073 for `orq answer`'s arguments; item 063 (D10-poc057) for a failed write to stderr or stdout; item 075 for `unwrap`, `expect` and `panic!` in product code (clippy forbids them at each product crate root). Item 057 freezes the refusal's three lines.
 
@@ -54,7 +54,7 @@ Rule:
 - `git worktree add -b` (with `--worktree`): when the branch or the worktree record exists after the failure, the refusal's Next line names what exists and how to remove it, in the form of item 017's kept line (`git worktree remove <W> && git branch -D <B>`, with its loss stated). Item 059 freezes the exact text.
 - orq does not roll back. Rollback (undo what git did, judged by state) can follow later if the owner wants strict atomicity.
 
-Today: a post-checkout hook that fails after `git switch -c` leaves the branch checked out, yet orq gives the before-the-branch Next line (`crates/orq-core/src/lib.rs:1582-1586`, as item 006 step 11 says; pr11-c269bad37561-F1).
+Today: a post-checkout hook that fails after `git switch -c` leaves the branch checked out, yet orq gives the before-the-branch Next line (`crates/shipmaster-core/src/lib.rs:1582-1586`, as item 006 step 11 says; pr11-c269bad37561-F1).
 
 Enforced by: item 059 (E5), for both `git switch -c` and `git worktree add -b` (whose refusal today only says to delete the folder), with the amendment to item 006 step 11 and item 017.
 
@@ -91,7 +91,7 @@ Rule:
 - `orq run` exits with 128 + n within 15 s of the signal when sessions run, and within 3 s when no session runs. These are the bounds of today's constants (two sessions stopped one after the other, plus three 1 s writes), not a new watchdog.
 - `orq queue` keeps its own signal rule (spec-05).
 
-Today: with stderr a full pipe, SIGTERM during `shipcraft red` lets the main thread commit the RED and print `red committed` and `green started` while the watcher (`crates/orq-cli/src/main.rs:184`) waits 1 s on its write (3 of 3 runs; pr13-b858b2475231-F1).
+Today: with stderr a full pipe, SIGTERM during `shipcraft red` lets the main thread commit the RED and print `red committed` and `green started` while the watcher (`crates/shipmaster-cli/src/main.rs:184`) waits 1 s on its write (3 of 3 runs; pr13-b858b2475231-F1).
 
 Enforced by: item 055 (E1). A hostile-environment test checks the two bounds and "no commit, push or session after the signal".
 
@@ -113,8 +113,8 @@ Rule for `<file>.orq`:
 - orq refuses a symlinked queue folder `<file>.orq`, wherever it points, before any write; only `<main checkout>.orq` is followed (item 068).
 
 Today:
-- A symlinked `refs/remotes/origin` lets the base fetch rewrite local `main`, since the guards check only git symbolic refs (`crates/orq-adapter-git/src/lib.rs:730-783`; pr46-fc32c57b9eae-F1).
-- A symlinked `<project>.orq` matches no worktree, since paths compare byte for byte, so run 1 leaves its worktree and run 2 refuses it (`crates/orq-core/src/worktree.rs:321`; pr24-8caf67c1f4fc-F1).
+- A symlinked `refs/remotes/origin` lets the base fetch rewrite local `main`, since the guards check only git symbolic refs (`crates/shipmaster-adapter-git/src/lib.rs:730-783`; pr46-fc32c57b9eae-F1).
+- A symlinked `<project>.orq` matches no worktree, since paths compare byte for byte, so run 1 leaves its worktree and run 2 refuses it (`crates/shipmaster-core/src/worktree.rs:321`; pr24-8caf67c1f4fc-F1).
 
 Enforced by: item 061 (E7) for the base refusal, item 060 (E6) for `<project>.orq`, and item 068 for `<file>.orq`.
 
@@ -137,8 +137,8 @@ Rule for paths: a path orq is given ends in one of a closed list of outcomes, ea
 The templates are filled per site, as items touch them; this spec does not freeze their texts.
 
 Today:
-- An existing program whose `#!` interpreter is missing is reported as not installed, since every ENOENT becomes `Missing` (`crates/orq-adapter-agent/src/lib.rs:369-372`; pr10-ab0a0a741908-F3).
-- A relative program path, or a relative or empty PATH entry, resolves in the session worktree, not orq's working directory (`crates/orq-adapter-agent/src/lib.rs:343-346`; pr10-ab0a0a741908-F1).
+- An existing program whose `#!` interpreter is missing is reported as not installed, since every ENOENT becomes `Missing` (`crates/shipmaster-adapter-agent/src/lib.rs:369-372`; pr10-ab0a0a741908-F3).
+- A relative program path, or a relative or empty PATH entry, resolves in the session worktree, not orq's working directory (`crates/shipmaster-adapter-agent/src/lib.rs:343-346`; pr10-ab0a0a741908-F1).
 - There is no closed list of path outcomes; an ENOTDIR read falls through to a generic "failed" refusal (point 7).
 
 Enforced by: item 058 (E4) in the agent runner. It amends item 005 step 5 and its criterion 13, which say `Missing` carries the path as given. Moving git, gh and shipcraft to the helper is a follow-up item.
@@ -150,7 +150,7 @@ Rule:
 - Other read failures of `.shipcraft.toml` (not readable, a folder, invalid TOML) keep the `.shipcraft.toml failed` refusal.
 - This is the site-specific template of point 6's "not a directory" outcome for the project argument of `orq run`: the not-a-Shipcraft refusal fills it until item 056 confirms it (see Open questions).
 
-Today: a regular file as the project gives `.shipcraft.toml failed` with `Next: fix .shipcraft.toml and run again`, because `roles()` maps only NotFound to "no config" (`crates/orq-adapter-shipcraft/src/lib.rs:149`; pr8-ce87472bf484-F3 and pr8-65711026657a-F2, one defect).
+Today: a regular file as the project gives `.shipcraft.toml failed` with `Next: fix .shipcraft.toml and run again`, because `roles()` maps only NotFound to "no config" (`crates/shipmaster-adapter-shipcraft/src/lib.rs:149`; pr8-ce87472bf484-F3 and pr8-65711026657a-F2, one defect).
 
 Enforced by: item 056 (E2).
 
@@ -162,7 +162,7 @@ Rule:
 - So the Next line's promise holds: `orq run` again with `--ci-cap` (or `--review-cap`) above `<k>` reads the statuses instead of refusing again.
 - Item 020's Behavior step 1, which defines `<k>` as the state machine's `rounds()` count, is amended to match its choice 3 and its Why text.
 
-Today: `<k>` is clamped at the cap, so "run orq run again with --ci-cap above <k>" can lead to a second cap refusal (`crates/orq-core/src/pr.rs:955-979`; pr27-f74be279a81f-F1).
+Today: `<k>` is clamped at the cap, so "run orq run again with --ci-cap above <k>" can lead to a second cap refusal (`crates/shipmaster-core/src/pr.rs:955-979`; pr27-f74be279a81f-F1).
 
 Enforced by: item 062 (E8).
 

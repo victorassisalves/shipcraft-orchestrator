@@ -7,8 +7,8 @@ Status: an early pilot. `orq --version` prints the version you run; the releases
 ## Platforms
 
 - macOS and Linux are supported. CI runs the full test suite on both on every PR.
-- Windows is supported only through WSL for now, where orq is a Linux program and every path given to it is a WSL path. orq calls `/bin/kill` and `/bin/sh` by path and uses Unix-only file and process APIs, all through its support layer (`orq-platform`): natively on Windows the workspace compiles, and each of those operations refuses with a message that names WSL.
-- Native Windows comes in stages (`docs/adr/adr-011.md`). Stage 1 has started: a Windows CI job checks that `orq-core` compiles and runs its tests. The support layer (`orq-platform`, items 077 and 091) holds every OS-specific operation, so the whole workspace compiles there and CI checks it; on Windows orq refuses with a message that names WSL. Stage 2 (a native port) is planned.
+- Windows is supported only through WSL for now, where orq is a Linux program and every path given to it is a WSL path. orq calls `/bin/kill` and `/bin/sh` by path and uses Unix-only file and process APIs, all through its support layer (`shipmaster-platform`): natively on Windows the workspace compiles, and each of those operations refuses with a message that names WSL.
+- Native Windows comes in stages (`docs/adr/adr-011.md`). Stage 1 has started: a Windows CI job checks that `shipmaster-core` compiles and runs its tests. The support layer (`shipmaster-platform`, items 077 and 091) holds every OS-specific operation, so the whole workspace compiles there and CI checks it; on Windows orq refuses with a message that names WSL. Stage 2 (a native port) is planned.
 
 ## Prerequisites
 
@@ -32,10 +32,10 @@ Building orq needs the Rust toolchain pinned in `rust-toolchain.toml` (see Devel
 
 | Path | What it is |
 |---|---|
-| `crates/orq-core` | Item state machine, scheduler and ports. No git hosting, agents or interface. |
-| `crates/orq-cli` | The `orq` command line, a thin adapter over the core. |
-| `crates/orq-adapter-*` | One crate per outside system: git, GitHub, Shipcraft, the agents, item files, the journal and notices. |
-| `crates/orq-arch` | Architecture tests that enforce the blueprint. |
+| `crates/shipmaster-core` | Item state machine, scheduler and ports. No git hosting, agents or interface. |
+| `crates/shipmaster-cli` | The `orq` command line, a thin adapter over the core. |
+| `crates/shipmaster-adapter-*` | One crate per outside system: git, GitHub, Shipcraft, the agents, item files, the journal and notices. |
+| `crates/shipmaster-arch` | Architecture tests that enforce the blueprint. |
 | `architecture/blueprint.toml` | Layers, their crates and what each may depend on. |
 | `docs/architecture.md` | The blueprint explained, and how to change it. |
 
@@ -70,7 +70,7 @@ Under `--json`, `orq status`, `orq pending`, `orq report` and `orq answer` print
 
 `orq queue` takes items from a queue file and runs each as `orq run --worktree`, within limits. Each project must use Shipcraft. The full rules are in `docs/specs/spec-05-queue-and-limits.md`, and the commands' lines and exit codes in `docs/specs/spec-04-cli.md`.
 
-Build the command with `cargo build --release -p orq-cli`; it is `target/release/orq`. Put it on your PATH, or use its full path in the commands below.
+Build the command with `cargo build --release -p shipmaster-cli`; it is `target/release/orq`. Put it on your PATH, or use its full path in the commands below.
 
 Write the queue file outside every project and outside every `<project>.orq` folder, for example `~/queues/queue.toml`:
 

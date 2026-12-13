@@ -1,0 +1,25 @@
+[package]
+name = "shipmaster-app"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+shipmaster-core = { path = "../shipmaster-core" }
+shipmaster-adapter-git = { path = "../shipmaster-adapter-git" }
+shipmaster-adapter-github = { path = "../shipmaster-adapter-github" }
+shipmaster-adapter-item-files = { path = "../shipmaster-adapter-item-files" }
+shipmaster-adapter-agent = { path = "../shipmaster-adapter-agent" }
+shipmaster-adapter-journal = { path = "../shipmaster-adapter-journal" }
+shipmaster-adapter-notify = { path = "../shipmaster-adapter-notify" }
+shipmaster-adapter-shipcraft = { path = "../shipmaster-adapter-shipcraft" }
+shipmaster-platform = { path = "../shipmaster-platform" }
+serde_json = "1"
+
+[dev-dependencies]
+serde_json = "1"
+
+[lints]
+workspace = true

@@ -8,7 +8,7 @@ The blueprint is `architecture/blueprint.toml`. The tests in `crates/shipmaster-
 |---|---|---|---|
 | core | `shipmaster-core` | nothing | Item state machine, scheduler, ports (traits) and the command interface |
 | adapters | `shipmaster-adapter-<port or tool>` | core, support | The implementation of one outside system's ports (ADR-004) |
-| app | `shipmaster-app` | core, adapters, support | The JSON documents the entry points print and the composition they share (ADR-012, item 080), the safety rules (item 093), the read use cases and the `orq-report` document (item 094), the `shipmaster run` use case and its run state (item 095), which applies the write run's safety checks and holds its item lock (item 100), and the `shipmaster queue` use case and the re-exports of the core names the entry points use (item 097) |
+| app | `shipmaster-app` | core, adapters, support | The JSON documents the entry points print and the composition they share (ADR-012, item 080), the safety rules (item 093), the read use cases and the `shipmaster-report` document (item 094), the `shipmaster run` use case and its run state (item 095), which applies the write run's safety checks and holds its item lock (item 100), and the `shipmaster queue` use case and the re-exports of the core names the entry points use (item 097) |
 | entry | `shipmaster-cli`; the board and the MCP server are not built | app, support | Translation from an outside request to a use case of `shipmaster-app` |
 | support | `shipmaster-platform` | nothing | Every OS-specific operation, behind `cfg` (ADR-011, items 077 and 091), and the portable command runner for git, gh and shipcraft (item 078), and the run's cancel token (item 081) |
 | tooling | `shipmaster-arch` | nothing | Build and test helpers |

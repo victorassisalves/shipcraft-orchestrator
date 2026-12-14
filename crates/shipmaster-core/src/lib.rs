@@ -414,7 +414,7 @@ pub mod refusal_arg {
     pub const ACTION: &str = "action";
     pub const ITEM: &str = "item";
 }
-pub const ERROR_SCHEMA: &str = "orq-error";
+pub const ERROR_SCHEMA: &str = "shipmaster-error";
 pub const ERROR_VERSION: u32 = 1;
 
 /// A refusal: `<by> refused: <what>`, then `Why: …`, then `Next: …`.
@@ -2968,5 +2968,5 @@ mod run_event;
 pub use run_event::*;
 
 /// Item 117: `orq watch --json`'s document.
-pub const WATCH_SCHEMA: &str = "orq-watch";
+pub const WATCH_SCHEMA: &str = "shipmaster-watch";
 pub const WATCH_VERSION: u32 = 1;

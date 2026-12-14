@@ -26,9 +26,9 @@ review = "local"
 `shipcraft pr` waits for `shipcraft/ci` and `suite` (up to `ci_timeout`), then runs the review.
 `shipcraft merge` requires `shipcraft/ci`, `suite` and `shipcraft/review`.
 
-## orq
+## shipmaster
 
-`orq run` reads the base branch's `.shipcraft.toml` (item 118). In this mode CI passes only when
+`shipmaster run` reads the base branch's `.shipcraft.toml` (item 118). In this mode CI passes only when
 `shipcraft/ci` and every named check are green. A failed `suite` opens a CI fix round whose session
 gets the failed GitHub Actions run's log, kept at `<git dir>/orq/github-ci-<run>.log`. A failed
 re-check, a check that never finished, or a failed check with no Actions run stops the item for a

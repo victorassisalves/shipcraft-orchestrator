@@ -2,24 +2,24 @@
 
 Shipmaster (formerly Shipcraft Orchestrator) takes a ready item to merge through the [Shipcraft](https://github.com/victorassisalves/shipcraft) flow: spec, RED, GREEN, PR, CI, review and merge. Code owns the queue and the state; a model is called only for judgement.
 
-Status: an early pilot. `orq --version` prints the version you run; the releases are in `CHANGELOG.md`. `orq run` takes one item to merge (0.1 Pilot), and `orq queue` runs a queue of items within limits (0.2 Flow, in progress). See `docs/roadmap.md`.
+Status: an early pilot. `shipmaster --version` prints the version you run; the releases are in `CHANGELOG.md`. `shipmaster run` takes one item to merge (0.1 Pilot), and `shipmaster queue` runs a queue of items within limits (0.2 Flow, in progress). See `docs/roadmap.md`.
 
 ## Platforms
 
 - macOS and Linux are supported. CI runs the full test suite on both on every PR.
-- Windows is supported only through WSL for now, where orq is a Linux program and every path given to it is a WSL path. orq calls `/bin/kill` and `/bin/sh` by path and uses Unix-only file and process APIs, all through its support layer (`shipmaster-platform`): natively on Windows the workspace compiles, and each of those operations refuses with a message that names WSL.
-- Native Windows comes in stages (`docs/adr/adr-011.md`). Stage 1 has started: a Windows CI job checks that `shipmaster-core` compiles and runs its tests. The support layer (`shipmaster-platform`, items 077 and 091) holds every OS-specific operation, so the whole workspace compiles there and CI checks it; on Windows orq refuses with a message that names WSL. Stage 2 (a native port) is planned.
+- Windows is supported only through WSL for now, where shipmaster is a Linux program and every path given to it is a WSL path. shipmaster calls `/bin/kill` and `/bin/sh` by path and uses Unix-only file and process APIs, all through its support layer (`shipmaster-platform`): natively on Windows the workspace compiles, and each of those operations refuses with a message that names WSL.
+- Native Windows comes in stages (`docs/adr/adr-011.md`). Stage 1 has started: a Windows CI job checks that `shipmaster-core` compiles and runs its tests. The support layer (`shipmaster-platform`, items 077 and 091) holds every OS-specific operation, so the whole workspace compiles there and CI checks it; on Windows shipmaster refuses with a message that names WSL. Stage 2 (a native port) is planned.
 
 ## Prerequisites
 
-orq starts other programs and looks each one up on `PATH` by name:
+shipmaster starts other programs and looks each one up on `PATH` by name:
 
 - `git`, for branches, worktrees, commits and the base fetch;
 - `gh`, signed in to the project's GitHub host, to read the PR, its CI and its review;
 - `shipcraft`, the gate each project uses (measured with Shipcraft 2.97.0; `--draft` needs 2.98.0 or later);
 - the agent CLI that the project's `.shipcraft.toml` `[roles]` names for each phase: `codex` or `claude`.
 
-Building orq needs the Rust toolchain pinned in `rust-toolchain.toml` (see Develop).
+Building shipmaster needs the Rust toolchain pinned in `rust-toolchain.toml` (see Develop).
 
 ## Principles
 
@@ -33,19 +33,19 @@ Building orq needs the Rust toolchain pinned in `rust-toolchain.toml` (see Devel
 | Path | What it is |
 |---|---|
 | `crates/shipmaster-core` | Item state machine, scheduler and ports. No git hosting, agents or interface. |
-| `crates/shipmaster-cli` | The `orq` command line, a thin adapter over the core. |
+| `crates/shipmaster-cli` | The `shipmaster` command line, a thin adapter over the core. |
 | `crates/shipmaster-adapter-*` | One crate per outside system: git, GitHub, Shipcraft, the agents, item files, the journal and notices. |
 | `crates/shipmaster-arch` | Architecture tests that enforce the blueprint. |
 | `architecture/blueprint.toml` | Layers, their crates and what each may depend on. |
 | `docs/architecture.md` | The blueprint explained, and how to change it. |
 
-The product is Shipmaster (ADR-016). Its command is still `orq`; a `shipmaster` command is planned (ADR-016).
+The product is Shipmaster (ADR-016). Its command is `shipmaster` (item 123), with no `orq` alias.
 
 ## Commands
 
-These are the commands `orq` has today. Their lines and exit codes are in `docs/specs/spec-04-cli.md`.
+These are the commands `shipmaster` has today. Their lines and exit codes are in `docs/specs/spec-04-cli.md`.
 
-- `orq run <project> <item>` takes one item through the pipeline. Its flags:
+- `shipmaster run <project> <item>` takes one item through the pipeline. Its flags:
   - `--dry-run` prints the item's lane and the project's roles, and starts no session.
   - `--worktree` runs the item in its own git worktree, `<main checkout>.orq/item-<id>`.
   - `--pack` gives each session a context pack.
@@ -54,23 +54,23 @@ These are the commands `orq` has today. Their lines and exit codes are in `docs/
   - When the base branch's `.shipcraft.toml` leaves the suite to GitHub checks (`[execution] ci = "github"` with `suite_checks`), CI passes only when `shipcraft/ci` and every named check are green, and a CI fix round gets the failed GitHub Actions run's log (item 118).
   - `--merge-wait=<minutes>` stops the merge wait after that many minutes, 0 to 10080. By default there is no limit.
   - `--notify=<program>` runs a program of yours at a cap, when the merge wait starts and at its limit.
-  - `--queue=<file>` takes the slots of a queue file. `orq queue` passes it for you.
-- `orq queue <file> [--once]` runs the queue file's Now items within its limits.
-- `orq status <file> [--json]` shows what runs, what waits and why. It is read-only.
-- `orq pending <file> [--json]` lists what waits for a person, with the evidence to decide. It is read-only.
-- `orq answer <file> <id> retry|hold [--json]` answers one entry of `orq pending`. With `--json` it prints an `orq-answer` document.
-- `orq report <project> [<item>] [--json]` prints attempts, fix rounds, time, tokens and known cost per item.
-- `orq --version` prints the version.
+  - `--queue=<file>` takes the slots of a queue file. `shipmaster queue` passes it for you.
+- `shipmaster queue <file> [--once]` runs the queue file's Now items within its limits.
+- `shipmaster status <file> [--json]` shows what runs, what waits and why. It is read-only.
+- `shipmaster pending <file> [--json]` lists what waits for a person, with the evidence to decide. It is read-only.
+- `shipmaster answer <file> <id> retry|hold [--json]` answers one entry of `shipmaster pending`. With `--json` it prints an `orq-answer` document.
+- `shipmaster report <project> [<item>] [--json]` prints attempts, fix rounds, time, tokens and known cost per item.
+- `shipmaster --version` prints the version.
 
-Under `--json`, `orq status`, `orq pending`, `orq report` and `orq answer` print one document on stdout. On a refusal (exit 1) or a usage error (exit 2) it is an `orq-error` document with a stable `code`, and stderr stays empty (spec-04, item 082).
+Under `--json`, `shipmaster status`, `shipmaster pending`, `shipmaster report` and `shipmaster answer` print one document on stdout. On a refusal (exit 1) or a usage error (exit 2) it is an `orq-error` document with a stable `code`, and stderr stays empty (spec-04, item 082).
 
-`orq doctor` is in the spec but not delivered yet.
+`shipmaster doctor` is in the spec but not delivered yet.
 
 ## Queue
 
-`orq queue` takes items from a queue file and runs each as `orq run --worktree`, within limits. Each project must use Shipcraft. The full rules are in `docs/specs/spec-05-queue-and-limits.md`, and the commands' lines and exit codes in `docs/specs/spec-04-cli.md`.
+`shipmaster queue` takes items from a queue file and runs each as `shipmaster run --worktree`, within limits. Each project must use Shipcraft. The full rules are in `docs/specs/spec-05-queue-and-limits.md`, and the commands' lines and exit codes in `docs/specs/spec-04-cli.md`.
 
-Build the command with `cargo build --release -p shipmaster-cli`; it is `target/release/orq`. Put it on your PATH, or use its full path in the commands below.
+Build the command with `cargo build --release -p shipmaster-cli`; it is `target/release/shipmaster`. Put it on your PATH, or use its full path in the commands below.
 
 Write the queue file outside every project and outside every `<project>.orq` folder, for example `~/queues/queue.toml`:
 
@@ -97,9 +97,9 @@ flags = ["--pack", "--ci-cap=3"]   # only --pack, --draft, --ci-cap=, --review-c
 #   that project.
 # - Set [limits] sessions = 2 (with 1, every draft ends not_started). A draft starts only when
 #   no other item of the queue holds a session at that moment. Keep "--draft" in flags until
-#   `orq report` prints `draft trial: items with a started draft` 10 or more; items whose
+#   `shipmaster report` prints `draft trial: items with a started draft` 10 or more; items whose
 #   draft did not start do not count.
-# - Revert (the two steps below) when any of these holds; each reads `orq report`:
+# - Revert (the two steps below) when any of these holds; each reads `shipmaster report`:
 #   - rule 1: for any of the first 3 items, in the report's order, whose `draft:` line says
 #     `laid`, `skipped` or `apply_failed` and has a known `critical path`, that critical path
 #     is longer than the no-draft median on the `draft trial: critical path median` line, the
@@ -109,19 +109,19 @@ flags = ["--pack", "--ci-cap=3"]   # only --pack, --draft, --ci-cap=, --review-c
 #   - rule 2: more than 3 of 10 items needed more after the join (`draft trial: items with a
 #     started draft that needed more after the join`);
 #   - rule 3: more than 2 wrong-test redos in 10 (`repair REDs after the join` on that line
-#     counts orq's; a redo run by hand shows only in the item's Shipcraft lines);
+#     counts shipmaster's; a redo run by hand shows only in the item's Shipcraft lines);
 #   - rule 4: an escape traces back to a draft reading the lock forced the GREEN to keep
 #     (counted by hand).
 # - Stop the trial (drop "--draft"; keep green_start) when a started draft's `draft:` line is
 #   `skipped (the draft session could not be waited for: …)`, or `skipped (the draft session
 #   ended: exit …)` and the kept draft folder shows a setup failure (a login or an env var,
-#   codex or claude missing or too old for a flag orq passes, an MCP it needs). Also check any
+#   codex or claude missing or too old for a flag shipmaster passes, an MCP it needs). Also check any
 #   `laid` line with `laid 0, conflicts 0`: the draft laid no path. Fix it, add "--draft" again
 #   and count the 10 by hand from the next started draft.
 # - Reverting is two steps: drop "--draft" from flags, then one mechanical commit that removes
 #   green_start from [roles], runs `shipcraft init` and commits what it rewrites, while no lock
 #   is open (`shipcraft status`: `AGENTS.md block: current`, and no `green start: beside the
-#   RED`). While the key is set, every `orq run` of the project carries --draft, hand reruns
+#   RED`). While the key is set, every `shipmaster run` of the project carries --draft, hand reruns
 #   and resumes included: a GREEN started without it gets the beside-red brief and no
 #   RED_START_LINE.
 
@@ -131,27 +131,27 @@ next = ["app 002"]
 later = []
 ```
 
-Every table and key is optional, except `path` for each project; a missing limit takes the default shown. An entry is `"<project> <item id>"`. The queue pulls from `now` only, top to bottom; `next` and `later` are never started. orq never writes the file: move entries by hand.
+Every table and key is optional, except `path` for each project; a missing limit takes the default shown. An entry is `"<project> <item id>"`. The queue pulls from `now` only, top to bottom; `next` and `later` are never started. shipmaster never writes the file: move entries by hand.
 
-Each entry's item is the file `docs/items/item-<id>-*.md` in that project. The item file can name its areas with an `Area:` line in its header, before the first `## ` heading, for example `Area: journal, cli`. Two items that share an area of one project do not run together; an item with no `Area:` line holds the whole project. An item that fixes behavior a release already shipped says so with a `Fixes release:` header line (the release tag, or `unknown`) and an optional `Reported at:` line (a time like `2026-10-31T00:36-03:00`); orq then checks that the tag exists in the clone before any session and locks the RED with `shipcraft red --fix [--reported-at <time>] [--fixes-release <tag>]` (measured with Shipcraft 2.97.0).
+Each entry's item is the file `docs/items/item-<id>-*.md` in that project. The item file can name its areas with an `Area:` line in its header, before the first `## ` heading, for example `Area: journal, cli`. Two items that share an area of one project do not run together; an item with no `Area:` line holds the whole project. An item that fixes behavior a release already shipped says so with a `Fixes release:` header line (the release tag, or `unknown`) and an optional `Reported at:` line (a time like `2026-10-31T00:36-03:00`); shipmaster then checks that the tag exists in the clone before any session and locks the RED with `shipcraft red --fix [--reported-at <time>] [--fixes-release <tag>]` (measured with Shipcraft 2.97.0).
 
 Run the queue in a terminal that stays open, under `tmux` or `screen`, or under `nohup`. Without one of them, a closed terminal stops the queue (its children keep running).
 
 ```sh
-tmux new -s orq 'orq queue ~/queues/queue.toml'   # or: nohup orq queue ~/queues/queue.toml >> ~/queues/queue.out 2>&1 &
-orq status ~/queues/queue.toml                    # read-only view: what runs, what waits and why
-orq pending ~/queues/queue.toml                   # read-only: what waits for a person, with its id and evidence
-orq answer ~/queues/queue.toml <id> retry         # or hold: keep the entry waiting
+tmux new -s shipmaster 'shipmaster queue ~/queues/queue.toml'   # or: nohup shipmaster queue ~/queues/queue.toml >> ~/queues/queue.out 2>&1 &
+shipmaster status ~/queues/queue.toml             # read-only view: what runs, what waits and why
+shipmaster pending ~/queues/queue.toml            # read-only: what waits for a person, with its id and evidence
+shipmaster answer ~/queues/queue.toml <id> retry  # or hold: keep the entry waiting
 tail -f ~/queues/queue.toml.orq/logs/app-001.log   # one item's output
 ```
 
-`orq queue ~/queues/queue.toml --once` plans once and waits for what it started. Exit 0 says only that nothing is left to start: read each item's log to see how it ended. Ctrl-C stops new starts and leaves the children running; a new `orq queue` counts them and does not start them twice. Before a fresh item starts, the queue fetches `origin`'s `main`; when the local `main` is behind, it waits for you to run `git -C <project> pull --ff-only`.
+`shipmaster queue ~/queues/queue.toml --once` plans once and waits for what it started. Exit 0 says only that nothing is left to start: read each item's log to see how it ended. Ctrl-C stops new starts and leaves the children running; a new `shipmaster queue` counts them and does not start them twice. Before a fresh item starts, the queue fetches `origin`'s `main`; when the local `main` is behind, it waits for you to run `git -C <project> pull --ff-only`.
 
-Not every entry takes `retry`: `orq pending` names the action each one expects. `retry` lets `orq queue` start the item once more; `hold` keeps it waiting until a new journal row gives the entry a new id. When the file's run flags carry `--notify=<program>`, `orq queue` also runs `<program> pending <id>` once for each new wait that `orq pending` lists.
+Not every entry takes `retry`: `shipmaster pending` names the action each one expects. `retry` lets `shipmaster queue` start the item once more; `hold` keeps it waiting until a new journal row gives the entry a new id. When the file's run flags carry `--notify=<program>`, `shipmaster queue` also runs `<program> pending <id>` once for each new wait that `shipmaster pending` lists.
 
 ## Draft beside the RED (trial)
 
-`orq run <project> <item> --draft` is a trial, off by default (item 049): orq starts a second GREEN session, the draft, in its own worktree `<main checkout>.orq/draft-<id>` before the RED session. The draft writes code from the item file without seeing the tests. After the RED commit, orq lays the draft's changes over it with `git apply --3way`, leaving out every path the lock lists, and a new GREEN session continues from there. orq refuses `--draft` unless the project's `.shipcraft.toml` sets Shipcraft's `[roles] green_start = "beside-red"` (Shipcraft 2.98.0 or later; then run `shipcraft init` and commit what it rewrites). Under `--queue`, the draft holds a session slot of its own, and only when a second one is free for the RED; otherwise no draft starts (item 050). Details and the trial's revert rules are in `docs/agents/README.md`.
+`shipmaster run <project> <item> --draft` is a trial, off by default (item 049): shipmaster starts a second GREEN session, the draft, in its own worktree `<main checkout>.orq/draft-<id>` before the RED session. The draft writes code from the item file without seeing the tests. After the RED commit, shipmaster lays the draft's changes over it with `git apply --3way`, leaving out every path the lock lists, and a new GREEN session continues from there. shipmaster refuses `--draft` unless the project's `.shipcraft.toml` sets Shipcraft's `[roles] green_start = "beside-red"` (Shipcraft 2.98.0 or later; then run `shipcraft init` and commit what it rewrites). Under `--queue`, the draft holds a session slot of its own, and only when a second one is free for the RED; otherwise no draft starts (item 050). Details and the trial's revert rules are in `docs/agents/README.md`.
 
 ## Develop
 

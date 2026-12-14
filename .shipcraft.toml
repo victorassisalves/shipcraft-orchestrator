@@ -43,5 +43,8 @@ timeout = 1200
 warn_lines = 1000
 
 [report]
-# Release tags come from release-please with the component name.
-release_tags = "shipcraft-orchestrator-v*"
+# Release tags come from release-please with the component name: shipmaster-v* from 0.47.0 on
+# (item 123), shipcraft-orchestrator-v* up to 0.46.0, which --fixes-release may still name.
+# Shipcraft takes one string with * only, so one glob covers both families; this repository has no
+# other tag family (item 127). Revert: "shipcraft-orchestrator-v*".
+release_tags = "sh*-v*"

@@ -9,7 +9,7 @@ use shipmaster_core::{
 };
 use std::path::Path;
 
-/// The `orq-error` document of `refusal`, refused by `command` (item 082).
+/// The `shipmaster-error` document of `refusal`, refused by `command` (item 082).
 pub fn refusal_document(command: &str, refusal: &Refusal) -> Value {
     let args: Map<String, Value> = refusal
         .args()
@@ -27,13 +27,13 @@ pub fn refusal_document(command: &str, refusal: &Refusal) -> Value {
     )
 }
 
-/// The `orq-error` document with code `usage` for the usage `line` of `command` (item 082).
+/// The `shipmaster-error` document with code `usage` for the usage `line` of `command` (item 082).
 pub fn usage_document(command: &str, line: &str) -> Value {
     let what = line.strip_prefix("shipmaster: usage: ").unwrap_or(line);
     error_json(
         command,
         shipmaster_core::refusal_code::USAGE,
-        "orq",
+        "shipmaster",
         what,
         ("", ""),
         line,
@@ -41,7 +41,7 @@ pub fn usage_document(command: &str, line: &str) -> Value {
     )
 }
 
-/// The `orq-answer` document: `answer`, written for `view`'s queue file, and its `text` (item 082).
+/// The `shipmaster-answer` document: `answer`, written for `view`'s queue file, and its `text` (item 082).
 pub fn answer_document(view: &PendingView, answer: &PendingAnswer, text: &str) -> Value {
     json!({
         "schema": shipmaster_core::ANSWER_SCHEMA,
@@ -52,7 +52,7 @@ pub fn answer_document(view: &PendingView, answer: &PendingAnswer, text: &str) -
     })
 }
 
-/// Item 082: the `orq-error` document, version 1.
+/// Item 082: the `shipmaster-error` document, version 1.
 fn error_json(
     command: &str,
     code: &str,
@@ -67,8 +67,7 @@ fn error_json(
         "version": shipmaster_core::ERROR_VERSION,
         "command": command,
         "code": code,
-        // Item 124 renames `by`; until then the program's own refusals say `orq` (item 123).
-        "by": if by == "shipmaster" { "orq" } else { by },
+        "by": by,
         "what": what,
         "why": why,
         "next": next,
@@ -166,7 +165,7 @@ fn slot_json(index: usize, slot: &SlotState) -> Value {
     })
 }
 
-/// The `orq-status` document (item 028).
+/// The `shipmaster-status` document (item 028).
 pub fn status_document(spec: &QueueSpec, view: &StatusView) -> Value {
     let folder = spec.folder();
     let limits = view.limits();
@@ -301,7 +300,7 @@ fn entry_json(entry: &PendingEntry) -> Value {
     })
 }
 
-/// The `answer` object of an entry, and of the `orq-answer` document (item 082).
+/// The `answer` object of an entry, and of the `shipmaster-answer` document (item 082).
 fn answer_json(answer: &PendingAnswer) -> Value {
     json!({
         "id": answer.id(),
@@ -311,7 +310,7 @@ fn answer_json(answer: &PendingAnswer) -> Value {
     })
 }
 
-/// The `orq-pending` document (item 053).
+/// The `shipmaster-pending` document (item 053).
 pub fn pending_document(view: &PendingView) -> Value {
     json!({
         "schema": shipmaster_core::PENDING_SCHEMA,
@@ -507,11 +506,11 @@ fn delivery_json(delivery: Option<&shipmaster_core::DeliveryNumbers>) -> Value {
     })
 }
 
-/// The `orq-report` document (items 019, 041 and 054): `orq report --json`'s, version 1 (item 019, "The JSON document"; item 041
+/// The `shipmaster-report` document (items 019, 041 and 054): `orq report --json`'s, version 1 (item 019, "The JSON document"; item 041
 /// adds `"shipcraft"`).
 pub fn report_document(numbers: &Numbers) -> Value {
     let mut doc = json!({
-        "schema": "orq-report",
+        "schema": "shipmaster-report",
         "version": 1,
         "journal": numbers.path(),
         "skipped_lines": numbers.skipped(),
@@ -595,7 +594,7 @@ fn outside_waits_json(numbers: &Numbers) -> Option<Value> {
     }))
 }
 
-/// Item 117: the `orq-watch` v1 document of `page`.
+/// Item 117: the `shipmaster-watch` v1 document of `page`.
 pub fn watch_document(page: &crate::watch::WatchPage) -> Value {
     json!({
         "schema": shipmaster_core::WATCH_SCHEMA,

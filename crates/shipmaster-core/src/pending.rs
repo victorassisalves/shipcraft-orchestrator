@@ -4,9 +4,9 @@ use crate::*;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-pub const ANSWER_SCHEMA: &str = "orq-answer";
+pub const ANSWER_SCHEMA: &str = "shipmaster-answer";
 pub const ANSWER_VERSION: u32 = 1;
-pub const PENDING_SCHEMA: &str = "orq-pending";
+pub const PENDING_SCHEMA: &str = "shipmaster-pending";
 pub const PENDING_VERSION: u32 = 1;
 
 /// The most bytes read from the start of an item file (item 066).

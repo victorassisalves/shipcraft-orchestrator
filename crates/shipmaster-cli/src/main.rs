@@ -596,7 +596,7 @@ fn say(text: impl std::fmt::Display) {
     let _ = writeln!(std::io::stderr(), "{text}");
 }
 
-/// Item 082: `refusal` of `command`, exit 1. Under `--json`, its `orq-error` document on
+/// Item 082: `refusal` of `command`, exit 1. Under `--json`, its `shipmaster-error` document on
 /// stdout; else its lines on stderr, as before.
 pub(crate) fn refuse(command: &str, json: bool, refusal: &Refusal) -> ExitCode {
     if json {
@@ -607,7 +607,7 @@ pub(crate) fn refuse(command: &str, json: bool, refusal: &Refusal) -> ExitCode {
     ExitCode::from(1)
 }
 
-/// Item 082: the usage `line` of `command`, exit 2. Under `--json`, the `orq-error`
+/// Item 082: the usage `line` of `command`, exit 2. Under `--json`, the `shipmaster-error`
 /// document with code `usage` on stdout; else the line on stderr, as before.
 pub(crate) fn usage_error(command: &str, json: bool, line: &str) -> ExitCode {
     if json {

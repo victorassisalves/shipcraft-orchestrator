@@ -15,7 +15,7 @@ pub const WATCH_LIMIT_MAX: usize = 1_000;
 /// Item 117: how often `follow` reads the events again.
 pub const FOLLOW_POLL: Duration = Duration::from_millis(500);
 
-/// Item 117: one page of an item's events (the `orq-watch` v1 document's values).
+/// Item 117: one page of an item's events (the `shipmaster-watch` v1 document's values).
 #[derive(Debug, Clone, PartialEq)]
 pub struct WatchPage {
     pub events: Vec<Value>,

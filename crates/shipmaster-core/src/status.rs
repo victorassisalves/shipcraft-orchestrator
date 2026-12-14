@@ -2,7 +2,7 @@
 use crate::*;
 use std::fmt;
 use std::path::{Path, PathBuf};
-pub const STATUS_SCHEMA: &str = "orq-status";
+pub const STATUS_SCHEMA: &str = "shipmaster-status";
 pub const STATUS_VERSION: u32 = 1;
 pub trait RunLockProbe {
     fn probe_run_lock(&self, git_dir: &Path) -> Result<Option<RunHolder>, ToolError>;

@@ -821,7 +821,7 @@
     "median_items": 1,
     "median_ms": 1289769
   },
-  "schema": "orq-report",
+  "schema": "shipmaster-report",
   "shipcraft": {
     "items": [
       {

@@ -17,6 +17,6 @@ macro_rules! me {
 #[allow(unused_macros)]
 macro_rules! json_name {
     () => {
-        "orq"
+        "shipmaster"
     };
 }

@@ -1,8 +1,8 @@
 //! `shipmaster-app`: ADR-012's application layer, what every entry point shares. Today it builds
-//! the `orq-status`, `orq-pending`, `orq-error` and `orq-answer` documents and holds the
+//! the `shipmaster-status`, `shipmaster-pending`, `shipmaster-error` and `shipmaster-answer` documents and holds the
 //! pending evidence reader (item 080), checks the safety rules of `orq run`, `orq queue`
 //! and `orq answer` (`rules`, item 093), and holds the read use cases `status`, `pending`,
-//! `answer` and `report` with their wiring (`read`) and the `orq-report` document (item
+//! `answer` and `report` with their wiring (`read`) and the `shipmaster-report` document (item
 //! 094), the `run` use case with its run state and run handle (`run`, item 095), the
 //! `queue` use case (`queue`, item 097), and the re-exports of the core names the entry
 //! points use (item 097). It never reads argv, prints or exits.

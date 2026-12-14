@@ -273,7 +273,7 @@
       }
     }
   ],
-  "schema": "orq-status",
+  "schema": "shipmaster-status",
   "slots": {
     "runners": [
       {

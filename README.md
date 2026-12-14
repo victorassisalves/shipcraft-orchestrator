@@ -58,11 +58,11 @@ These are the commands `shipmaster` has today. Their lines and exit codes are in
 - `shipmaster queue <file> [--once]` runs the queue file's Now items within its limits.
 - `shipmaster status <file> [--json]` shows what runs, what waits and why. It is read-only.
 - `shipmaster pending <file> [--json]` lists what waits for a person, with the evidence to decide. It is read-only.
-- `shipmaster answer <file> <id> retry|hold [--json]` answers one entry of `shipmaster pending`. With `--json` it prints an `orq-answer` document.
+- `shipmaster answer <file> <id> retry|hold [--json]` answers one entry of `shipmaster pending`. With `--json` it prints a `shipmaster-answer` document.
 - `shipmaster report <project> [<item>] [--json]` prints attempts, fix rounds, time, tokens and known cost per item.
 - `shipmaster --version` prints the version.
 
-Under `--json`, `shipmaster status`, `shipmaster pending`, `shipmaster report` and `shipmaster answer` print one document on stdout. On a refusal (exit 1) or a usage error (exit 2) it is an `orq-error` document with a stable `code`, and stderr stays empty (spec-04, item 082).
+Under `--json`, `shipmaster status`, `shipmaster pending`, `shipmaster report` and `shipmaster answer` print one document on stdout. On a refusal (exit 1) or a usage error (exit 2) it is a `shipmaster-error` document with a stable `code`, and stderr stays empty (spec-04, item 082).
 
 `shipmaster doctor` is in the spec but not delivered yet.
 

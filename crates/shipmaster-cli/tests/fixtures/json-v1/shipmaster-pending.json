@@ -157,6 +157,6 @@
   ],
   "file": "<root>/queues/q.toml",
   "held": 1,
-  "schema": "orq-pending",
+  "schema": "shipmaster-pending",
   "version": 1
 }

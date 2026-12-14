@@ -23,7 +23,7 @@ pub(crate) fn decode(args: impl IntoIterator<Item = OsString>) -> Result<Vec<Str
     let arg = &args[bad];
     let flag = arg.as_encoded_bytes().first() == Some(&b'-');
     // Item 082: under `--json` of the four commands that take it, usage and the refusal
-    // are the `orq-error` document.
+    // are the `shipmaster-error` document.
     let json = matches!(command, Some("report" | "status" | "pending" | "answer"))
         && args[1..]
             .iter()

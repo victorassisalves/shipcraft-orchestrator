@@ -1,0 +1,8 @@
+# Item 127: The living docs say `shipmaster`, and the release tag glob covers both families
+
+Mechanical (docs and config, no behavior change), reserved by item 123 (choices 3 and 10) and done right after its merge, before the first `shipmaster` release PR is merged.
+
+- The living docs that name the command or the program say `shipmaster`, under item 123's rule and exceptions (choice 6: `.orq` and `orq/` paths, `orq-*` names, the schema names and `"by":"orq"`, `ORQ_*`, comments, history): `README.md`, `AGENTS.md`'s line on `shipmaster run` and the lock, `docs/README.md`, `docs/agents/README.md`, `docs/architecture.md`, `docs/github-ci.md`, `docs/roadmap.md`, specs 01, 02, 04, 05 and 06, `crates/shipmaster-cli/tests/fixtures/json-v1/README.md` (with its stale test path fixed), and ADR-016's "Implementation at main" and spec-04 Consequences lines. Item docs, other ADR bodies, `docs/escapes/`, `docs/baseline/`, `docs/agents/samples/` and `CHANGELOG.md` are history and stay.
+- `.shipcraft.toml`: `[report] release_tags = "sh*-v*"`. Open decision (h) of item 123 is settled against the installed Shipcraft (2.99.0, `nucleo/src/config/report.rs` at ea7b681): the value must be one string, `*` is its only wildcard, and `*` matches any run of bytes. A list is refused ("release_tags is not a string"). The one glob covers `shipmaster-v*` (from 0.47.0) and `shipcraft-orchestrator-v*` (up to 0.46.0, which `--fixes-release` may still name); this repository has no other tag family. Revert: `"shipcraft-orchestrator-v*"`.
+
+Checks: each group of files was edited by one session and read by another against item 123's rule (no problems found); `shipcraft status` reads the new config.

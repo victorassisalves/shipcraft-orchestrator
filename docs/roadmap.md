@@ -46,7 +46,7 @@ Goal: G1. CI failure and Blocking review findings go back to the branch owner au
 
 ### Idea: Numbers per item
 Goal: G1, G2, G5. Human minutes, rounds per phase, tokens and estimated cost per item, from the first pilot item.
-- Human minutes per item: waits outside orq measured (item 054); effort stays not measured
+- Human minutes per item: waits outside shipmaster measured (item 054); effort stays not measured
 - Rounds of RED, CI and review per item, with the reason of each return
 - Tokens and estimated cost per phase
 - One text and one JSON report
@@ -57,23 +57,23 @@ Shipped from v0.3.0 to v0.10.0 (see `CHANGELOG.md`): the queue, its limits, the 
 
 ### Idea: Queue with Now, Next and Later
 The pipeline pulls from Now, top to bottom. Queue size is separate from the work-in-progress limit.
-- Shipped: the planner (item 022, v0.3.0), the queue file (item 024, v0.4.0) and `orq queue <file> [--once]` (item 030, v0.7.0)
+- Shipped: the planner (item 022, v0.3.0), the queue file (item 024, v0.4.0) and `shipmaster queue <file> [--once]` (item 030, v0.7.0)
 
 ### Idea: Limits per project and overall
 Work-in-progress limit per project (default 2) and overall, local agent session limit, runner slots shared across projects.
-- Shipped: the limits in the queue file (item 024, v0.4.0); session and runner slots for `orq run --queue` (items 025 and 026, v0.5.0); the planner and the queue loop hold the work-in-progress limits (item 022, v0.3.0; item 030, v0.7.0)
+- Shipped: the limits in the queue file (item 024, v0.4.0); session and runner slots for `shipmaster run --queue` (items 025 and 026, v0.5.0); the planner and the queue loop hold the work-in-progress limits (item 022, v0.3.0; item 030, v0.7.0)
 
 ### Idea: Area lock
 Two items in the same area of the same project do not run together.
 - Shipped: the `Area:` line (item 023, v0.4.0); the areas frozen in the item lock (item 027, v0.6.0), read from the worktree's start commit (item 035, v0.8.0); the planner and the queue loop keep two items of one area apart (item 022, v0.3.0; item 030, v0.7.0)
 
 ### Idea: Item lock
-A second `orq run --queue` of an item that already runs is refused, whether the queue or a person started it.
+A second `shipmaster run --queue` of an item that already runs is refused, whether the queue or a person started it.
 - Shipped: `<file>.orq/items/<project>-<id>.lock` (item 027, v0.6.0), with fixes (item 035, v0.8.0)
 
 ### Idea: Stale-base gate
 No fresh item starts on a `main` that is behind `origin/main`.
-- Shipped: `orq queue` fetches `origin`'s `main` before a fresh start (item 031, v0.9.0)
+- Shipped: `shipmaster queue` fetches `origin`'s `main` before a fresh start (item 031, v0.9.0)
 
 ### Idea: Signals, crash and restart
 Stopping the queue leaves its children running, and a new queue does not start them twice.
@@ -81,7 +81,7 @@ Stopping the queue leaves its children running, and a new queue does not start t
 
 ### Idea: Status view
 One read-only view of what runs, what waits and why.
-- Shipped: `orq status <file> [--json]` (item 028, v0.6.0)
+- Shipped: `shipmaster status <file> [--json]` (item 028, v0.6.0)
 
 ### Idea: Discovery card as the gate to Now
 An item enters Now only with problem, countable acceptance criteria and a success signal. The RED must cover each criterion.
@@ -90,9 +90,9 @@ An item enters Now only with problem, countable acceptance criteria and a succes
 
 ### Idea: Inbox of what needs Victor
 Only what code and the product manager role could not solve, each with the evidence needed to decide, plus notifications.
-- Shipped: `orq pending <file> [--json]` (items 053 and 066)
-- Shipped: `orq answer <file> <id> retry|hold` (item 069)
-- Shipped: `orq queue` runs `--notify` with `pending <id>` for each new wait (item 070)
+- Shipped: `shipmaster pending <file> [--json]` (items 053 and 066)
+- Shipped: `shipmaster answer <file> <id> retry|hold` (item 069)
+- Shipped: `shipmaster queue` runs `--notify` with `pending <id>` for each new wait (item 070)
 - Open: answers to an item file's open decisions
 
 ### Idea: Read-only local board

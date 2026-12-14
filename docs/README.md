@@ -1,6 +1,6 @@
 # Development documentation
 
-What Shipmaster (the `orq` command) is, why it is built this way, and what comes next. Read this before working on an item.
+What Shipmaster (the `shipmaster` command) is, why it is built this way, and what comes next. Read this before working on an item.
 
 This folder was first taken from the planning tool on 2026-12-05 and is updated in `docs:` PRs since; the roadmap's Shipped lines name the release of each item they list, and `CHANGELOG.md` lists every release. The planning tool (Hands-off) is the source of truth for decisions and items (ADR-010); when the two differ, Hands-off wins and this folder is updated in a `docs:` PR.
 
@@ -25,7 +25,7 @@ This folder was first taken from the planning tool on 2026-12-05 and is updated 
 | `adr/adr-002.md` | A thin layer over the agent CLIs: headless sessions, a fresh one per phase |
 | `adr/adr-002-amendment-agent-profiles.md` | Amendment: an agent is a family in code plus a profile as data that can only add safety cuts |
 | `adr/adr-003.md` | Shipcraft is the only gate and the single source of roles |
-| `adr/adr-003-amendment-delivered-scope.md` | Amendment: the Shipcraft files orq reads for fix rounds (item 015), approved |
+| `adr/adr-003-amendment-delivered-scope.md` | Amendment: the Shipcraft files shipmaster reads for fix rounds (item 015), approved |
 | `adr/adr-004.md` | Ports and adapters, with one command interface, and a blueprint enforced by tests |
 | `adr/adr-004-amendment-arch-guardrails.md` | Amendment: what `orq-arch` checks: no dependency inside a layer, no I/O in the core, tests in `tests/` (item 074) |
 | `adr/adr-005.md` | Rust as the implementation language |
@@ -44,9 +44,9 @@ This folder was first taken from the planning tool on 2026-12-05 and is updated 
 | `adr/adr-012-amendment-json-snapshots.md` | Amendment: the snapshot test of the five JSON documents lands before `orq-app`, and item 080 keeps it passing (item 085) |
 | `adr/adr-012-amendment-orq-app.md` | Amendment: `orq-app` lands in four items, with the blueprint in two steps (items 080, 093, 094, 095 and 097) |
 | `adr/adr-012-amendment-cancel.md` | Amendment: the run's cancel token lives in the support layer, and `main` returns every exit code (item 081) |
-| `adr/adr-014.md` | The mission pm: the mission as the unit of autonomy, enforced by orq |
+| `adr/adr-014.md` | The mission pm: the mission as the unit of autonomy, enforced by shipmaster |
 | `adr/adr-015.md` | Fresh items start from the fetched `origin/main`, not the local `main` |
-| `adr/adr-016.md` | The product is named Shipmaster; the command stays `orq`, and the rest of the rename is planned, not approved |
+| `adr/adr-016.md` | The product is named Shipmaster; the command is `shipmaster` (item 123), and the rest of the rename is planned, not approved |
 
 Each ADR's Status line also says how much of it main implements.
 
@@ -59,7 +59,7 @@ Each ADR's Status line also says how much of it main implements.
 | `specs/spec-03-context-pack.md` | The context pack per phase (0.1) |
 | `specs/spec-04-cli.md` | The command line: commands, lines, exit codes, JSON documents and the write set (0.1) |
 | `specs/spec-05-queue-and-limits.md` | The queue, its limits and the area lock (0.2) |
-| `specs/spec-06-environment-contract.md` | The environment contract: what orq promises in a hostile but legal environment (0.2) |
+| `specs/spec-06-environment-contract.md` | The environment contract: what shipmaster promises in a hostile but legal environment (0.2) |
 
 ## Reading order for a new session
 

@@ -95,7 +95,7 @@ fn status_json_gives_each_project_its_key_and_each_item_its_display_id() {
     let f = Fixture::new("json");
     f.queue("key = \"SM\"\n");
     let v = f.json();
-    assert_eq!(v["schema"], "orq-status");
+    assert_eq!(v["schema"], concat!(json_name!(), "-status"));
     assert_eq!(v["version"], 1);
     let p1 = project(&v, "p1");
     let p2 = project(&v, "p2");
@@ -161,7 +161,7 @@ fn a_bad_key_refuses_every_reader_of_the_queue_file() {
     assert_eq!(out.status.code(), Some(1), "{out:?}");
     assert!(out.stderr.is_empty(), "{out:?}");
     let v: Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(v["schema"], "orq-error");
+    assert_eq!(v["schema"], concat!(json_name!(), "-error"));
     assert_eq!(v["version"], 1);
     assert_eq!(v["code"], "queue_file_invalid");
     assert_eq!(v["why"], why);

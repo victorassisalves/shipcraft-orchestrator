@@ -255,7 +255,7 @@ fn status_names_last_fetched_behind_current_and_no_origin_and_allows_resume() {
     assert_eq!(lines(&f.status(false)), f.expected());
     let j = f.json();
     assert_eq!(j["version"], 1);
-    assert_eq!(j["schema"], "orq-status");
+    assert_eq!(j["schema"], concat!(json_name!(), "-status"));
     for (i, name, behind, detail) in [
         (0, "behind", json!(2), Value::Null),
         (1, "not_checked", Value::Null, json!("no origin remote")),

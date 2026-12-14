@@ -345,7 +345,7 @@ fn queue_refusals_match_the_reader_and_create_nothing() {
             if json {
                 assert!(out.stderr.is_empty(), "{out:?}");
                 let v: Value = serde_json::from_slice(&out.stdout).unwrap();
-                assert_eq!(v["schema"], "orq-error");
+                assert_eq!(v["schema"], concat!(json_name!(), "-error"));
                 assert_eq!(v["command"], "status");
                 assert_eq!(v["text"], want.trim_end_matches('\n'));
             } else {
@@ -724,7 +724,7 @@ fn typed(v: &Value, ty: &str, visited: &mut BTreeSet<String>) {
 fn check(v: &Value) -> BTreeSet<String> {
     let mut visited = BTreeSet::new();
     typed(v, "document", &mut visited);
-    assert_eq!(v["schema"], "orq-status");
+    assert_eq!(v["schema"], concat!(json_name!(), "-status"));
     assert_eq!(v["version"], 1);
     visited
 }

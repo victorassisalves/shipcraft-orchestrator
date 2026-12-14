@@ -1,4 +1,5 @@
 //! Item 097: the final entry boundary and its application re-exports.
+include!("../../shipmaster-cli/tests/fixtures/me.rs");
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -90,11 +91,11 @@ fn the_entry_layer_holds_no_moved_work() {
             .any(|(name, _)| name == "crates/shipmaster-cli/src/main.rs")
     );
     let needles = [
-        "\"orq-status\"",
-        "\"orq-pending\"",
-        "\"orq-error\"",
-        "\"orq-answer\"",
-        "\"orq-report\"",
+        concat!("\"", json_name!(), "-status\""),
+        concat!("\"", json_name!(), "-pending\""),
+        concat!("\"", json_name!(), "-error\""),
+        concat!("\"", json_name!(), "-answer\""),
+        concat!("\"", json_name!(), "-report\""),
         "\"ORQ_SESSION\"",
         "fn notify_program",
         "fn notify_refusal",

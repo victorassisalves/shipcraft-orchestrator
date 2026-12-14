@@ -196,7 +196,7 @@ fn error_document(command: &str, code: &str, r: &shipmaster_core::Refusal, args:
         .skip(1)
         .find_map(|l| l.strip_prefix("Next: "))
         .unwrap();
-    json!({"schema":"orq-error","version":1,"command":command,"code":code,"by":if r.by() == "shipmaster" { "orq" } else { r.by() },"what":r.what(),"why":why,"next":next,"text":r.text(),"lines":lines,"args":args})
+    json!({"schema":concat!(json_name!(), "-error"),"version":1,"command":command,"code":code,"by":if r.by() == me!() { json_name!() } else { r.by() },"what":r.what(),"why":why,"next":next,"text":r.text(),"lines":lines,"args":args})
 }
 fn error(out: &Output, command: &str, code: &str, r: &shipmaster_core::Refusal, args: Value) {
     let v = document(out, 1);
@@ -433,7 +433,7 @@ fn usage_under_json_prints_the_usage_document() {
             _ => concat!(me!(), " answer <file> <id> retry|hold [--json]"),
         };
         let line = format!("{me}: usage: {usage}", me = me!());
-        let want = json!({"schema":"orq-error","version":1,"command":args[0],"code":"usage","by":"orq","what":usage,"why":"","next":"","text":line,"lines":[line],"args":{}});
+        let want = json!({"schema":concat!(json_name!(), "-error"),"version":1,"command":args[0],"code":"usage","by":json_name!(),"what":usage,"why":"","next":"","text":line,"lines":[line],"args":{}});
         assert_eq!(document(&f.command(&args).output().unwrap(), 2), want);
     }
     let out = f
@@ -445,7 +445,7 @@ fn usage_under_json_prints_the_usage_document() {
     let line = concat!(me!(), ": usage: ", me!(), " status <file> [--json]");
     assert_eq!(
         document(&out, 2),
-        json!({"schema":"orq-error","version":1,"command":"status","code":"usage","by":"orq","what":concat!(me!(), " status <file> [--json]"),"why":"","next":"","text":line,"lines":[line],"args":{}})
+        json!({"schema":concat!(json_name!(), "-error"),"version":1,"command":"status","code":"usage","by":json_name!(),"what":concat!(me!(), " status <file> [--json]"),"why":"","next":"","text":line,"lines":[line],"args":{}})
     );
     let out = f
         .command(&["status"])

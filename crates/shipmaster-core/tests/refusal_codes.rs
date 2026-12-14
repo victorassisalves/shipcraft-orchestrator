@@ -215,8 +215,14 @@ fn refusal_codes_and_document_names_are_frozen() {
             );
         }
     }
-    assert_eq!((ERROR_SCHEMA, ERROR_VERSION), ("orq-error", 1));
-    assert_eq!((ANSWER_SCHEMA, ANSWER_VERSION), ("orq-answer", 1));
+    assert_eq!(
+        (ERROR_SCHEMA, ERROR_VERSION),
+        (concat!(json_name!(), "-error"), 1)
+    );
+    assert_eq!(
+        (ANSWER_SCHEMA, ANSWER_VERSION),
+        (concat!(json_name!(), "-answer"), 1)
+    );
 }
 #[test]
 fn a_refusal_has_the_generic_code_until_a_site_gives_one() {

@@ -221,14 +221,14 @@ fn orq_status_v1_matches_its_golden_file() {
     running.try_lock().unwrap();
     let out = f.run(&["status", "q.toml", "--json"]);
     assert!(out.stderr.is_empty(), "{out:?}");
-    check("orq-status", &f.fixed(&out, 0));
+    check(concat!(json_name!(), "-status"), &f.fixed(&out, 0));
 }
 #[test]
 fn orq_pending_v1_matches_its_golden_file() {
     let f = Fixture::mixed("pending");
     let out = f.run(&["pending", "q.toml", "--json"]);
     assert!(out.stderr.is_empty(), "{out:?}");
-    check("orq-pending", &f.fixed(&out, 0));
+    check(concat!(json_name!(), "-pending"), &f.fixed(&out, 0));
 }
 #[test]
 fn orq_report_v1_matches_its_golden_file() {
@@ -247,14 +247,14 @@ fn orq_report_v1_matches_its_golden_file() {
     .unwrap();
     fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).unwrap();
     let out = f.run(&["report", f.p1.to_str().unwrap(), "--json"]);
-    check("orq-report", &f.fixed(&out, 0));
+    check(concat!(json_name!(), "-report"), &f.fixed(&out, 0));
 }
 #[test]
 fn orq_error_v1_matches_its_golden_file() {
     let f = Fixture::mixed("error");
     let out = f.run(&["answer", "q.toml", "p1/903/branch_exists", "hold", "--json"]);
     assert!(out.stderr.is_empty(), "{out:?}");
-    check("orq-error", &f.fixed(&out, 1));
+    check(concat!(json_name!(), "-error"), &f.fixed(&out, 1));
 }
 #[test]
 fn orq_answer_v1_matches_its_golden_file() {
@@ -277,7 +277,7 @@ fn orq_answer_v1_matches_its_golden_file() {
     assert!(out.stderr.is_empty(), "{out:?}");
     assert!(Timestamp::parse(at).unwrap() >= before, "{at}");
     check(
-        "orq-answer",
+        concat!(json_name!(), "-answer"),
         &got.replacen(&format!("\"{at}\""), &format!("\"{NOW}\""), 1),
     );
 }

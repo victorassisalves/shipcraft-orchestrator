@@ -31,7 +31,7 @@ fn orq_watch_v1_live_mid_session_matches_its_golden_file() {
     e.push(event(4, "tool", &format!("{TOOL}: failed")));
     w.file("1-red.jsonl", &e);
     let _held = w.hold();
-    golden(&w, "orq-watch-live", &[]);
+    golden(&w, concat!(json_name!(), "-watch-live"), &[]);
 }
 #[test]
 fn orq_watch_v1_finished_ok_matches_its_golden_file() {
@@ -47,18 +47,18 @@ fn orq_watch_v1_finished_ok_matches_its_golden_file() {
         end(6, "ok"),
     ]);
     w.file("1-red.jsonl", &e);
-    golden(&w, "orq-watch-finished", &[]);
+    golden(&w, concat!(json_name!(), "-watch-finished"), &[]);
 }
 #[test]
 fn orq_watch_v1_dead_without_session_end_matches_its_golden_file() {
     let w = W::new("golden-dead");
     w.file("1-red.jsonl", &first_three());
-    golden(&w, "orq-watch-dead", &[]);
+    golden(&w, concat!(json_name!(), "-watch-dead"), &[]);
 }
 #[test]
 fn orq_watch_v1_no_run_matches_its_golden_file() {
     let w = W::new("golden-no-run");
-    golden(&w, "orq-watch-no-run", &[]);
+    golden(&w, concat!(json_name!(), "-watch-no-run"), &[]);
     assert!(!w.folder.exists());
 }
 #[test]
@@ -89,5 +89,5 @@ fn orq_watch_v1_paginated_matches_its_golden_file() {
             ),
         ],
     );
-    golden(&w, "orq-watch-paged", &["--limit=3"]);
+    golden(&w, concat!(json_name!(), "-watch-paged"), &["--limit=3"]);
 }

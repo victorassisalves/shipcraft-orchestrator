@@ -227,7 +227,7 @@ fn error_document(command: &str, code: &str, r: &shipmaster_core::Refusal, args:
         .skip(1)
         .find_map(|l| l.strip_prefix("Next: "))
         .unwrap();
-    json!({"schema":"orq-error","version":1,"command":command,"code":code,"by":if r.by() == "shipmaster" { "orq" } else { r.by() },"what":r.what(),"why":why,"next":next,"text":r.text(),"lines":lines,"args":args})
+    json!({"schema":concat!(json_name!(), "-error"),"version":1,"command":command,"code":code,"by":if r.by() == me!() { json_name!() } else { r.by() },"what":r.what(),"why":why,"next":next,"text":r.text(),"lines":lines,"args":args})
 }
 fn error(out: &Output, command: &str, code: &str, r: &shipmaster_core::Refusal, args: Value) {
     let v = document(out, 1);
@@ -289,7 +289,7 @@ fn answer_json_prints_the_answer_document_and_writes_the_same_line() {
         };
         let v = document(&out, 0);
         assert_eq!(v.as_object().unwrap().len(), 5);
-        assert_eq!(v["schema"], "orq-answer");
+        assert_eq!(v["schema"], concat!(json_name!(), "-answer"));
         assert_eq!(v["version"], 1);
         assert_eq!(v["file"], file);
         assert_eq!(v["answer"], saved(&f));

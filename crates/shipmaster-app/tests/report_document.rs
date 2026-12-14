@@ -33,7 +33,7 @@ fn an_empty_journal_is_the_orq_report_document() {
     assert_eq!(
         report_document(&empty()),
         json!({
-            "schema": "orq-report", "version": 1, "journal": JOURNAL,
+            "schema": concat!(json_name!(), "-report"), "version": 1, "journal": JOURNAL,
             "skipped_lines": [], "items": [], "not_measured": NOT_MEASURED,
             "shipcraft": null
         })

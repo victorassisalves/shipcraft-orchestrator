@@ -372,7 +372,7 @@ fn usage_errors_read_and_write_nothing() {
             assert_eq!(out.status.code(), Some(2));
             assert!(out.stderr.is_empty(), "{out:?}");
             let v: Value = serde_json::from_slice(&out.stdout).unwrap();
-            assert_eq!(v["schema"], "orq-error");
+            assert_eq!(v["schema"], concat!(json_name!(), "-error"));
             assert_eq!(v["command"], "answer");
             assert_eq!(v["code"], "usage");
             assert_eq!(v["text"], USAGE.trim_end_matches('\n'));

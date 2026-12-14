@@ -59,8 +59,8 @@ fn a_refusal_is_the_orq_error_document() {
     assert_eq!(
         refusal_document("status", &refusal),
         json!({
-            "schema": "orq-error", "version": 1, "command": "status",
-            "code": "queue_file_missing", "by": "orq",
+            "schema": concat!(json_name!(), "-error"), "version": 1, "command": "status",
+            "code": "queue_file_missing", "by": json_name!(),
             "what": "queue file q.toml cannot be read", "why": "y", "next": "n",
             "text": concat!(me!(), " refused: queue file q.toml cannot be read\nWhy: y\nNext: n"),
             "lines": [concat!(me!(), " refused: queue file q.toml cannot be read"), "Why: y", "Next: n"],
@@ -75,7 +75,7 @@ fn a_tool_refusal_keeps_every_line() {
     assert_eq!(
         refusal_document("report", &Refusal::verbatim(text).unwrap()),
         json!({
-            "schema": "orq-error", "version": 1, "command": "report",
+            "schema": concat!(json_name!(), "-error"), "version": 1, "command": "report",
             "code": "refused", "by": "shipcraft", "what": "x", "why": "a", "next": "c",
             "text": text,
             "lines": ["shipcraft refused: x", "Why: a", "b", "Next: c", "d"],
@@ -90,8 +90,8 @@ fn a_usage_line_is_the_usage_document() {
     assert_eq!(
         usage_document("pending", line),
         json!({
-            "schema": "orq-error", "version": 1, "command": "pending", "code": "usage",
-            "by": "orq", "what": concat!(me!(), " pending <file> [--json]"), "why": "", "next": "",
+            "schema": concat!(json_name!(), "-error"), "version": 1, "command": "pending", "code": "usage",
+            "by": json_name!(), "what": concat!(me!(), " pending <file> [--json]"), "why": "", "next": "",
             "text": line, "lines": [line], "args": {}
         })
     );
@@ -110,7 +110,7 @@ fn an_empty_queue_is_an_orq_status_document() {
     assert_eq!(
         status_document(&spec(), &status_view(&spec(), &[], &[], &[])),
         json!({
-            "schema": "orq-status", "version": 1, "file": FILE,
+            "schema": concat!(json_name!(), "-status"), "version": 1, "file": FILE,
             "limits": {
                 "wip": {"used": 0, "allowed": 1},
                 "sessions": {"used": 0, "allowed": 2},
@@ -127,7 +127,7 @@ fn an_empty_queue_is_an_orq_pending_document() {
     assert_eq!(
         pending_document(&empty_pending()),
         json!({
-            "schema": "orq-pending", "version": 1, "file": FILE,
+            "schema": concat!(json_name!(), "-pending"), "version": 1, "file": FILE,
             "count": 0, "held": 0, "entries": []
         })
     );
@@ -140,7 +140,7 @@ fn an_answer_is_the_orq_answer_document() {
     assert_eq!(
         answer_document(&empty_pending(), &answer, text),
         json!({
-            "schema": "orq-answer", "version": 1, "file": FILE,
+            "schema": concat!(json_name!(), "-answer"), "version": 1, "file": FILE,
             "answer": {"id": "p1/002", "choice": "retry", "at_row": ROW, "at": AT},
             "text": text
         })

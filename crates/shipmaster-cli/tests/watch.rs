@@ -219,7 +219,7 @@ fn refusal(w: &W, flags: &[&str], code: &str, why: &str, want: &str, args: Value
     assert_eq!(out.status.code(), Some(1), "{out:?}");
     assert!(out.stderr.is_empty());
     let d: Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(d["schema"], "orq-error");
+    assert_eq!(d["schema"], concat!(json_name!(), "-error"));
     assert_eq!(d["version"], 1);
     assert_eq!(d["command"], "watch");
     assert_eq!(d["code"], code);
@@ -356,7 +356,7 @@ fn usage_json(out: std::process::Output) {
     assert_eq!(out.status.code(), Some(2), "{out:?}");
     assert!(out.stderr.is_empty(), "{out:?}");
     let d: Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(d["schema"], "orq-error");
+    assert_eq!(d["schema"], concat!(json_name!(), "-error"));
     assert_eq!(d["version"], 1);
     assert_eq!(d["code"], "usage");
     assert_eq!(d["command"], "watch");

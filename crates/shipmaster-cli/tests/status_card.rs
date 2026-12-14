@@ -488,7 +488,7 @@ fn typed(v: &Value, ty: &str, visited: &mut BTreeSet<String>) {
 fn check(v: &Value) -> BTreeSet<String> {
     let mut visited = BTreeSet::new();
     typed(v, "document", &mut visited);
-    assert_eq!(v["schema"], "orq-status");
+    assert_eq!(v["schema"], concat!(json_name!(), "-status"));
     assert_eq!(v["version"], 1);
     visited
 }

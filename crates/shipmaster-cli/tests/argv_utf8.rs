@@ -242,7 +242,7 @@ fn non_utf8_status_pending_and_report_arguments_are_refused() {
     assert_eq!(out.status.code(), Some(1));
     assert!(out.stderr.is_empty(), "{out:?}");
     let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(v["schema"], "orq-error");
+    assert_eq!(v["schema"], concat!(json_name!(), "-error"));
     assert_eq!(v["code"], "argument_not_utf8");
     assert_eq!(v["command"], "report");
     assert_eq!(v["text"], not_utf8("proj�").trim_end_matches('\n'));

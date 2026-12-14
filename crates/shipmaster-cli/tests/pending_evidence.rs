@@ -611,7 +611,7 @@ fn json_gains_pr_refusal_and_decisions_under_version_1() {
         visited,
         BTreeSet::from(["document", "entry", "command", "pr", "evidence", "decision"])
     );
-    assert_eq!(v["schema"], "orq-pending");
+    assert_eq!(v["schema"], concat!(json_name!(), "-pending"));
     assert_eq!(v["version"], 1);
     assert_eq!(v["count"], 2);
     let e = &v["entries"][0];

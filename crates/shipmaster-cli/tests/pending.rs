@@ -364,7 +364,7 @@ fn queue_refusal_matches_queue_source_without_writes() {
             if j {
                 assert!(out.stderr.is_empty(), "{out:?}");
                 let v: Value = serde_json::from_slice(&out.stdout).unwrap();
-                assert_eq!(v["schema"], "orq-error");
+                assert_eq!(v["schema"], concat!(json_name!(), "-error"));
                 assert_eq!(v["command"], "pending");
                 assert_eq!(v["text"], refusal);
             } else {
@@ -826,7 +826,7 @@ fn json_has_the_versioned_schema_and_lossless_command() {
         visited,
         BTreeSet::from(["document", "entry", "command", "evidence"])
     );
-    assert_eq!(v["schema"], "orq-pending");
+    assert_eq!(v["schema"], concat!(json_name!(), "-pending"));
     assert_eq!(v["version"], 1);
     assert_eq!(v["file"], json!(f.q));
     assert_eq!(v["count"], 2);

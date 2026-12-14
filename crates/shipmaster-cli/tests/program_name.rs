@@ -1,4 +1,5 @@
 //! Item 123: the command names itself, while the v1 JSON envelope stays compatible.
+include!("fixtures/me.rs");
 use serde_json::{Value, json};
 use std::{path::Path, process::Command, process::Output};
 
@@ -104,9 +105,9 @@ fn refusals_say_shipmaster_and_the_error_document_keeps_by_orq() {
     assert!(out.stdout.is_empty(), "{out:?}");
     assert_eq!(out.stderr, format!("{}\n", lines.join("\n")).as_bytes());
     let v = document(&run(&["status", file, "--json"]), 1);
-    assert_eq!(v["schema"], "orq-error");
+    assert_eq!(v["schema"], concat!(json_name!(), "-error"));
     assert_eq!(v["version"], 1);
-    assert_eq!(v["by"], "orq");
+    assert_eq!(v["by"], json_name!());
     assert_eq!(v["code"], "queue_file_missing");
     assert_eq!(v["what"], what);
     assert_eq!(v["why"], why);
@@ -114,10 +115,10 @@ fn refusals_say_shipmaster_and_the_error_document_keeps_by_orq() {
     assert_eq!(v["lines"], json!(lines));
     assert_eq!(v["text"], lines.join("\n"));
     let v = document(&run(&["status", "--json", "--bogus"]), 2);
-    assert_eq!(v["schema"], "orq-error");
+    assert_eq!(v["schema"], concat!(json_name!(), "-error"));
     assert_eq!(v["version"], 1);
     assert_eq!(v["code"], "usage");
-    assert_eq!(v["by"], "orq");
+    assert_eq!(v["by"], json_name!());
     assert_eq!(v["what"], "shipmaster status <file> [--json]");
     assert_eq!(
         v["text"],

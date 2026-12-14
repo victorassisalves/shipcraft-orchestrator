@@ -1120,7 +1120,7 @@ fn getters_slot_templates_and_repeat_reads_are_stable() {
     );
     assert_eq!(view(&sp, &ps), view(&sp, &ps));
     assert_eq!(view(&sp, &ps).to_string(), view(&sp, &ps).to_string());
-    assert_eq!(STATUS_SCHEMA, "orq-status");
+    assert_eq!(STATUS_SCHEMA, concat!(json_name!(), "-status"));
     assert_eq!(STATUS_VERSION, 1);
     assert_eq!(view(&sp, &ps).to_string().lines().last(), Some(SB));
 }

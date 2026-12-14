@@ -278,7 +278,7 @@ fn report_json_contains_attempts_sums_rounds_and_filtered_items() {
     let j = put(&c, E);
     let p = c.project.to_str().unwrap();
     let v = json_result(&report(&c, &[p, "--json"]), &j);
-    assert_eq!(v["schema"], "orq-report");
+    assert_eq!(v["schema"], concat!(json_name!(), "-report"));
     assert_eq!(v["version"], 1);
     assert_eq!(v["journal"], j.to_str().unwrap());
     assert_eq!(v["skipped_lines"], json!([4, 9]));
@@ -383,7 +383,7 @@ fn missing_journal_refuses_without_creating_it() {
     assert_eq!(out.status.code(), Some(1));
     assert!(out.stderr.is_empty(), "{out:?}");
     let v: Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(v["schema"], "orq-error");
+    assert_eq!(v["schema"], concat!(json_name!(), "-error"));
     assert_eq!(v["command"], "report");
     assert_eq!(v["code"], "journal_missing");
     assert_eq!(v["text"], want);

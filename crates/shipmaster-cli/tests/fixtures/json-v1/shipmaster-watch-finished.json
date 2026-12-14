@@ -74,7 +74,7 @@
   "live": false,
   "more": false,
   "next": "6",
-  "schema": "orq-watch",
+  "schema": "shipmaster-watch",
   "sessions": [
     {
       "agent": "claude",

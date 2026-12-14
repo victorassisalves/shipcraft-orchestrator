@@ -27,25 +27,32 @@
     {
       "agent": "claude",
       "at": "2026-12-13T10:00:03.000Z",
-      "kind": "tool",
-      "model": "claude-opus-5-5",
-      "role": "red",
+      "kind": "session_start",
+      "model": null,
+      "role": "draft",
       "seq": 3,
-      "session": 1,
-      "summary": "Bash: cargo test -p orq-core --test gate_echo",
+      "session": 2,
+      "summary": "draft session started: claude",
       "truncated": false
     }
   ],
   "live": false,
-  "more": false,
+  "more": true,
   "next": "3",
-  "schema": "orq-watch",
+  "schema": "shipmaster-watch",
   "sessions": [
     {
       "agent": "claude",
       "model": "claude-opus-5-5",
       "role": "red",
       "session": 1,
+      "state": "ended"
+    },
+    {
+      "agent": "claude",
+      "model": null,
+      "role": "draft",
+      "session": 2,
       "state": "unknown"
     }
   ],

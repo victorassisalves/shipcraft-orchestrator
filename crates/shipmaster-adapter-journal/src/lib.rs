@@ -190,7 +190,9 @@ fn write_row(state: &mut State, row: &JournalRow) -> Result<(), ToolError> {
         return Err(append_error("the journal is not open".into()));
     };
     let Some(identity) = identity(row) else {
-        return Err(append_error("a row kind this orq cannot write".into()));
+        return Err(append_error(
+            "a row kind this shipmaster cannot write".into(),
+        ));
     };
     if state.seen.contains(&identity) {
         return Ok(());
@@ -573,7 +575,7 @@ fn parse_bytes(bytes: &[u8], shown: &str) -> Result<Parsed, ToolError> {
                     && v > VERSION
                 {
                     return Err(journal_error(format!(
-                        "line {n} of {shown} was written by a newer orq (v {v})"
+                        "line {n} of {shown} was written by a newer shipmaster (v {v})"
                     )));
                 }
                 // Item 065: a merge line; the first of each item is kept.
@@ -753,9 +755,9 @@ impl RunLock for JournalFiles {
             }
             if n == ITEM_LOCK_TRIES {
                 return Err(lock_error(format!(
-                    "cannot take {shown}: other processes read it at each of orq's \
+                    "cannot take {shown}: other processes read it at each of shipmaster's \
                      {ITEM_LOCK_TRIES} tries (lsof lists the processes that have it open; \
-                     a stopped orq status is one)"
+                     a stopped shipmaster status is one)"
                 )));
             }
             self.clock.sleep(ITEM_LOCK_POLL);

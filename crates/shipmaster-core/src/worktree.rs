@@ -186,7 +186,7 @@ pub fn run_in_worktree_events(
     let records = ports.trees.list().map_err(|e| before.tool(e))?;
     let main = records.first().ok_or_else(|| {
         Refusal::new(
-            "orq",
+            "shipmaster",
             "git worktree list failed",
             "git listed no worktree",
             "fix what git worktree list reported, then run again",
@@ -217,7 +217,7 @@ pub fn run_in_worktree_events(
         }
         Row::Project => {
             progress(&RunEvent::Line(format!(
-                "orq: {} is checked out in {}; orq run goes on there, without a worktree",
+                "shipmaster: {} is checked out in {}; shipmaster run goes on there, without a worktree",
                 tree.b(),
                 clean(&root.display().to_string())
             )));
@@ -294,7 +294,11 @@ impl Tree<'_, '_> {
     }
     /// `orq run <project> <id> --worktree`, as lines and refusals write it.
     fn again(&self) -> String {
-        format!("orq run {} {} --worktree", clean(self.project), self.id)
+        format!(
+            "shipmaster run {} {} --worktree",
+            clean(self.project),
+            self.id
+        )
     }
 
     /// Choice 4's rows 2 to 9, in order; the refusing rows are refused here.
@@ -316,7 +320,7 @@ impl Tree<'_, '_> {
                     clean(reason)
                 };
                 return Err(Refusal::new(
-                    "orq",
+                    "shipmaster",
                     &format!("the worktree of {b} is locked ({reason}): {at}"),
                     "git refuses to remove or reuse a locked worktree, and the reason initializing means a git worktree add was cut short",
                     &format!(
@@ -326,7 +330,7 @@ impl Tree<'_, '_> {
             }
             if record.prunable() {
                 return Err(Refusal::new(
-                    "orq",
+                    "shipmaster",
                     &format!("the worktree of {b} is gone: {at}"),
                     &format!(
                         "its folder was deleted, and git still lists it, so git refuses to check {b} out anywhere else"
@@ -346,10 +350,10 @@ impl Tree<'_, '_> {
                 None => "a detached HEAD".to_owned(),
             };
             return Err(Refusal::new(
-                "orq",
+                "shipmaster",
                 &format!("{w} is a worktree of {holds}, not of {b}"),
                 &format!(
-                    "orq makes item {}'s worktree at {w}, and git keeps that folder for another checkout",
+                    "shipmaster makes item {}'s worktree at {w}, and git keeps that folder for another checkout",
                     self.id
                 ),
                 &format!(
@@ -368,13 +372,13 @@ impl Tree<'_, '_> {
         }
         let x = clean(&record.path().display().to_string());
         Err(Refusal::new(
-            "orq",
+            "shipmaster",
             &format!("{b} is checked out in {x}"),
             &format!(
-                "orq run --worktree runs an item in the project checkout given or in its own worktree {w}, never in another checkout"
+                "shipmaster run --worktree runs an item in the project checkout given or in its own worktree {w}, never in another checkout"
             ),
             &format!(
-                "run orq run {x} {} --worktree to go on there, or switch {x} to another branch, then run {again} again",
+                "run shipmaster run {x} {} --worktree to go on there, or switch {x} to another branch, then run {again} again",
                 self.id
             ),
         ))
@@ -405,23 +409,23 @@ impl Tree<'_, '_> {
         let changed = vcs.changed_paths().map_err(|e| before.tool(e))?;
         if changed.iter().any(|changed| changed == path) {
             return Err(Refusal::new(
-                "orq",
+                "shipmaster",
                 &format!(
                     "item file {file} has changes in {}",
                     clean(&root.display().to_string())
                 ),
                 &format!(
-                    "orq makes the item's worktree from {shown}'s commit, so the sessions would read the committed item file, not these changes"
+                    "shipmaster makes the item's worktree from {shown}'s commit, so the sessions would read the committed item file, not these changes"
                 ),
                 &next,
             ));
         }
         if !trees.holds(start, path).map_err(|e| before.tool(e))? {
             return Err(Refusal::new(
-                "orq",
+                "shipmaster",
                 &format!("item file {file} is not committed on {shown}"),
                 &format!(
-                    "orq makes the item's worktree from {shown}, and the sessions read the item file there"
+                    "shipmaster makes the item's worktree from {shown}, and the sessions read the item file there"
                 ),
                 &next,
             ));
@@ -435,7 +439,7 @@ impl Tree<'_, '_> {
                 | ToolError::Cancelled { what, detail } => crate::deadline_coded(
                     timed_out,
                     Refusal::new(
-                        "orq",
+                        "shipmaster",
                         &format!("{} failed", clean(&what)),
                         &clean(&detail),
                         &self.made(&clean(&what), from.is_some()),
@@ -491,7 +495,7 @@ impl Tree<'_, '_> {
     /// The line for a run lock another run holds.
     fn held(&self, holder: &RunHolder) -> String {
         format!(
-            "orq: worktree {} kept: another orq run holds it ({})",
+            "shipmaster: worktree {} kept: another shipmaster run holds it ({})",
             self.w(),
             clean(holder.path())
         )
@@ -501,21 +505,27 @@ impl Tree<'_, '_> {
     fn after_merge(&self, head: Sha) -> RunEvent {
         let (w, b) = (self.w(), self.b());
         match self.lock() {
-            Err(reason) => self.left(false, format!("orq: worktree {w} kept: {reason}")),
+            Err(reason) => self.left(false, format!("shipmaster: worktree {w} kept: {reason}")),
             Ok(Some(holder)) => self.left(false, self.held(&holder)),
             Ok(None) => {
                 let (removed, line) = match self.ports.trees.list() {
-                    Err(error) => (false, format!("orq: worktree {w} kept: {}", reason(error))),
+                    Err(error) => (
+                        false,
+                        format!("shipmaster: worktree {w} kept: {}", reason(error)),
+                    ),
                     Ok(records) if !self.at_head(&records, head) => (
                         false,
                         format!(
-                            "orq: worktree {w} kept: it is not on {b} at the merged head {}",
+                            "shipmaster: worktree {w} kept: it is not on {b} at the merged head {}",
                             head.as_str()
                         ),
                     ),
                     Ok(_) => match self.ports.trees.remove(&self.at) {
-                        Ok(()) => (true, format!("orq: worktree {w} removed; {b} stays")),
-                        Err(error) => (false, format!("orq: worktree {w} kept: {}", reason(error))),
+                        Ok(()) => (true, format!("shipmaster: worktree {w} removed; {b} stays")),
+                        Err(error) => (
+                            false,
+                            format!("shipmaster: worktree {w} kept: {}", reason(error)),
+                        ),
                     },
                 };
                 self.ports.lock.release();
@@ -562,7 +572,7 @@ impl Tree<'_, '_> {
                     Some((false, _)) => self.left(
                         true,
                         format!(
-                            "orq: worktree {} removed: the run left no commit there; {} stays",
+                            "shipmaster: worktree {} removed: the run left no commit there; {} stays",
                             self.w(),
                             self.b()
                         ),
@@ -577,11 +587,14 @@ impl Tree<'_, '_> {
         let (w, b) = (self.w(), self.b());
         match self.ports.trees.delete_branch(&self.branch, &start) {
             Ok(()) => format!(
-                "orq: worktree {w} removed and {b} deleted: the run left no commit there; follow the refusal's Next on {}, not on {b}, then run {}",
+                "shipmaster: worktree {w} removed and {b} deleted: the run left no commit there; follow the refusal's Next on {}, not on {b}, then run {}",
                 clean(self.base),
                 self.again()
             ),
-            Err(error) => format!("orq: worktree {w} removed; {b} kept: {}", reason(error)),
+            Err(error) => format!(
+                "shipmaster: worktree {w} removed; {b} kept: {}",
+                reason(error)
+            ),
         }
     }
 
@@ -589,7 +602,7 @@ impl Tree<'_, '_> {
     fn kept(&self) -> String {
         let (w, b) = (self.w(), self.b());
         format!(
-            "orq: worktree {w} kept for {b}; run the Next line's commands in {w} (git switch {} fails there), then go on with {}; to start over, once no orq run or session uses it: git worktree remove {w} && git branch -D {b} (this drops every commit on {b})",
+            "shipmaster: worktree {w} kept for {b}; run the Next line's commands in {w} (git switch {} fails there), then go on with {}; to start over, once no shipmaster run or session uses it: git worktree remove {w} && git branch -D {b} (this drops every commit on {b})",
             clean(self.base),
             self.again()
         )

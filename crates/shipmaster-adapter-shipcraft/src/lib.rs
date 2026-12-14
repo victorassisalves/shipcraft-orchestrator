@@ -699,7 +699,7 @@ impl shipmaster_core::ShipcraftFix for ShipcraftCli {
         for glob in &globs {
             if glob.contains(UNREAD) {
                 return Err(fix_config_failed(format!(
-                    "test glob {glob} uses a pattern orq does not read"
+                    "test glob {glob} uses a pattern shipmaster does not read"
                 )));
             }
         }
@@ -918,7 +918,7 @@ fn parse_report(stdout: &str) -> Result<shipmaster_core::DeliveryRead, ToolError
         && version.as_u64() != Some(1)
     {
         return Err(report_failed(format!(
-            "its meta line has version {version}; this orq reads lines with no version or version 1"
+            "its meta line has version {version}; this shipmaster reads lines with no version or version 1"
         )));
     }
     if meta.get("first_at").is_some_and(serde_json::Value::is_null) {
@@ -970,14 +970,14 @@ fn parse_report(stdout: &str) -> Result<shipmaster_core::DeliveryRead, ToolError
         && locks.is_empty()
     {
         return Err(report_failed(format!(
-            "orq reads none of its lock lines; the first is line {n}"
+            "shipmaster reads none of its lock lines; the first is line {n}"
         )));
     }
     if let Some(n) = first_pr
         && prs.is_empty()
     {
         return Err(report_failed(format!(
-            "orq reads none of its merged_pr lines; the first is line {n}"
+            "shipmaster reads none of its merged_pr lines; the first is line {n}"
         )));
     }
     Ok(shipmaster_core::DeliveryRead::new(locks, prs, skipped))
@@ -1133,7 +1133,7 @@ impl shipmaster_core::LockFiles for ShipcraftCli {
         let format = doc.get("format").unwrap_or(&serde_json::Value::Null);
         if !matches!(format.as_u64(), Some(5 | 6)) {
             return Err(lock_failed(format!(
-                "{lock} has format {format}; orq reads formats 5 and 6"
+                "{lock} has format {format}; shipmaster reads formats 5 and 6"
             )));
         }
         let Some(serde_json::Value::Object(files)) = doc.get("files") else {

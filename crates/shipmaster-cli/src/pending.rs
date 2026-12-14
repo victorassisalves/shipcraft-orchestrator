@@ -6,7 +6,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-const PENDING_USAGE: &str = "orq: usage: orq pending <file> [--json]";
+const PENDING_USAGE: &str = "shipmaster: usage: shipmaster pending <file> [--json]";
 
 pub(crate) fn pending(args: &[String]) -> ExitCode {
     let json = args.iter().any(|arg| arg == "--json");
@@ -25,7 +25,7 @@ pub(crate) fn pending(args: &[String]) -> ExitCode {
     };
     let program = std::env::current_exe()
         .and_then(std::fs::canonicalize)
-        .unwrap_or_else(|_| PathBuf::from("orq"));
+        .unwrap_or_else(|_| PathBuf::from("shipmaster"));
     let pending = match shipmaster_app::read::pending(Path::new(file), &program) {
         Ok(pending) => pending,
         Err(refusal) => return crate::refuse("pending", json, &refusal),

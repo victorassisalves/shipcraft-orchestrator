@@ -27,7 +27,7 @@ pub const OUTPUT_KEEP: usize = 8 * 1024 * 1024;
 /// Item 101: what stands between the kept head and tail of an output that lost `cut` bytes:
 /// `"\n[orq: <cut> bytes cut]\n"`.
 pub fn cut_marker(cut: u64) -> String {
-    format!("\n[orq: {cut} bytes cut]\n")
+    format!("\n[shipmaster: {cut} bytes cut]\n")
 }
 
 /// 5 minutes.

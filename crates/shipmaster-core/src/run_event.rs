@@ -121,23 +121,23 @@ pub enum RunEvent {
 impl std::fmt::Display for RunEvent {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::RedStarted { role } => write!(f, "orq: red started: {role}"),
-            Self::RepairRedStarted { role } => write!(f, "orq: repair red started: {role}"),
-            Self::DraftWait => f.write_str("orq: draft: waiting for the draft session"),
+            Self::RedStarted { role } => write!(f, "shipmaster: red started: {role}"),
+            Self::RepairRedStarted { role } => write!(f, "shipmaster: repair red started: {role}"),
+            Self::DraftWait => f.write_str("shipmaster: draft: waiting for the draft session"),
             Self::MergeWait { number, url } => write!(
                 f,
-                "orq: waiting for your merge of PR #{number} (shipcraft merge {number}, or the button on {url}); orq never merges"
+                "shipmaster: waiting for your merge of PR #{number} (shipcraft merge {number}, or the button on {url}); shipmaster never merges"
             ),
             Self::BranchCreated { branch, base } => {
-                write!(f, "orq: branch {branch} created from {base}")
+                write!(f, "shipmaster: branch {branch} created from {base}")
             }
             Self::Resuming { id, phase, branch } => {
-                write!(f, "orq: resuming item {id} at {phase} on {branch}")
+                write!(f, "shipmaster: resuming item {id} at {phase} on {branch}")
             }
-            Self::GreenStarted { role } => write!(f, "orq: green started: {role}"),
-            Self::PrStarted { title } => write!(f, "orq: shipcraft pr started: {title}"),
+            Self::GreenStarted { role } => write!(f, "shipmaster: green started: {role}"),
+            Self::PrStarted { title } => write!(f, "shipmaster: shipcraft pr started: {title}"),
             Self::PrRead { number, url, head } => {
-                write!(f, "orq: pr #{number} {url} at {}", head.as_str())
+                write!(f, "shipmaster: pr #{number} {url} at {}", head.as_str())
             }
             Self::FixStarted {
                 role,
@@ -147,17 +147,19 @@ impl std::fmt::Display for RunEvent {
                 head,
             } => write!(
                 f,
-                "orq: fix started: {role} ({} round {round} of {cap}) at {}",
+                "shipmaster: fix started: {role} ({} round {round} of {cap}) at {}",
                 reason.name(),
                 head.as_str()
             ),
-            Self::FixCommitted { head } => write!(f, "orq: fix committed at {}", head.as_str()),
+            Self::FixCommitted { head } => {
+                write!(f, "shipmaster: fix committed at {}", head.as_str())
+            }
             Self::SetAside {
                 stash: Some(stash),
                 report,
             } => write!(
                 f,
-                "orq: set aside: stash {}; report kept at {report}",
+                "shipmaster: set aside: stash {}; report kept at {report}",
                 stash.as_str()
             ),
             Self::SetAside {
@@ -165,27 +167,27 @@ impl std::fmt::Display for RunEvent {
                 report,
             } => write!(
                 f,
-                "orq: set aside: nothing to stash; report kept at {report}"
+                "shipmaster: set aside: nothing to stash; report kept at {report}"
             ),
             Self::RedRepaired { lock, head } => {
-                write!(f, "orq: red repaired: lock {lock} at {head}")
+                write!(f, "shipmaster: red repaired: lock {lock} at {head}")
             }
-            Self::Restored { stash } => write!(f, "orq: restored: stash {}", stash.as_str()),
+            Self::Restored { stash } => write!(f, "shipmaster: restored: stash {}", stash.as_str()),
             Self::WorktreeCreated {
                 worktree,
                 branch,
                 base: Some(base),
             } => write!(
                 f,
-                "orq: worktree {worktree} created for {branch} from {base}"
+                "shipmaster: worktree {worktree} created for {branch} from {base}"
             ),
             Self::WorktreeCreated {
                 worktree,
                 branch,
                 base: None,
-            } => write!(f, "orq: worktree {worktree} created for {branch}"),
+            } => write!(f, "shipmaster: worktree {worktree} created for {branch}"),
             Self::WorktreeReused { worktree, branch } => {
-                write!(f, "orq: worktree {worktree} reused for {branch}")
+                write!(f, "shipmaster: worktree {worktree} reused for {branch}")
             }
             Self::WorktreeLeft { line, .. } | Self::Line(line) => f.write_str(line),
         }

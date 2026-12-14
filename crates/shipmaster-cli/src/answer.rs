@@ -6,7 +6,7 @@ use shipmaster_app::PendingChoice;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-const ANSWER_USAGE: &str = "orq: usage: orq answer <file> <id> retry|hold [--json]";
+const ANSWER_USAGE: &str = "shipmaster: usage: shipmaster answer <file> <id> retry|hold [--json]";
 
 pub(crate) fn answer(args: &[String]) -> ExitCode {
     // Item 082: `--json` may stand anywhere and repeat; the others are positional.
@@ -23,7 +23,7 @@ pub(crate) fn answer(args: &[String]) -> ExitCode {
     };
     let program = std::env::current_exe()
         .and_then(std::fs::canonicalize)
-        .unwrap_or_else(|_| PathBuf::from("orq"));
+        .unwrap_or_else(|_| PathBuf::from("shipmaster"));
     let env = shipmaster_app::rules::Environment::read();
     let answered = match shipmaster_app::read::answer(Path::new(file), id, choice, &program, &env) {
         Ok(answered) => answered,

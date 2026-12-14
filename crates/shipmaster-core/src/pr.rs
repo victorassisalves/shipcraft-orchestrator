@@ -196,10 +196,10 @@ impl PrDone {
     /// The merged path's lines: `orq: merged <m>`, then `orq: done: item <id>`.
     fn announce(&self, id: &str, progress: &mut dyn FnMut(&RunEvent)) {
         progress(&RunEvent::Line(format!(
-            "orq: merged {}",
+            "shipmaster: merged {}",
             self.merge_commit.as_str()
         )));
-        progress(&RunEvent::Line(format!("orq: done: item {id}")));
+        progress(&RunEvent::Line(format!("shipmaster: done: item {id}")));
     }
 }
 
@@ -216,16 +216,19 @@ fn port_refusal(error: ToolError, next: &str) -> Refusal {
     let refusal = match error {
         ToolError::Refused(refusal) => refusal,
         ToolError::Missing { program } => Refusal::new(
-            "orq",
+            "shipmaster",
             &format!("{program} is not installed or not on PATH"),
-            &format!("orq run starts {program} and could not find it"),
+            &format!("shipmaster run starts {program} and could not find it"),
             next,
         ),
         ToolError::Failed { what, detail }
         | ToolError::TimedOut { what, detail }
-        | ToolError::Cancelled { what, detail } => {
-            Refusal::new("orq", &format!("{what} failed"), &safe(&detail), next)
-        }
+        | ToolError::Cancelled { what, detail } => Refusal::new(
+            "shipmaster",
+            &format!("{what} failed"),
+            &safe(&detail),
+            next,
+        ),
     };
     crate::deadline_coded(timed_out, refusal)
 }
@@ -333,21 +336,24 @@ fn notify(
     };
     let notice = Notice::new(kind, item, number, &safe(url), head);
     match notifier.notify(&notice) {
-        Ok(()) => progress(&RunEvent::Line(format!("orq: notified: {}", kind.name()))),
+        Ok(()) => progress(&RunEvent::Line(format!(
+            "shipmaster: notified: {}",
+            kind.name()
+        ))),
         Err(error) => {
             let why = match error {
                 ToolError::Failed { detail, .. }
                 | ToolError::TimedOut { detail, .. }
                 | ToolError::Cancelled { detail, .. } => detail,
                 ToolError::Missing { program } => {
-                    format!("orq run starts {program} and could not find it")
+                    format!("shipmaster run starts {program} and could not find it")
                 }
                 ToolError::Refused(refusal) => {
                     refusal.text().lines().next().unwrap_or_default().to_owned()
                 }
             };
             progress(&RunEvent::Line(format!(
-                "orq: notify failed: {}",
+                "shipmaster: notify failed: {}",
                 safe(&why)
             )));
         }
@@ -375,7 +381,7 @@ struct Judge<'j> {
 }
 impl Judge<'_> {
     fn orq(&self, what: &str, why: &str, next: &str) -> Stop {
-        Stop::Orq(Refusal::new("orq", what, why, next))
+        Stop::Orq(Refusal::new("shipmaster", what, why, next))
     }
     fn port(&self, error: ToolError) -> Stop {
         match error {
@@ -397,7 +403,7 @@ impl Judge<'_> {
         self.orq(
             &format!("no {layer} result on PR #{n} at {head}"),
             &format!(
-                "shipcraft pr exited 0, but {layer} is {state} at {head} (orq 0.1 needs that layer to run on this machine)"
+                "shipcraft pr exited 0, but {layer} is {state} at {head} (shipmaster 0.1 needs that layer to run on this machine)"
             ),
             &pr_next(branch),
         )
@@ -507,7 +513,7 @@ impl Judge<'_> {
         Err(self.orq(
             &format!("GitHub CI was not green at {h} on PR #{n}"),
             &format!(
-                "shipcraft/ci {ci_word}, {}; orq counts a check that is not green after shipcraft pr as a CI failure, and starts a fix session only for a failed one",
+                "shipcraft/ci {ci_word}, {}; shipmaster counts a check that is not green after shipcraft pr as a CI failure, and starts a fix session only for a failed one",
                 words.join(", ")
             ),
             &format!(
@@ -567,7 +573,7 @@ impl Judge<'_> {
         if let Some(state) = state {
             return Err(self.orq(
                 &format!("PR #{n} for {branch} is {state}, not open"),
-                "orq waits for the merge only on an open PR whose CI and review it read",
+                "shipmaster waits for the merge only on an open PR whose CI and review it read",
                 &next,
             ));
         }
@@ -577,7 +583,7 @@ impl Judge<'_> {
                     "PR #{n} head {} is not HEAD {h} of {branch}",
                     pr.head().as_str()
                 ),
-                "orq reads CI and review only for the commit whose lock closed",
+                "shipmaster reads CI and review only for the commit whose lock closed",
                 &next,
             ));
         }
@@ -669,7 +675,7 @@ impl Judge<'_> {
                     &format!("shipcraft/ci did not pass on PR #{n}"),
                     &format!("shipcraft/ci is failure at {h}: {description}"),
                     &format!(
-                        "read .git/shipcraft/output/ci.log (Shipcraft's CI log), fix the failure on {branch} as AGENTS.md says (a behavior fix takes a new RED and GREEN), then run shipcraft pr on {branch} and merge it yourself with shipcraft merge {n}; orq run does not run fix rounds yet"
+                        "read .git/shipcraft/output/ci.log (Shipcraft's CI log), fix the failure on {branch} as AGENTS.md says (a behavior fix takes a new RED and GREEN), then run shipcraft pr on {branch} and merge it yourself with shipcraft merge {n}; shipmaster run does not run fix rounds yet"
                     ),
                 ));
             }
@@ -692,7 +698,7 @@ impl Judge<'_> {
                     &format!("shipcraft/ci ended in error on PR #{n}"),
                     &format!("shipcraft/ci is error at {h}: {description}"),
                     &format!(
-                        "read .git/shipcraft/output/ci.log, fix what made CI refuse, then run shipcraft pr on {branch} again and merge it yourself with shipcraft merge {n}; orq run does not run fix rounds yet"
+                        "read .git/shipcraft/output/ci.log, fix what made CI refuse, then run shipcraft pr on {branch} again and merge it yourself with shipcraft merge {n}; shipmaster run does not run fix rounds yet"
                     ),
                 ));
             }
@@ -703,7 +709,7 @@ impl Judge<'_> {
                 });
                 let description = ci.map(|s| safe(s.description())).unwrap_or_default();
                 progress(&RunEvent::Line(format!(
-                    "orq: ci passed at {h}: {description}{suffix}"
+                    "shipmaster: ci passed at {h}: {description}{suffix}"
                 )));
             }
             Some(StatusState::Pending) | None => {
@@ -725,7 +731,7 @@ impl Judge<'_> {
                     &format!("shipcraft/review did not approve PR #{n}"),
                     &format!("shipcraft/review is failure at {h}: {description}"),
                     &format!(
-                        "read the review on {url} and start a review round on {branch} as AGENTS.md says (only Blocking findings open one: a new RED, then a GREEN), then run shipcraft pr on {branch} and merge it yourself with shipcraft merge {n}; orq run does not run review rounds yet"
+                        "read the review on {url} and start a review round on {branch} as AGENTS.md says (only Blocking findings open one: a new RED, then a GREEN), then run shipcraft pr on {branch} and merge it yourself with shipcraft merge {n}; shipmaster run does not run review rounds yet"
                     ),
                 ))
             }
@@ -735,14 +741,14 @@ impl Judge<'_> {
                     &format!("shipcraft/review ended in error on PR #{n}"),
                     &format!("shipcraft/review is error at {h}: {description}"),
                     &format!(
-                        "run shipcraft pr on {branch} again (Shipcraft runs the review again); if it errors again, change the reviewer or the timeout as Shipcraft says, then merge it yourself with shipcraft merge {n}; orq run does not run review rounds yet"
+                        "run shipcraft pr on {branch} again (Shipcraft runs the review again); if it errors again, change the reviewer or the timeout as Shipcraft says, then merge it yourself with shipcraft merge {n}; shipmaster run does not run review rounds yet"
                     ),
                 ))
             }
             Some(StatusState::Success) => {
                 let description = review.map(|s| safe(s.description())).unwrap_or_default();
                 progress(&RunEvent::Line(format!(
-                    "orq: review approved at {h}: {description}"
+                    "shipmaster: review approved at {h}: {description}"
                 )));
                 if let Some(refusal) = self.refused {
                     // Never reported: the item does not reach merge on a refused PR.
@@ -806,7 +812,7 @@ fn behavior_text(spec: &ItemSpec, branch: &str) -> (String, String) {
     let id = spec.id();
     let title = format!("feat: item {id}, {}", spec.title());
     let body = format!(
-        "Item {id}: {}\n\nItem file: {}\nOpened by orq run on {branch}. orq never merges; the owner does (ADR-009).\n",
+        "Item {id}: {}\n\nItem file: {}\nOpened by shipmaster run on {branch}. shipmaster never merges; the owner does (ADR-009).\n",
         spec.title(),
         spec.path().unwrap_or_default()
     );
@@ -900,7 +906,7 @@ impl PrStage<'_> {
         Sha::parse(&text).ok_or_else(|| {
             after.refuse(
                 &format!("HEAD of {branch} is not a commit id: {text}"),
-                "orq reads CI and review only for a full commit id",
+                "shipmaster reads CI and review only for a full commit id",
                 "",
             )
         })
@@ -984,13 +990,13 @@ impl PrStage<'_> {
             let refused = match ports.pr.pr(title, body) {
                 Ok(()) => {
                     progress(&RunEvent::Line(
-                        "orq: shipcraft pr ended: exit 0".to_owned(),
+                        "shipmaster: shipcraft pr ended: exit 0".to_owned(),
                     ));
                     None
                 }
                 Err(ToolError::Refused(refusal)) => {
                     progress(&RunEvent::Line(
-                        "orq: shipcraft pr ended: refused".to_owned(),
+                        "shipmaster: shipcraft pr ended: refused".to_owned(),
                     ));
                     Some(refusal)
                 }
@@ -1011,7 +1017,9 @@ impl PrStage<'_> {
             };
             let quote = |progress: &mut dyn FnMut(&RunEvent)| {
                 if let Some(shipcraft) = &refused {
-                    progress(&RunEvent::Line("orq: shipcraft pr refused:".to_owned()));
+                    progress(&RunEvent::Line(
+                        "shipmaster: shipcraft pr refused:".to_owned(),
+                    ));
                     for line in shipcraft.text().lines() {
                         progress(&RunEvent::Line(shown_line(line)));
                     }
@@ -1058,7 +1066,7 @@ impl PrStage<'_> {
         };
         let description = safe(round.status.description());
         progress(&RunEvent::Line(format!(
-            "orq: {line} at {}: {description} (round {r} of {cap})",
+            "shipmaster: {line} at {}: {description} (round {r} of {cap})",
             round.head.as_str()
         )));
         if tracked.state() == State::Waiting {
@@ -1090,13 +1098,13 @@ impl PrStage<'_> {
                 (None, None) => url.clone(),
             };
             return Refusal::new(
-                "orq",
+                "shipmaster",
                 &format!(
                     "item {id} reached its CI round cap on PR #{n} ({} in a row)",
                     counted(cap, "failure", "failures")
                 ),
                 &format!(
-                    "{description} at {h}; orq starts no fix session past the cap, and the item waits for a person"
+                    "{description} at {h}; shipmaster starts no fix session past the cap, and the item waits for a person"
                 ),
                 &format!(
                     "read the failed check's log on GitHub ({log}) and fix the failure on {branch} as AGENTS.md says, then run shipcraft pr on {branch} and merge it yourself with shipcraft merge {n}"
@@ -1105,13 +1113,13 @@ impl PrStage<'_> {
         }
         match round.reason {
             FixReason::Review => Refusal::new(
-                "orq",
+                "shipmaster",
                 &format!(
                     "item {id} reached its review round cap on PR #{n} ({})",
                     counted(cap, "review", "reviews") + " with Blocking findings"
                 ),
                 &format!(
-                    "shipcraft/review is failure at {h}: {description}; orq starts no fix session past the cap, and the item waits for a person"
+                    "shipcraft/review is failure at {h}: {description}; shipmaster starts no fix session past the cap, and the item waits for a person"
                 ),
                 &format!(
                     "read the review on {url} and start a review round on {branch} as AGENTS.md says (a new RED, then a GREEN), then run shipcraft pr on {branch} and merge it yourself with shipcraft merge {n}"
@@ -1124,13 +1132,13 @@ impl PrStage<'_> {
                     "failure"
                 };
                 Refusal::new(
-                    "orq",
+                    "shipmaster",
                     &format!(
                         "item {id} reached its CI round cap on PR #{n} ({} in a row)",
                         counted(cap, "failure", "failures")
                     ),
                     &format!(
-                        "shipcraft/ci is {state} at {h}: {description}; orq starts no fix session past the cap, and the item waits for a person"
+                        "shipcraft/ci is {state} at {h}: {description}; shipmaster starts no fix session past the cap, and the item waits for a person"
                     ),
                     &format!(
                         "read Shipcraft's CI log (shipcraft/output/ci.log in this checkout's git dir) and fix the failure on {branch} as AGENTS.md says, then run shipcraft pr on {branch} and merge it yourself with shipcraft merge {n}"
@@ -1163,29 +1171,29 @@ impl PrStage<'_> {
         notify(rows, kind, id, n, url, head, progress);
         match reason {
             FixReason::Review => Refusal::new(
-                "orq",
+                "shipmaster",
                 &format!(
                     "item {id} reached its review round cap on PR #{n} ({} with Blocking findings)",
                     counted(k, "review", "reviews")
                 ),
                 &format!(
-                    "the journal's fix rows already count {k} for review and this run's review cap is {cap}, so orq read no status at {h} and starts no fix session; the item waits for a person"
+                    "the journal's fix rows already count {k} for review and this run's review cap is {cap}, so shipmaster read no status at {h} and starts no fix session; the item waits for a person"
                 ),
                 &format!(
-                    "run orq run again with --review-cap above {k} (orq then reads the statuses at {h} and starts a fix round only if one fails), or check shipcraft/ci and shipcraft/review at {h} yourself, start a review round on {branch} as AGENTS.md says (a new RED, then a GREEN), then run shipcraft pr on {branch} and merge it yourself with shipcraft merge {n}"
+                    "run shipmaster run again with --review-cap above {k} (shipmaster then reads the statuses at {h} and starts a fix round only if one fails), or check shipcraft/ci and shipcraft/review at {h} yourself, start a review round on {branch} as AGENTS.md says (a new RED, then a GREEN), then run shipcraft pr on {branch} and merge it yourself with shipcraft merge {n}"
                 ),
             ),
             _ => Refusal::new(
-                "orq",
+                "shipmaster",
                 &format!(
                     "item {id} reached its CI round cap on PR #{n} ({} in a row)",
                     counted(k, "failure", "failures")
                 ),
                 &format!(
-                    "the journal's fix rows already count {k} for CI and this run's CI cap is {cap}, so orq read no status at {h} and starts no fix session; the item waits for a person"
+                    "the journal's fix rows already count {k} for CI and this run's CI cap is {cap}, so shipmaster read no status at {h} and starts no fix session; the item waits for a person"
                 ),
                 &format!(
-                    "run orq run again with --ci-cap above {k} (orq then reads the statuses at {h} and starts a fix round only if one fails), or check shipcraft/ci and shipcraft/review at {h} yourself, fix any failure on {branch} as AGENTS.md says, then run shipcraft pr on {branch} and merge it yourself with shipcraft merge {n}"
+                    "run shipmaster run again with --ci-cap above {k} (shipmaster then reads the statuses at {h} and starts a fix round only if one fails), or check shipcraft/ci and shipcraft/review at {h} yourself, fix any failure on {branch} as AGENTS.md says, then run shipcraft pr on {branch} and merge it yourself with shipcraft merge {n}"
                 ),
             ),
         }
@@ -1212,10 +1220,13 @@ impl PrStage<'_> {
         };
         let merge_commit = wait.wait(tracked, rows, progress)?;
         progress(&RunEvent::Line(format!(
-            "orq: merged {}",
+            "shipmaster: merged {}",
             merge_commit.as_str()
         )));
-        progress(&RunEvent::Line(format!("orq: done: item {}", self.id)));
+        progress(&RunEvent::Line(format!(
+            "shipmaster: done: item {}",
+            self.id
+        )));
         Ok(PrDone {
             number: wait.number,
             url: wait.url,
@@ -1231,15 +1242,18 @@ fn stopped(stop: Stop) -> Refusal {
         Stop::Shipcraft(refusal) | Stop::Orq(refusal) | Stop::Hosting(refusal) => refusal,
         // The callers act on a round or a replayed cap before this; none reaches here.
         Stop::Replayed(replayed) => Refusal::new(
-            "orq",
-            &format!("PR #{} reached a cap orq did not report", replayed.number),
-            "orq reports a replayed cap only through its PR stage",
+            "shipmaster",
+            &format!(
+                "PR #{} reached a cap shipmaster did not report",
+                replayed.number
+            ),
+            "shipmaster reports a replayed cap only through its PR stage",
             &pr_next(""),
         ),
         Stop::Round(round) => Refusal::new(
-            "orq",
-            &format!("PR #{} has a round orq did not run", round.number),
-            "orq acts on a CI failure or a Blocking review only through its fix hook",
+            "shipmaster",
+            &format!("PR #{} has a round shipmaster did not run", round.number),
+            "shipmaster acts on a CI failure or a Blocking review only through its fix hook",
             &pr_next(""),
         ),
     }
@@ -1269,7 +1283,7 @@ impl Wait<'_> {
     ) -> Result<Sha, Refusal> {
         let (n, url, h) = (self.number, &self.url, self.head.as_str());
         let next = format!(
-            "PR #{n} stays open at {url}; merge it yourself with shipcraft merge {n} once you checked it; orq run does not resume"
+            "PR #{n} stays open at {url}; merge it yourself with shipcraft merge {n} once you checked it; shipmaster run does not resume"
         );
         progress(&RunEvent::MergeWait {
             number: n,
@@ -1303,9 +1317,11 @@ impl Wait<'_> {
                         }
                         (PrState::Merged, Some(m)) => {
                             return Err(Refusal::new(
-                                "orq",
+                                "shipmaster",
                                 &format!("PR #{n} was merged at {}, not at {h}", x.as_str()),
-                                &format!("orq read shipcraft/ci and shipcraft/review at {h} only"),
+                                &format!(
+                                    "shipmaster read shipcraft/ci and shipcraft/review at {h} only"
+                                ),
                                 &format!(
                                     "check the statuses of {} on {url} and main after the merge commit {}",
                                     x.as_str(),
@@ -1315,11 +1331,11 @@ impl Wait<'_> {
                         }
                         (PrState::Closed, _) => {
                             return Err(Refusal::new(
-                                "orq",
+                                "shipmaster",
                                 &format!("PR #{n} was closed without a merge"),
                                 &format!("gh pr view {n} says CLOSED and gives no merge commit"),
                                 &format!(
-                                    "reopen it at {url} and merge it yourself with shipcraft merge {n}, or start the item over as AGENTS.md says; orq run does not resume"
+                                    "reopen it at {url} and merge it yourself with shipcraft merge {n}, or start the item over as AGENTS.md says; shipmaster run does not resume"
                                 ),
                             ));
                         }
@@ -1327,8 +1343,8 @@ impl Wait<'_> {
                             tracked.report(Report::Head(x));
                             let x = x.as_str();
                             return Err(Refusal::new(
-                                "orq",
-                                &format!("PR #{n} has a new head {x} while orq waited"),
+                                "shipmaster",
+                                &format!("PR #{n} has a new head {x} while shipmaster waited"),
                                 &format!(
                                     "shipcraft/ci and shipcraft/review were read at {h}, and nothing has judged {x} yet"
                                 ),
@@ -1356,13 +1372,13 @@ impl Wait<'_> {
                                         progress,
                                     );
                                     return Err(Refusal::new(
-                                        "orq",
+                                        "shipmaster",
                                         &format!("PR #{n} was not merged within {minutes} min"),
                                         &format!(
-                                            "orq read PR #{n} open at {h} for {minutes} min or more, with no merge, no close and no new head (the limit --merge-wait gave); orq never merges"
+                                            "shipmaster read PR #{n} open at {h} for {minutes} min or more, with no merge, no close and no new head (the limit --merge-wait gave); shipmaster never merges"
                                         ),
                                         &format!(
-                                            "PR #{n} stays open at {url}; merge it yourself with shipcraft merge {n} once you checked it, then run orq run again: it reads the merge and ends the item; to wait longer before the merge, run the same command with a larger --merge-wait or without it, keeping its --ci-cap and --review-cap"
+                                            "PR #{n} stays open at {url}; merge it yourself with shipcraft merge {n} once you checked it, then run shipmaster run again: it reads the merge and ends the item; to wait longer before the merge, run the same command with a larger --merge-wait or without it, keeping its --ci-cap and --review-cap"
                                         ),
                                     ));
                                 }
@@ -1385,9 +1401,9 @@ impl Wait<'_> {
                         return Err(crate::deadline_coded(
                             timed_out,
                             Refusal::new(
-                                "orq",
+                                "shipmaster",
                                 &format!(
-                                    "{what} failed {FAILED_READS} times in a row while orq waited"
+                                    "{what} failed {FAILED_READS} times in a row while shipmaster waited"
                                 ),
                                 &detail,
                                 &next,
@@ -1395,7 +1411,7 @@ impl Wait<'_> {
                         ));
                     }
                     progress(&RunEvent::Line(format!(
-                        "orq: {what} failed: {detail}; reading again in {} s",
+                        "shipmaster: {what} failed: {detail}; reading again in {} s",
                         self.poll.as_secs()
                     )));
                 }
@@ -1412,17 +1428,17 @@ impl Wait<'_> {
 pub fn interrupted_pr_refusal(signal: &str, branch: &str, pr: Option<(u64, &str)>) -> Refusal {
     match pr {
         Some((n, url)) => Refusal::new(
-            "orq",
-            "orq run was interrupted",
-            &format!("orq got {signal} after shipcraft pr opened PR #{n}"),
+            "shipmaster",
+            "shipmaster run was interrupted",
+            &format!("shipmaster got {signal} after shipcraft pr opened PR #{n}"),
             &format!(
-                "PR #{n} stays open at {url}; merge it yourself with shipcraft merge {n} once shipcraft/ci and shipcraft/review pass at its head, or start a review round as AGENTS.md says; orq never merges"
+                "PR #{n} stays open at {url}; merge it yourself with shipcraft merge {n} once shipcraft/ci and shipcraft/review pass at its head, or start a review round as AGENTS.md says; shipmaster never merges"
             ),
         ),
         None => Refusal::new(
-            "orq",
-            "orq run was interrupted",
-            &format!("orq got {signal} while shipcraft pr ran on {branch}"),
+            "shipmaster",
+            "shipmaster run was interrupted",
+            &format!("shipmaster got {signal} while shipcraft pr ran on {branch}"),
             &format!(
                 "check whether shipcraft pr still runs and gh pr view {branch}, then run shipcraft pr on {branch} again and merge the PR yourself"
             ),

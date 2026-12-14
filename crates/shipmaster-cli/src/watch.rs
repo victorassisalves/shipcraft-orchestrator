@@ -7,7 +7,7 @@ use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 
-const WATCH_USAGE: &str = "orq: usage: orq watch <file> <project> <id> [--json] [--after=<cursor>] [--limit=<n>] [--follow]";
+const WATCH_USAGE: &str = "shipmaster: usage: shipmaster watch <file> <project> <id> [--json] [--after=<cursor>] [--limit=<n>] [--follow]";
 
 /// `--limit`'s value: digits only, 1 to `WATCH_LIMIT_MAX`.
 fn limit_value(text: &str) -> Option<usize> {

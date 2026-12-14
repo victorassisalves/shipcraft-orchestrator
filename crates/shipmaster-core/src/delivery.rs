@@ -264,9 +264,10 @@ pub fn report_numbers(
     Ok(numbers.with_delivery(shipcraft.delivery()))
 }
 
-const NO_CONFIG: &str = "the project has no .shipcraft.toml, so orq did not run shipcraft report";
-const NO_LOCK: &str = "orq recorded no lock for this item";
-const NO_LINE: &str = "shipcraft report has no line orq reads for this lock";
+const NO_CONFIG: &str =
+    "the project has no .shipcraft.toml, so shipmaster did not run shipcraft report";
+const NO_LOCK: &str = "shipmaster recorded no lock for this item";
+const NO_LINE: &str = "shipcraft report has no line shipmaster reads for this lock";
 const NOT_A_PATH: &str = "not a lock path of the form .shipcraft/locks/<id>.json";
 const NO_PR: &str = "shipcraft report lists no merged pull request with these locks (not merged, or merged where this machine's run log did not see it)";
 
@@ -417,11 +418,9 @@ impl DeliveryNumbers {
     /// The refusal's lines, then one notice per skipped line (Behavior).
     pub(crate) fn notices(&self) -> Vec<String> {
         let mut notices = self.refusal.clone();
-        notices.extend(
-            self.skipped
-                .iter()
-                .map(|n| format!("orq: shipcraft report: skipped line {n}: not a line orq reads")),
-        );
+        notices.extend(self.skipped.iter().map(|n| {
+            format!("shipmaster: shipcraft report: skipped line {n}: not a line shipmaster reads")
+        }));
         notices
     }
 }

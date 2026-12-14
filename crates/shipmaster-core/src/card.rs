@@ -142,7 +142,7 @@ pub fn card_refusal(spec: &ItemSpec, name: &str, file: &std::path::Path) -> Opti
     let name = name.escape_debug().to_string();
     let file = file.display().to_string().escape_debug().to_string();
     Some(Refusal::new(
-        "orq",
+        "shipmaster",
         &format!("item {} has no complete discovery card", id.escape_debug()),
         &format!(
             "projects.{name}.card_gate = true in {file}, so a fresh item starts only with a complete card; {path}: {}",

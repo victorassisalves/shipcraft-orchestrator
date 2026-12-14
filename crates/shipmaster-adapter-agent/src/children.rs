@@ -96,7 +96,7 @@ impl Children for ChildProcesses {
             .collect();
         writeln!(
             file,
-            "orq queue: starting {} {}",
+            "shipmaster queue: starting {} {}",
             self.program.display(),
             words.join(" ")
         )
@@ -120,7 +120,7 @@ impl Children for ChildProcesses {
         let child = match start {
             Ok(child) => child,
             Err(e) => {
-                let _ = writeln!(file, "orq queue: cannot start: {e}");
+                let _ = writeln!(file, "shipmaster queue: cannot start: {e}");
                 return Err(failed(format!(
                     "cannot start {} in {}: {e}",
                     self.program.display(),
@@ -150,7 +150,7 @@ impl Children for ChildProcesses {
                 };
                 // The log's own handle, the one the child wrote to; an error is ignored.
                 if let Some((_, mut log)) = children.remove(&pid) {
-                    let _ = writeln!(log, "orq queue: pid {pid} ended with {exit}");
+                    let _ = writeln!(log, "shipmaster queue: pid {pid} ended with {exit}");
                 }
                 Ok(Some(exit))
             }

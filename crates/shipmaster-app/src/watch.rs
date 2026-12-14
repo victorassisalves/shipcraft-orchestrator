@@ -57,10 +57,10 @@ pub fn watch(
     if !spec.projects().iter().any(|p| p.name() == project) {
         let names: Vec<&str> = spec.projects().iter().map(|p| p.name()).collect();
         return Err(Refusal::new(
-            "orq",
+            "shipmaster",
             &format!("project {project} is not in queue file {f}"),
             &format!(
-                "orq watch reads the events of a project the queue file names, and it names {}",
+                "shipmaster watch reads the events of a project the queue file names, and it names {}",
                 names.join(", ")
             ),
             &format!("name one of its projects, or add {project} to the queue file"),
@@ -91,11 +91,11 @@ pub fn watch(
                 other => format!("{other:?}"),
             };
             Refusal::new(
-                "orq",
+                "shipmaster",
                 &format!("the events of {project} {item} in {f} cannot be read"),
                 &why,
                 &format!(
-                    "check {f}.orq/events/{key}: orq writes it during a --queue run and never follows a link there"
+                    "check {f}.orq/events/{key}: shipmaster writes it during a --queue run and never follows a link there"
                 ),
             )
             .with_kind(RefusalCode::EventsUnreadable)
@@ -184,7 +184,7 @@ pub fn follow(
 /// Item 117: the human view of `page` (not a contract).
 pub fn watch_text(file: &Path, project: &str, item: &str, page: &WatchPage) -> String {
     let live = if page.live { "live" } else { "not live" };
-    let mut lines = vec![format!("orq watch {project} {item}: {live}")];
+    let mut lines = vec![format!("shipmaster watch {project} {item}: {live}")];
     if let Some(seq) = page.dropped_before {
         lines.push(format!("events before seq {seq} were dropped"));
     }
@@ -204,7 +204,7 @@ pub fn watch_text(file: &Path, project: &str, item: &str, page: &WatchPage) -> S
     }
     if page.more {
         lines.push(format!(
-            "more: orq watch {} {project} {item} --after={}",
+            "more: shipmaster watch {} {project} {item} --after={}",
             shown(file),
             page.next
         ));

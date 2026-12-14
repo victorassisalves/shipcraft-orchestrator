@@ -239,7 +239,7 @@ pub(crate) fn clean(text: &str) -> String {
 
 /// A refusal by `orq`.
 fn orq(what: &str, why: &str, next: &str) -> Refusal {
-    Refusal::new("orq", what, why, next)
+    Refusal::new("shipmaster", what, why, next)
 }
 
 /// `resume_at`'s refusals, exactly as item 013 words them.
@@ -260,9 +260,9 @@ impl Refuse<'_> {
         let (id, branch, lock) = (self.id, self.branch, clean(lock));
         orq(
             &format!("lock {lock} is open but not committed on {branch}"),
-            "shipcraft red wrote it and the RED commit did not happen; orq never starts a GREEN on a lock that is not committed",
+            "shipcraft red wrote it and the RED commit did not happen; shipmaster never starts a GREEN on a lock that is not committed",
             &format!(
-                "check the tests and the lock with git status; commit them together as the RED (git add --all && git commit -m 'test: RED for item {id}'; Shipcraft's hook checks it) and run orq run again; or set them aside with git stash push --include-untracked (do not pop that stash on {branch} after the new RED), also when the hook refuses the lock as edited outside shipcraft, and run orq run again for a new RED"
+                "check the tests and the lock with git status; commit them together as the RED (git add --all && git commit -m 'test: RED for item {id}'; Shipcraft's hook checks it) and run shipmaster run again; or set them aside with git stash push --include-untracked (do not pop that stash on {branch} after the new RED), also when the hook refuses the lock as edited outside shipcraft, and run shipmaster run again for a new RED"
             ),
         )
     }
@@ -271,10 +271,10 @@ impl Refuse<'_> {
         orq(
             &format!("the working tree on {branch} has changes"),
             &format!(
-                "orq resumes an item only from committed facts, and these changes may be an interrupted session's work ({count} changed path(s), the first {first}); orq never sets work aside or deletes it"
+                "shipmaster resumes an item only from committed facts, and these changes may be an interrupted session's work ({count} changed path(s), the first {first}); shipmaster never sets work aside or deletes it"
             ),
             &format!(
-                "look at git status on {branch}; set the changes aside with git stash push --include-untracked (git stash list keeps them), then run orq run again"
+                "look at git status on {branch}; set the changes aside with git stash push --include-untracked (git stash list keeps them), then run shipmaster run again"
             ),
         )
     }
@@ -286,7 +286,7 @@ impl Refuse<'_> {
                 "a RED commit holds the tests and the open lock shipcraft red wrote, and the commits on {branch} hold no lock"
             ),
             &format!(
-                "finish the RED by hand on {branch} (shipcraft red, then commit the lock with the tests) and run orq run again; or {}",
+                "finish the RED by hand on {branch} (shipcraft red, then commit the lock with the tests) and run shipmaster run again; or {}",
                 self.start_over()
             ),
         )
@@ -296,10 +296,10 @@ impl Refuse<'_> {
         orq(
             &format!("{branch} has commits after the RED commit, and lock {lock} is still open"),
             &format!(
-                "commits follow the commit that added lock {lock} while it is open (a GREEN that committed part of its work, a GREEN commit whose lock close was interrupted, or a RED committed in more than one commit); a new GREEN starts only from the RED commit, and orq never rewrites a branch"
+                "commits follow the commit that added lock {lock} while it is open (a GREEN that committed part of its work, a GREEN commit whose lock close was interrupted, or a RED committed in more than one commit); a new GREEN starts only from the RED commit, and shipmaster never rewrites a branch"
             ),
             &format!(
-                "if no shipcraft check from an earlier orq run is still running and the locked tests pass at HEAD, run shipcraft check on {branch} and, when it prints that lock {lock} closes in this commit, commit it with git commit -m 'chore(shipcraft): close lock {}' (Shipcraft's hook runs the locked tests again), then run orq run again for the PR; otherwise finish the GREEN by hand on {branch} (the commit where the locked tests pass closes the lock) and run orq run again; or {}",
+                "if no shipcraft check from an earlier shipmaster run is still running and the locked tests pass at HEAD, run shipcraft check on {branch} and, when it prints that lock {lock} closes in this commit, commit it with git commit -m 'chore(shipcraft): close lock {}' (Shipcraft's hook runs the locked tests again), then run shipmaster run again for the PR; otherwise finish the GREEN by hand on {branch} (the commit where the locked tests pass closes the lock) and run shipmaster run again; or {}",
                 lock_id(&lock),
                 self.start_over()
             ),
@@ -309,9 +309,9 @@ impl Refuse<'_> {
         let (base, branch, lock) = (self.base, self.branch, clean(lock));
         orq(
             &format!("{branch} has commits after lock {lock} closed"),
-            "Shipcraft's hook judges no commit made after a lock closes, and orq opens a PR only at the commit that closed the lock",
+            "Shipcraft's hook judges no commit made after a lock closes, and shipmaster opens a PR only at the commit that closed the lock",
             &format!(
-                "check git log {base}..{branch}; move the later commits to a new RED and GREEN as AGENTS.md says, or drop them, then run orq run again"
+                "check git log {base}..{branch}; move the later commits to a new RED and GREEN as AGENTS.md says, or drop them, then run shipmaster run again"
             ),
         )
     }
@@ -319,9 +319,9 @@ impl Refuse<'_> {
         let branch = self.branch;
         orq(
             &format!("open locks on {branch}: {}", clean(&open.join(", "))),
-            "orq resumes an item only with no open lock, or with one open lock that its RED committed on its branch",
+            "shipmaster resumes an item only with no open lock, or with one open lock that its RED committed on its branch",
             &format!(
-                "finish the open locks by hand on {branch} as AGENTS.md says, then run orq run again"
+                "finish the open locks by hand on {branch} as AGENTS.md says, then run shipmaster run again"
             ),
         )
     }
@@ -334,7 +334,7 @@ impl Refuse<'_> {
             ),
             "a mechanical change opens no lock; a change that needs a RED is a behavior change",
             &format!(
-                "finish or drop the locks by hand on {branch} as AGENTS.md says, then run orq run again; or {}, move the item to the behavior lane (drop its Lane: mechanical line, add a ## Frozen interface section, commit it on {base}) and run orq run again",
+                "finish or drop the locks by hand on {branch} as AGENTS.md says, then run shipmaster run again; or {}, move the item to the behavior lane (drop its Lane: mechanical line, add a ## Frozen interface section, commit it on {base}) and run shipmaster run again",
                 self.start_over()
             ),
         )
@@ -342,9 +342,9 @@ impl Refuse<'_> {
     fn unjudged(&self) -> Refusal {
         let (id, base, branch) = (self.id, self.base, self.branch);
         orq(
-            &format!("{branch} has commits that orq did not judge"),
+            &format!("{branch} has commits that shipmaster did not judge"),
             &format!(
-                "the mechanical session of item {id} committed, and orq stopped before it judged the session (the attempt journal has no ok end row for its last green attempt); orq opens a PR for a mechanical change only after a session that ended cleanly"
+                "the mechanical session of item {id} committed, and shipmaster stopped before it judged the session (the attempt journal has no ok end row for its last green attempt); shipmaster opens a PR for a mechanical change only after a session that ended cleanly"
             ),
             &format!(
                 "check the commits with git log {base}..{branch}; if they hold the whole change, run shipcraft pr on {branch} and merge the PR yourself; otherwise git switch {base} && git branch -D {branch} to start over"

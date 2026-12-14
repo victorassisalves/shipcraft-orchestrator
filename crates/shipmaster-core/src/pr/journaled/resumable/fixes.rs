@@ -46,7 +46,7 @@ pub fn run_with_fixes_events(
 fn fix_next(head: Sha, branch: &str, n: u64) -> String {
     let h = head.as_str();
     format!(
-        "check git status and git diff --name-only {h} HEAD on {branch} for test files, .shipcraft.toml and .shipcraft/ before you keep anything (orq pushed nothing after PR #{n}'s head); finish the fix by hand on {branch} (to drop the fix: git stash push --include-untracked, then git reset --keep {h}), then run shipcraft pr on {branch} and merge it yourself with shipcraft merge {n}; orq run starts no second fix session at {h}"
+        "check git status and git diff --name-only {h} HEAD on {branch} for test files, .shipcraft.toml and .shipcraft/ before you keep anything (shipmaster pushed nothing after PR #{n}'s head); finish the fix by hand on {branch} (to drop the fix: git stash push --include-untracked, then git reset --keep {h}), then run shipcraft pr on {branch} and merge it yourself with shipcraft merge {n}; shipmaster run starts no second fix session at {h}"
     )
 }
 
@@ -189,9 +189,9 @@ impl Fixes for JournalRows<'_> {
         let description = safe(round.status.description());
         let Some(fix) = &self.fix else {
             return Err(Refusal::new(
-                "orq",
+                "shipmaster",
                 &format!("no fix hook for PR #{n}"),
-                "orq starts a fix session only from orq run",
+                "shipmaster starts a fix session only from shipmaster run",
                 &next,
             ));
         };
@@ -203,12 +203,12 @@ impl Fixes for JournalRows<'_> {
         // Choice 13: no second session for the same failure at the same head.
         if let Some((attempt, result)) = ended_at(&self.history, &id, head) {
             return Err(Refusal::new(
-                "orq",
+                "shipmaster",
                 &format!(
                     "fix attempt {attempt} of item {id} already ended {} at {h}",
                     result.name()
                 ),
-                "orq starts another fix session for the same failure only after a person changed something",
+                "shipmaster starts another fix session for the same failure only after a person changed something",
                 &format!(
                     "fix it by hand on {branch}, or start a review round as AGENTS.md says (a new RED, then a GREEN), then run shipcraft pr on {branch} and merge it yourself with shipcraft merge {n}"
                 ),
@@ -229,7 +229,7 @@ impl Fixes for JournalRows<'_> {
                     .map_err(|e| port_refusal(e, &next))?
                     .ok_or_else(|| {
                         Refusal::new(
-                            "orq",
+                            "shipmaster",
                             &format!("no review comment for {h} on PR #{n}"),
                             &format!(
                                 "shipcraft/review is failure at {h}: {description}, and no comment this account posted says CHANGES REQUESTED at {h}"
@@ -251,7 +251,7 @@ impl Fixes for JournalRows<'_> {
                             .map_err(|e| port_refusal(e, &next))?;
                         let Some(record) = found else {
                             return Err(Refusal::new(
-                                "orq",
+                                "shipmaster",
                                 &format!("no CI record of Shipcraft at {h}"),
                                 &format!(
                                     "shipcraft/ci is failure at {h}: {description}, but Shipcraft's last CI run record on {branch} is not a failed run at {h}, or {}/shipcraft/output/ci.log is missing",
@@ -268,7 +268,7 @@ impl Fixes for JournalRows<'_> {
                                 code => code,
                             };
                             return Err(Refusal::new(
-                                "orq",
+                                "shipmaster",
                                 &format!("Shipcraft's CI refused at {h} ({code})"),
                                 &safe(record.reason()),
                                 &format!(
@@ -294,7 +294,7 @@ impl Fixes for JournalRows<'_> {
                     .map_err(|e| port_refusal(e, &next))?;
                 Some(brief.ok_or_else(|| {
                     Refusal::new(
-                        "orq",
+                        "shipmaster",
                         "no GREEN brief for the fix session",
                         ".shipcraft/briefs/green.md does not exist, and the fix session of a behavior item follows it",
                         &next,
@@ -359,7 +359,7 @@ impl Fixes for JournalRows<'_> {
             .map_err(|e| port_refusal(e, &next))?;
         self.session(&end);
         let how = session_how(&end, request.timeout());
-        progress(&RunEvent::Line(format!("orq: fix ended: {how}")));
+        progress(&RunEvent::Line(format!("shipmaster: fix ended: {how}")));
 
         // 6. The facts, never the session's words; its final message precedes a refusal.
         let facts = FixFacts {
@@ -380,7 +380,7 @@ impl Fixes for JournalRows<'_> {
             Ok(new) => new,
             Err(refusal) => {
                 if let Some(message) = end.final_message() {
-                    progress(&RunEvent::Line("orq: fix final message:".to_owned()));
+                    progress(&RunEvent::Line("shipmaster: fix final message:".to_owned()));
                     for line in message.lines() {
                         progress(&RunEvent::Line(shown_line(line)));
                     }
@@ -414,7 +414,7 @@ struct FixFacts<'f> {
 }
 impl FixFacts<'_> {
     fn refuse(&self, what: &str, why: &str) -> Refusal {
-        Refusal::new("orq", what, why, self.next)
+        Refusal::new("shipmaster", what, why, self.next)
     }
     fn tool(&self, error: ToolError) -> Refusal {
         port_refusal(error, self.next)
@@ -430,7 +430,7 @@ impl FixFacts<'_> {
         if self.end.timed_out() || self.end.exit_code() != Some(0) {
             return Err(self.refuse(
                 &format!("the fix session did not end cleanly ({agent}, {how})"),
-                "orq judges a fix only after a session that exited 0 within its time",
+                "shipmaster judges a fix only after a session that exited 0 within its time",
             ));
         }
 
@@ -442,7 +442,7 @@ impl FixFacts<'_> {
                     "the fix session left {branch}: {} is checked out",
                     safe(&current)
                 ),
-                "orq reads a fix's facts only on the item's branch",
+                "shipmaster reads a fix's facts only on the item's branch",
             ));
         }
 
@@ -453,7 +453,7 @@ impl FixFacts<'_> {
             return Err(self.refuse(
                 &format!("the fix session rewrote {branch}"),
                 &format!(
-                    "{h}, the PR head CI and review judged, is no longer an ancestor of HEAD {}; orq judges only commits on top of it",
+                    "{h}, the PR head CI and review judged, is no longer an ancestor of HEAD {}; shipmaster judges only commits on top of it",
                     new.as_str()
                 ),
             ));
@@ -466,14 +466,14 @@ impl FixFacts<'_> {
                 return Err(self.refuse(
                     &format!("the fix session left a partial fix ({agent}, {how})"),
                     &format!(
-                        "it committed after {h} and left {} changed path(s) uncommitted, and orq cannot tell which belong with its commits",
+                        "it committed after {h} and left {} changed path(s) uncommitted, and shipmaster cannot tell which belong with its commits",
                         dirty.len()
                     ),
                 ));
             }
             (false, true) => {
                 return Err(Refusal::new(
-                    "orq",
+                    "shipmaster",
                     &format!("the fix session changed nothing ({agent}, {how})"),
                     &format!("no commit on {branch} after {h} and no change in the working tree"),
                     &format!(
@@ -496,7 +496,7 @@ impl FixFacts<'_> {
                 let write = self.green.run.vcs_write;
                 write.stage_all().map_err(|e| self.tool(e))?;
                 write.commit(&message).map_err(|e| self.tool(e))?;
-                progress(&RunEvent::Line(format!("orq: commit: {message}")));
+                progress(&RunEvent::Line(format!("shipmaster: commit: {message}")));
                 new = self.read_head()?;
             }
             (true, true) => {}
@@ -530,7 +530,7 @@ impl FixFacts<'_> {
                     self.branch,
                     safe(&text)
                 ),
-                "orq reads a fix's facts only for a full commit id",
+                "shipmaster reads a fix's facts only for a full commit id",
             )
         })
     }
@@ -557,16 +557,16 @@ impl FixFacts<'_> {
         let (branch, n, h) = (self.branch, self.n, self.head.as_str());
         let shown: Vec<String> = hits.iter().map(|path| safe(path)).collect();
         Refusal::new(
-            "orq",
+            "shipmaster",
             &format!(
                 "the fix session changed protected paths on {branch}: {}",
                 shown.join(", ")
             ),
             &format!(
-                "a fix changes no test file (the test globs of .shipcraft.toml), no file its test_command or check names, no .shipcraft.toml and nothing under .shipcraft/; with no open lock, Shipcraft's hook allows it, so orq checks it ({place})"
+                "a fix changes no test file (the test globs of .shipcraft.toml), no file its test_command or check names, no .shipcraft.toml and nothing under .shipcraft/; with no open lock, Shipcraft's hook allows it, so shipmaster checks it ({place})"
             ),
             &format!(
-                "set the fix aside (git stash push --include-untracked, then git reset --keep {h} on {branch}; orq pushed nothing after PR #{n}'s head) or undo its changes to those paths in a new commit; never run shipcraft pr while they are on {branch}; then finish the fix by hand, run shipcraft pr on {branch} and merge it yourself with shipcraft merge {n}"
+                "set the fix aside (git stash push --include-untracked, then git reset --keep {h} on {branch}; shipmaster pushed nothing after PR #{n}'s head) or undo its changes to those paths in a new commit; never run shipcraft pr while they are on {branch}; then finish the fix by hand, run shipcraft pr on {branch} and merge it yourself with shipcraft merge {n}"
             ),
         )
     }
@@ -602,7 +602,7 @@ fn github_evidence(
     };
     let (Some((_, github)), None) = (ports.github, why) else {
         return Err(Refusal::new(
-            "orq",
+            "shipmaster",
             &format!("no GitHub CI log at {h}"),
             &format!(
                 "{} at {h}, and {}",

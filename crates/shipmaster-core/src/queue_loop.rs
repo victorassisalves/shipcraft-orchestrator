@@ -190,13 +190,13 @@ pub fn queue_facts_of(views: &[ProjectView]) -> QueueFactsRead {
 /// `orq queue`'s refusal when `marker` is set (item 030).
 pub fn queue_session_refusal(marker: &str) -> Refusal {
     Refusal::new(
-        "orq",
-        "orq queue does not run inside an agent session that orq started",
+        "shipmaster",
+        "shipmaster queue does not run inside an agent session that shipmaster started",
         &format!(
-            "{marker} is set, and orq sets it in every agent session it starts; a session must not start the queue or change what it runs"
+            "{marker} is set, and shipmaster sets it in every agent session it starts; a session must not start the queue or change what it runs"
         ),
         &format!(
-            "run orq queue from your own shell, outside every agent session; if this shell is not one, run unset {marker}, then run orq queue again"
+            "run shipmaster queue from your own shell, outside every agent session; if this shell is not one, run unset {marker}, then run shipmaster queue again"
         ),
     )
 }
@@ -314,7 +314,7 @@ impl<'a> QueuePorts<'a> {
 }
 
 /// The line a queue prints when a start or a watch failed (item 030).
-const STOP: &str = "this orq queue starts nothing more";
+const STOP: &str = "this shipmaster queue starts nothing more";
 
 /// A signal's name in the `stopped by` line (item 032), as `shipmaster-cli`'s `signal_name`.
 fn signal_text(signal: i32) -> String {
@@ -329,7 +329,7 @@ fn signal_text(signal: i32) -> String {
 /// Item 032's last line of a stop.
 fn stopped_line(signal: i32, running: usize, file: &Path) -> String {
     format!(
-        "orq queue: stopped by {}; it starts nothing more and sends no signal to a child; children this orq queue started still running: {running}; orq status {} shows what still runs",
+        "shipmaster queue: stopped by {}; it starts nothing more and sends no signal to a child; children this shipmaster queue started still running: {running}; shipmaster status {} shows what still runs",
         signal_text(signal),
         shown(file)
     )
@@ -402,7 +402,7 @@ impl Run<'_, '_> {
                     self.started[index].alive = false;
                     let log = self.log(&project, &item);
                     self.line(&format!(
-                        "orq queue: {project} {item} ended with {exit}, pid {pid}, log {}",
+                        "shipmaster queue: {project} {item} ended with {exit}, pid {pid}, log {}",
                         shown(&log)
                     ));
                 }
@@ -412,7 +412,7 @@ impl Run<'_, '_> {
         for (project, item, pid) in &running {
             let log = self.log(project, item);
             self.line(&format!(
-                "orq queue: {project} {item} keeps running, pid {pid}, log {}",
+                "shipmaster queue: {project} {item} keeps running, pid {pid}, log {}",
                 shown(&log)
             ));
         }
@@ -437,7 +437,7 @@ impl Run<'_, '_> {
 
     fn next_line(&self) -> String {
         format!(
-            "fix what the Why line says; orq status {} shows what still runs; then run orq queue again",
+            "fix what the Why line says; shipmaster status {} shows what still runs; then run shipmaster queue again",
             shown(&self.file)
         )
     }
@@ -460,7 +460,7 @@ impl Run<'_, '_> {
                 self.held = Vec::new();
                 self.listing_works = false;
                 let text = format!(
-                    "orq queue: item locks cannot be listed: {}; nothing fresh starts and this orq queue does not end while they cannot",
+                    "shipmaster queue: item locks cannot be listed: {}; nothing fresh starts and this shipmaster queue does not end while they cannot",
                     crate::status::tool(&e)
                 );
                 if !self.listing_notices.contains(&text) {
@@ -480,7 +480,7 @@ impl Run<'_, '_> {
         }
         for (project, problem) in read.problems() {
             let text = format!(
-                "orq queue: project {project} cannot be read: {problem}; nothing fresh starts while it cannot"
+                "shipmaster queue: project {project} cannot be read: {problem}; nothing fresh starts while it cannot"
             );
             if !self.problem_notices.contains(&text) {
                 self.line(&text);
@@ -549,7 +549,7 @@ impl Run<'_, '_> {
                         StartKind::Resume => "resume",
                     };
                     let text = format!(
-                        "orq queue: started {project} {item} ({kind}), pid {pid}, log {}",
+                        "shipmaster queue: started {project} {item} ({kind}), pid {pid}, log {}",
                         shown(&log)
                     );
                     self.line(&text);
@@ -562,7 +562,7 @@ impl Run<'_, '_> {
                 }
                 Err(why) => {
                     self.line(&format!(
-                        "orq queue: {project} {item} cannot start: {why}; {STOP}"
+                        "shipmaster queue: {project} {item} cannot start: {why}; {STOP}"
                     ));
                     self.started.push(Started {
                         start: start.clone(),
@@ -572,9 +572,9 @@ impl Run<'_, '_> {
                     });
                     let next = self.next_line();
                     self.stop(Refusal::new(
-                        "orq",
+                        "shipmaster",
                         &format!(
-                            "orq queue stopped starting items: it could not start {project} {item}"
+                            "shipmaster queue stopped starting items: it could not start {project} {item}"
                         ),
                         &why,
                         &next,
@@ -613,21 +613,21 @@ impl Run<'_, '_> {
             self.notified.push(id.clone());
             let shown_id = crate::resume::clean(&id);
             match notifier.notify(&crate::Notice::pending(&id)) {
-                Ok(()) => self.line(&format!("orq queue: notified pending {shown_id}")),
+                Ok(()) => self.line(&format!("shipmaster queue: notified pending {shown_id}")),
                 Err(error) => {
                     let why = match error {
                         ToolError::Failed { detail, .. }
                         | ToolError::TimedOut { detail, .. }
                         | ToolError::Cancelled { detail, .. } => detail,
                         ToolError::Missing { program } => {
-                            format!("orq queue starts {program} and could not find it")
+                            format!("shipmaster queue starts {program} and could not find it")
                         }
                         ToolError::Refused(refusal) => {
                             refusal.text().lines().next().unwrap_or_default().to_owned()
                         }
                     };
                     self.line(&format!(
-                        "orq queue: notify of {shown_id} failed: {}",
+                        "shipmaster queue: notify of {shown_id} failed: {}",
                         crate::resume::clean(&why)
                     ));
                 }
@@ -670,7 +670,7 @@ impl Run<'_, '_> {
                 continue;
             }
             let line = crate::resume::clean(&format!(
-                "orq queue: {} {} {text}",
+                "shipmaster queue: {} {} {text}",
                 entry.project(),
                 entry.item()
             ));
@@ -717,7 +717,7 @@ impl Run<'_, '_> {
 
     fn stale_line(&self, project: &str, n: u32) -> String {
         format!(
-            "orq queue: project {project} waits for its base: main is {} behind the last fetched origin/main; nothing fresh starts in {project} until git -C {} pull --ff-only",
+            "shipmaster queue: project {project} waits for its base: main is {} behind the last fetched origin/main; nothing fresh starts in {project} until git -C {} pull --ff-only",
             crate::stale_base::commits(n),
             self.project_path(project)
         )
@@ -725,7 +725,7 @@ impl Run<'_, '_> {
 
     fn unread_line(project: &str, e: &str) -> String {
         format!(
-            "orq queue: project {project} waits for its base: {e}; nothing fresh starts in {project} until it can be read"
+            "shipmaster queue: project {project} waits for its base: {e}; nothing fresh starts in {project} until it can be read"
         )
     }
 
@@ -824,7 +824,7 @@ impl Run<'_, '_> {
                         match base_of(&project) {
                             None | Some(Ok(BaseState::NotFetched)) => {
                                 let text = format!(
-                                    "orq queue: project {project} waits for its base: origin/main was never fetched, and {why}; nothing fresh starts in {project} until a fetch works"
+                                    "shipmaster queue: project {project} waits for its base: origin/main was never fetched, and {why}; nothing fresh starts in {project} until a fetch works"
                                 );
                                 self.base_line(&project, text);
                                 stale.push(project);
@@ -865,7 +865,7 @@ impl Run<'_, '_> {
                 .map(|(project, why)| format!("{project}: {why}"))
                 .collect();
             self.line(&format!(
-                "orq queue: cannot fetch origin main; the last fetched origin/main decides, and main is not behind it: {}",
+                "shipmaster queue: cannot fetch origin main; the last fetched origin/main decides, and main is not behind it: {}",
                 parts.join("; ")
             ));
         }
@@ -891,7 +891,7 @@ impl Run<'_, '_> {
                     ended = true;
                     let log = self.log(&project, &item);
                     self.line(&format!(
-                        "orq queue: {project} {item} ended with {exit}, pid {pid}, log {}",
+                        "shipmaster queue: {project} {item} ended with {exit}, pid {pid}, log {}",
                         shown(&log)
                     ));
                 }
@@ -899,13 +899,13 @@ impl Run<'_, '_> {
                     self.started[index].alive = false;
                     let why = crate::status::tool(&e);
                     self.line(&format!(
-                        "orq queue: {project} {item} cannot be watched: {why}; pid {pid} may still run; {STOP}"
+                        "shipmaster queue: {project} {item} cannot be watched: {why}; pid {pid} may still run; {STOP}"
                     ));
                     let next = self.next_line();
                     self.stop(Refusal::new(
-                        "orq",
+                        "shipmaster",
                         &format!(
-                            "orq queue stopped starting items: it cannot watch {project} {item} (pid {pid})"
+                            "shipmaster queue stopped starting items: it cannot watch {project} {item} (pid {pid})"
                         ),
                         &why,
                         &next,
@@ -928,18 +928,18 @@ impl Run<'_, '_> {
             }
             Ok(new) => {
                 let refusal = Refusal::new(
-                    "orq",
+                    "shipmaster",
                     &format!(
                         "queue file {} now resolves to {}",
                         shown(&self.file),
                         shown(new.file())
                     ),
                     &format!(
-                        "this orq queue keeps its locks and logs in {}",
+                        "this shipmaster queue keeps its locks and logs in {}",
                         shown(&self.folder)
                     ),
                     &format!(
-                        "put {} back as it was, or stop this orq queue and run orq queue {}",
+                        "put {} back as it was, or stop this shipmaster queue and run shipmaster queue {}",
                         shown(&self.file),
                         shown(new.file())
                     ),
@@ -958,7 +958,7 @@ impl Run<'_, '_> {
             self.file_notices.push(key);
             let alive = self.alive();
             self.line(&format!(
-                "orq queue: {} cannot be used now; nothing new starts until it reads again; children still running: {alive}",
+                "shipmaster queue: {} cannot be used now; nothing new starts until it reads again; children still running: {alive}",
                 shown(&self.file)
             ));
             for line in refusal.text().lines() {
@@ -976,13 +976,13 @@ impl Run<'_, '_> {
         let file = shown(&self.file);
         if self.held.is_empty() {
             self.line(&format!(
-                "orq queue: done: no child runs, no item lock is held, and nothing in Now can start that this orq queue has not started already; orq status {file} says why the others wait"
+                "shipmaster queue: done: no child runs, no item lock is held, and nothing in Now can start that this shipmaster queue has not started already; shipmaster status {file} says why the others wait"
             ));
             return true;
         }
         let pairs: Vec<String> = self.held.iter().map(|(p, i)| format!("{p}/{i}")).collect();
         let text = format!(
-            "orq queue: waiting for item locks: {}; orq status {file} shows their holders",
+            "shipmaster queue: waiting for item locks: {}; shipmaster status {file} shows their holders",
             pairs.join(", ")
         );
         if self.waiting_line.as_ref() != Some(&text) {
@@ -1024,16 +1024,21 @@ fn take_queue_lock(spec: &QueueSpec, ports: &QueuePorts<'_>) -> Result<LockTaken
                 if previous == Some(pid) || last {
                     let what = match since {
                         Some(since) => {
-                            format!("another orq queue runs on {file} (pid {pid}, since {since})")
+                            format!(
+                                "another shipmaster queue runs on {file} (pid {pid}, since {since})"
+                            )
                         }
-                        None => format!("another orq queue runs on {file} (pid {pid})"),
+                        None => format!("another shipmaster queue runs on {file} (pid {pid})"),
                     };
                     return Err(Refusal::new(
-                        "orq",
+                        "shipmaster",
                         &what,
-                        &format!("one orq queue per queue file; it holds {}", shown(&path)),
                         &format!(
-                            "wait for it to end, or, if pid {pid} is still that orq queue (ps -p {pid}), stop it with kill -INT {pid} (its children keep running), then run orq queue again"
+                            "one shipmaster queue per queue file; it holds {}",
+                            shown(&path)
+                        ),
+                        &format!(
+                            "wait for it to end, or, if pid {pid} is still that shipmaster queue (ps -p {pid}), stop it with kill -INT {pid} (its children keep running), then run shipmaster queue again"
                         ),
                     ));
                 }
@@ -1047,23 +1052,23 @@ fn take_queue_lock(spec: &QueueSpec, ports: &QueuePorts<'_>) -> Result<LockTaken
                         _ => crate::paths::join(&folder, "queue.lock"),
                     };
                     return Err(Refusal::new(
-                        "orq",
-                        &format!("another orq queue runs on {file}"),
+                        "shipmaster",
+                        &format!("another shipmaster queue runs on {file}"),
                         &format!(
-                            "one orq queue per queue file; it holds {}, whose holder is not written yet or is not a line orq wrote",
+                            "one shipmaster queue per queue file; it holds {}, whose holder is not written yet or is not a line shipmaster wrote",
                             shown(&path)
                         ),
-                        "wait for it to end, then run orq queue again",
+                        "wait for it to end, then run shipmaster queue again",
                     ));
                 }
             }
             Err(e) => {
                 return Err(Refusal::new(
-                    "orq",
+                    "shipmaster",
                     &format!("the queue lock of {file} cannot be taken"),
                     &crate::status::tool(&e),
                     &format!(
-                        "fix what the Why line says (orq keeps its queue lock and its logs in {}), then run orq queue again",
+                        "fix what the Why line says (shipmaster keeps its queue lock and its logs in {}), then run shipmaster queue again",
                         shown(&folder)
                     ),
                 ));
@@ -1124,7 +1129,9 @@ pub fn queue_loop(
         if let Some(refusal) = run.stopping.take() {
             return Err(refusal);
         }
-        run.line("orq queue: done (--once): every child this orq queue started has ended");
+        run.line(
+            "shipmaster queue: done (--once): every child this shipmaster queue started has ended",
+        );
         return Ok(QueueEnd::Once);
     }
     let tick = QUEUE_TICK.as_millis() / QUEUE_POLL.as_millis();

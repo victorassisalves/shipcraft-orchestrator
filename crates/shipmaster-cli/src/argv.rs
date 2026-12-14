@@ -5,8 +5,8 @@ use shipmaster_app::{Refusal, RefusalCode, refusal_arg};
 use std::ffi::OsString;
 use std::process::ExitCode;
 
-const WHY: &str = "orq reads paths and item ids as UTF-8 text, and its journal, queue and slot files hold them as UTF-8";
-const NEXT: &str = "give that argument in UTF-8 (rename the file or folder if its name is not), then run orq again";
+const WHY: &str = "shipmaster reads paths and item ids as UTF-8 text, and its journal, queue and slot files hold them as UTF-8";
+const NEXT: &str = "give that argument in UTF-8 (rename the file or folder if its name is not), then run shipmaster again";
 
 /// The arguments after the program name, as text. When one is not UTF-8, the first such
 /// argument decides, before anything is read or started: `Err` holds the exit code after
@@ -50,8 +50,13 @@ fn run_path_flag(arg: &[u8]) -> bool {
 
 fn refuse(command: &str, json: bool, arg: &OsString) -> ExitCode {
     let shown = arg.to_string_lossy();
-    let refusal = Refusal::new("orq", &format!("argument {shown} is not UTF-8"), WHY, NEXT)
-        .with_kind(RefusalCode::ArgumentNotUtf8)
-        .with_arg(refusal_arg::ARGUMENT, &shown);
+    let refusal = Refusal::new(
+        "shipmaster",
+        &format!("argument {shown} is not UTF-8"),
+        WHY,
+        NEXT,
+    )
+    .with_kind(RefusalCode::ArgumentNotUtf8)
+    .with_arg(refusal_arg::ARGUMENT, &shown);
     crate::refuse(command, json, &refusal)
 }

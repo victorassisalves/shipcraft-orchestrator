@@ -178,7 +178,9 @@ impl PendingAnswerStore for AnswerFiles {
         match file.try_lock() {
             Ok(()) => {}
             Err(TryLockError::WouldBlock) => {
-                return Err(failed(format!("{shown} is locked by another orq answer")));
+                return Err(failed(format!(
+                    "{shown} is locked by another shipmaster answer"
+                )));
             }
             Err(TryLockError::Error(e)) => {
                 return Err(failed(format!("cannot lock {shown}: {e}")));

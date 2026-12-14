@@ -81,10 +81,10 @@ fn locked<T>(
         Ok(Some(holder)) => return Err(held(&holder)),
         Err(ToolError::Failed { detail, .. }) => {
             return Err(Refusal::new(
-                "orq",
+                "shipmaster",
                 "the run lock cannot be taken",
                 &detail,
-                "fix what the Why line says (orq keeps its run lock in the checkout's git dir), then run orq run again",
+                "fix what the Why line says (shipmaster keeps its run lock in the checkout's git dir), then run shipmaster run again",
             ));
         }
         Err(error) => return Err(before.tool(error)),
@@ -101,20 +101,22 @@ fn held(holder: &RunHolder) -> Refusal {
     let path = holder.path();
     match (holder.pid(), holder.item(), holder.since()) {
         (Some(pid), Some(item), Some(since)) => Refusal::new(
-            "orq",
-            &format!("another orq run holds this checkout (pid {pid}, item {item}, since {since})"),
-            &format!("one orq run per checkout or worktree; it holds the run lock {path}"),
+            "shipmaster",
             &format!(
-                "wait for that run to end, or stop it with kill -INT {pid} (it stops its session and records the attempt as interrupted), then run orq run again; if it refuses because the item's branch exists, follow its Next line"
+                "another shipmaster run holds this checkout (pid {pid}, item {item}, since {since})"
+            ),
+            &format!("one shipmaster run per checkout or worktree; it holds the run lock {path}"),
+            &format!(
+                "wait for that run to end, or stop it with kill -INT {pid} (it stops its session and records the attempt as interrupted), then run shipmaster run again; if it refuses because the item's branch exists, follow its Next line"
             ),
         ),
         _ => Refusal::new(
-            "orq",
-            "another orq run holds this checkout",
+            "shipmaster",
+            "another shipmaster run holds this checkout",
             &format!(
-                "one orq run per checkout or worktree; it holds the run lock {path}, whose holder is not written yet"
+                "one shipmaster run per checkout or worktree; it holds the run lock {path}, whose holder is not written yet"
             ),
-            "wait for that run to end, then run orq run again",
+            "wait for that run to end, then run shipmaster run again",
         ),
     }
 }
@@ -152,17 +154,17 @@ fn open_journal(
         Ok(read) => read,
         Err(ToolError::Failed { detail, .. }) => {
             return Err(Refusal::new(
-                "orq",
+                "shipmaster",
                 "the attempt journal cannot be opened",
                 &detail,
-                "fix what the Why line says (orq keeps its attempt journal in the repository's git common dir), then run orq run again",
+                "fix what the Why line says (shipmaster keeps its attempt journal in the repository's git common dir), then run shipmaster run again",
             ));
         }
         Err(error) => return Err(before.tool(error)),
     };
     for n in read.skipped() {
         progress(&RunEvent::Line(format!(
-            "orq: journal: skipped line {n} of {}: not a row orq reads",
+            "shipmaster: journal: skipped line {n} of {}: not a row shipmaster reads",
             safe(read.path())
         )));
     }
@@ -361,7 +363,7 @@ impl<'j> JournalRows<'j> {
             Ok(built) => Ok(built),
             Err(PackStop::Port(e)) => Err(port_refusal(e, PACK_NEXT)),
             Err(PackStop::Size { what, why }) => {
-                Err(Refusal::new("orq", &what, &why, PACK_SIZE_NEXT))
+                Err(Refusal::new("shipmaster", &what, &why, PACK_SIZE_NEXT))
             }
         }
     }
@@ -455,7 +457,7 @@ impl<'j> JournalRows<'j> {
         let kept = store.keep(&common_dir, &self.item, &pack).map_err(refuse)?;
         let version = pack.version();
         progress(&RunEvent::Line(format!(
-            "orq: pack {version} for {name}: {}",
+            "shipmaster: pack {version} for {name}: {}",
             safe(&kept.display().to_string())
         )));
         let guides = pack
@@ -499,7 +501,7 @@ impl<'j> JournalRows<'j> {
                 }
             };
             progress(&RunEvent::Line(format!(
-                "orq: journal: the end row of {} attempt {} of item {} was not written: {}",
+                "shipmaster: journal: the end row of {} attempt {} of item {} was not written: {}",
                 key.phase().name(),
                 key.attempt(),
                 key.item(),
@@ -605,7 +607,7 @@ impl Rows for JournalRows<'_> {
             match store.keep_readings(&common_dir, &self.item, key.attempt(), &text) {
                 Ok(path) => join = join.with_readings(&path.to_string_lossy()),
                 Err(e) => progress(&RunEvent::Line(format!(
-                    "orq: draft: readings not kept: {}",
+                    "shipmaster: draft: readings not kept: {}",
                     error_detail(&e)
                 ))),
             }
@@ -616,7 +618,7 @@ impl Rows for JournalRows<'_> {
         }
         if let Err(e) = self.append(JournalRow::End(row.with_join(join))) {
             progress(&RunEvent::Line(format!(
-                "orq: draft: no end row: {}",
+                "shipmaster: draft: no end row: {}",
                 error_detail(&e)
             )));
         }
@@ -643,6 +645,6 @@ enum PackStop {
 }
 
 /// Item 018: the Next line of a pack that could not be read or kept.
-const PACK_NEXT: &str = "run the same orq run command again without --pack: no session started, and orq goes on with the item; if the Why line names a file that git tracks, change it on the base branch for a later item, because a change on the item's branch stops orq from resuming it";
+const PACK_NEXT: &str = "run the same shipmaster run command again without --pack: no session started, and shipmaster goes on with the item; if the Why line names a file that git tracks, change it on the base branch for a later item, because a change on the item's branch stops shipmaster from resuming it";
 /// Item 018: the Next line of a pack too large or holding a NUL byte.
-const PACK_SIZE_NEXT: &str = "run the same orq run command again without --pack: no session started, and orq goes on with the item; shorten AGENTS.md, the blueprint, the brief or the frozen interface on the base branch before you use --pack for a later item";
+const PACK_SIZE_NEXT: &str = "run the same shipmaster run command again without --pack: no session started, and shipmaster goes on with the item; shorten AGENTS.md, the blueprint, the brief or the frozen interface on the base branch before you use --pack for a later item";

@@ -336,7 +336,7 @@ fn an_unusable_notify_program_refuses_orq_queue_before_its_lock() {
         assert_eq!(out.status.code(), Some(1), "{out:?}");
         assert!(out.stdout.is_empty(), "{out:?}");
         let want = if session {
-            format!("{}\n", queue_session_refusal("ORQ_SESSION").text())
+            format!("{}\n", queue_session_refusal("SHIPMASTER_SESSION").text())
         } else {
             format!(
                 "{me} refused: --notify names no program {me} can run\nWhy: {why}\nNext: {next}\n",

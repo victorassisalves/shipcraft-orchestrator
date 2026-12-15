@@ -24,11 +24,11 @@ const REFUSED: &str = concat!(
     me!(),
     " run does not run inside an agent session that ",
     me!(),
-    " started\nWhy: ORQ_SESSION is set, and ",
+    " started\nWhy: SHIPMASTER_SESSION or ORQ_SESSION is set, and ",
     me!(),
-    " sets it in every agent session it starts; a session must not start an item's run\nNext: run ",
+    " sets both in every agent session it starts; a session must not start an item's run\nNext: run ",
     me!(),
-    " run from your own shell, outside every agent session; if this shell is not one, run unset ORQ_SESSION, then run ",
+    " run from your own shell, outside every agent session; if this shell is not one, run unset SHIPMASTER_SESSION ORQ_SESSION, then run ",
     me!(),
     " run again\n"
 );

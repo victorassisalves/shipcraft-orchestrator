@@ -30,6 +30,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 /// `orq queue` refuses to run when it is set (item 030).
 pub const SESSION_MARKER: &str = "ORQ_SESSION";
 
+// Item 125 RED: public interface stubs; behavior belongs to GREEN.
+pub const LEGACY_SESSION_MARKER: &str = "ORQ_SESSION";
+pub const SESSION_MARKERS: [&str; 2] = [SESSION_MARKER, LEGACY_SESSION_MARKER];
+
 /// How long `run` waits for the end of the output after the group's kill.
 const OUTPUT_GRACE: Duration = Duration::from_secs(2);
 /// How often `run` checks whether the session's process has ended.

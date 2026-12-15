@@ -25,11 +25,11 @@ const MARKER: &str = concat!(
     me!(),
     " queue does not run inside an agent session that ",
     me!(),
-    " started\nWhy: ORQ_SESSION is set, and ",
+    " started\nWhy: SHIPMASTER_SESSION or ORQ_SESSION is set, and ",
     me!(),
-    " sets it in every agent session it starts; a session must not start the queue or change what it runs\nNext: run ",
+    " sets both in every agent session it starts; a session must not start the queue or change what it runs\nNext: run ",
     me!(),
-    " queue from your own shell, outside every agent session; if this shell is not one, run unset ORQ_SESSION, then run ",
+    " queue from your own shell, outside every agent session; if this shell is not one, run unset SHIPMASTER_SESSION ORQ_SESSION, then run ",
     me!(),
     " queue again\n"
 );

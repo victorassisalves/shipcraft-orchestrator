@@ -128,6 +128,11 @@ impl ShipcraftCli {
     /// Item 036: `shipcraft pr` runs with `<name>=<value>` in its environment, replacing an
     /// inherited value; an empty value gives `1`. `status`, `red`, `red --redo` and `check`
     /// do not get it. A later call replaces an earlier one.
+    // Item 125 RED: compile the new interface without implementing it.
+    pub fn with_session_markers(self, _names: &[&str], _value: &str) -> ShipcraftCli {
+        self
+    }
+
     pub fn with_session_marker(self, name: &str, value: &str) -> ShipcraftCli {
         let value = if value.is_empty() { "1" } else { value };
         Self {

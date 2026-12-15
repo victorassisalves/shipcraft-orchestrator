@@ -827,10 +827,10 @@ pub fn run_session_refusal(marker: &str) -> Refusal {
         "shipmaster",
         "shipmaster run does not run inside an agent session that shipmaster started",
         &format!(
-            "{marker} is set, and shipmaster sets it in every agent session it starts; a session must not start an item's run"
+            "{marker} or ORQ_SESSION is set, and shipmaster sets both in every agent session it starts; a session must not start an item's run"
         ),
         &format!(
-            "run shipmaster run from your own shell, outside every agent session; if this shell is not one, run unset {marker}, then run shipmaster run again"
+            "run shipmaster run from your own shell, outside every agent session; if this shell is not one, run unset {marker} ORQ_SESSION, then run shipmaster run again"
         ),
     )
 }

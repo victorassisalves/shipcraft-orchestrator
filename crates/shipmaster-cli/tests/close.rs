@@ -716,3 +716,39 @@ fn a_run_that_starts_meanwhile_stops_the_command() {
         );
     }
 }
+/// Review of item 134: an id that was already closed is checked again before the write.
+#[test]
+fn a_closed_item_that_runs_again_meanwhile_stops_the_command() {
+    let f = Fixture::new("closed-race", &["901", "902"]);
+    let mut rows = attempt("901", 1);
+    rows.push(closed("901"));
+    rows.extend(attempt("902", 1));
+    f.journal(&rows);
+    let row = start("901", "red", 2);
+    f.report(&format!("printf '%s\\n' '{}' >> {}", row, quote(&f.path())));
+    f.refused(
+        f.run(&["901", "902"], "--from-report"),
+        "the journal got new rows while shipmaster close was checking: 901",
+        "run shipmaster close again; it checks every id again",
+    );
+    rows.push(row);
+    assert_eq!(f.rows(), rows);
+}
+/// Review of item 134: the item's branch counts wherever git has it checked out.
+#[test]
+fn an_item_branch_in_a_worktree_elsewhere_is_refused() {
+    let f = Fixture::new("custom-worktree", &["901"]);
+    let elsewhere = f.c.root.join("elsewhere");
+    f.c.git(&[
+        "worktree",
+        "add",
+        "-b",
+        "item/901-other-name",
+        elsewhere.to_str().unwrap(),
+    ]);
+    f.unchanged_refusal(
+        &["901"],
+        "still checked out, in a worktree or in the project checkout: 901",
+        "check that checkout for unmerged work, remove it yourself, then run shipmaster close again",
+    );
+}

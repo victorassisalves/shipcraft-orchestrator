@@ -186,7 +186,7 @@ In `crates/shipmaster-cli/tests/status_closed.rs` (new), with the harness of `st
 
 ### Locked cases changed in place
 
-13. `crates/shipmaster-cli/tests/json_snapshots.rs`, `orq_status_v1_matches_its_golden_file`: `fixtures/json-v1/shipmaster-status.json` gains `"closure": null` in its 5 entries. The `.rs` file does not change. Fails at RED.
+13. `crates/shipmaster-cli/tests/json_snapshots.rs`, `orq_status_v1_matches_its_golden_file`: `fixtures/json-v1/shipmaster-status.json` gains `"closure": null` in its 5 entries. The `.rs` file does not change. The golden file is compared byte for byte and the program prints sorted keys, so in each entry the `closure` line goes right after the last line of `area`, before `holder`, never before `answer`. The RED checks the order by sorting the file's keys again: nothing may change. Fails at RED.
 
 ### Locked cases the change could affect
 

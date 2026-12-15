@@ -1,6 +1,6 @@
 //! `orq`: the command line entry point (ADR-004). `main` decodes argv and dispatches
 //! `--version`, `run`, `report`, `status`, `queue`, `pending` (in `pending.rs`),
-//! `answer` (in `answer.rs`) and `watch` (in `watch.rs`); anything else prints the usage line and exits 2.
+//! `answer` (in `answer.rs`), `watch` (in `watch.rs`) and `close` (in `close.rs`); anything else prints the usage line and exits 2.
 //!
 //! It reads argv, calls `shipmaster-app`'s use cases, prints their results and picks the exit code
 //! (ADR-012; items 080 and 093 to 097); of this workspace's crates it depends only on
@@ -51,6 +51,7 @@ use std::time::Duration;
 
 mod answer;
 mod argv;
+mod close;
 mod pending;
 mod watch;
 
@@ -423,6 +424,7 @@ fn main() -> ExitCode {
         Some("pending") => pending::pending(&args[1..]),
         Some("answer") => answer::answer(&args[1..]),
         Some("watch") => watch::watch(&args[1..]),
+        Some("close") => close::close(&args[1..]),
         _ => usage(),
     }
 }

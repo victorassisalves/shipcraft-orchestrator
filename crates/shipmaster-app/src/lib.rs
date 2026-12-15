@@ -22,6 +22,7 @@
     reason = "product code returns an error and never panics; tests may (item 075)"
 )]
 
+pub mod close;
 mod evidence;
 pub mod json;
 pub mod queue;

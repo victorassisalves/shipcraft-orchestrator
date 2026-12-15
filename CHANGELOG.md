@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.47.0](https://github.com/victorassisalves/shipmaster/compare/shipmaster-v0.46.0...shipmaster-v0.47.0) (2026-12-14)
+
+
+### Features
+
+* item 123, The command is shipmaster and names itself ([#164](https://github.com/victorassisalves/shipmaster/issues/164)) ([f1c720b](https://github.com/victorassisalves/shipmaster/commit/f1c720b19520009916172ecf4f399c1ed4e0eac8))
+* item 124, The JSON documents are named shipmaster ([#168](https://github.com/victorassisalves/shipmaster/issues/168)) ([b7326b5](https://github.com/victorassisalves/shipmaster/commit/b7326b5c46fd72ec2d5f5ce4c5c0ed3aadeada2e))
+
 ## [0.46.0](https://github.com/victorassisalves/shipmaster/compare/shipcraft-orchestrator-v0.45.0...shipcraft-orchestrator-v0.46.0) (2026-12-13)
 
 

@@ -1136,3 +1136,13 @@ impl shipmaster_core::ReadingsStore for JournalFiles {
         Ok(path)
     }
 }
+
+impl shipmaster_core::ClosedRows for JournalFiles {
+    fn append_closed(
+        &self,
+        _common_dir: &Path,
+        _rows: &[(ClosedRow, usize)],
+    ) -> Result<shipmaster_core::ClosedAppend, ToolError> {
+        Ok(shipmaster_core::ClosedAppend::Written(vec![]))
+    }
+}

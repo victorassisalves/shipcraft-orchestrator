@@ -43,7 +43,7 @@ not measured: sessions with no row: the review sessions shipcraft pr starts ("#,
     r#" runs shipcraft pr but writes no row for it), CI, and a RED, GREEN or fix run by hand, so their time, tokens and cost are in none of these sums
 not measured: items delivered without "#,
     me!(),
-    r#" run: they have no row and are not listed
+    r#" run: they have no row and are not listed, unless a person recorded them with shipmaster close
 not measured: rounds outside "#,
     me!(),
     r#": a CI or review return handled by hand, and a shipcraft red run by hand (a new lock or --redo), write no row; shipcraft report counts review rounds per PR and redos per lock
@@ -56,7 +56,7 @@ not measured: cost of attempts with no cost_usd: codex reports none, and "#,
 not measured: tokens across agents, and tokens "#,
     me!(),
     r#" could not read: codex's input includes its cache reads and claude's does not, so the report sums tokens per agent only; a session that timed out, failed before its result or never started is recorded with 0 tokens, so a 0 may mean not reported
-not measured: lead time and finished items: the journal has no row for the PR, CI, review, the waits for them or the merge"#
+not measured: lead time and finished items: the journal has no row for the PR, CI, review or the waits for them, and this report does not use the time of a merged row"#
 );
 
 const TEXT_REAL_017: &str = concat!(
@@ -86,7 +86,7 @@ not measured: sessions with no row: the review sessions shipcraft pr starts ("#,
     r#" runs shipcraft pr but writes no row for it), CI, and a RED, GREEN or fix run by hand, so their time, tokens and cost are in none of these sums
 not measured: items delivered without "#,
     me!(),
-    r#" run: they have no row and are not listed
+    r#" run: they have no row and are not listed, unless a person recorded them with shipmaster close
 not measured: rounds outside "#,
     me!(),
     r#": a CI or review return handled by hand, and a shipcraft red run by hand (a new lock or --redo), write no row; shipcraft report counts review rounds per PR and redos per lock
@@ -99,7 +99,7 @@ not measured: cost of attempts with no cost_usd: codex reports none, and "#,
 not measured: tokens across agents, and tokens "#,
     me!(),
     r#" could not read: codex's input includes its cache reads and claude's does not, so the report sums tokens per agent only; a session that timed out, failed before its result or never started is recorded with 0 tokens, so a 0 may mean not reported
-not measured: lead time and finished items: the journal has no row for the PR, CI, review, the waits for them or the merge"#
+not measured: lead time and finished items: the journal has no row for the PR, CI, review or the waits for them, and this report does not use the time of a merged row"#
 );
 
 const UNMEASURED: &[&str] = &[
@@ -112,7 +112,7 @@ const UNMEASURED: &[&str] = &[
     concat!(
         "items delivered without ",
         me!(),
-        " run: they have no row and are not listed"
+        " run: they have no row and are not listed, unless a person recorded them with shipmaster close"
     ),
     concat!(
         "rounds outside ",
@@ -134,7 +134,7 @@ const UNMEASURED: &[&str] = &[
         me!(),
         " could not read: codex's input includes its cache reads and claude's does not, so the report sums tokens per agent only; a session that timed out, failed before its result or never started is recorded with 0 tokens, so a 0 may mean not reported"
     ),
-    "lead time and finished items: the journal has no row for the PR, CI, review, the waits for them or the merge",
+    "lead time and finished items: the journal has no row for the PR, CI, review or the waits for them, and this report does not use the time of a merged row",
 ];
 
 #[path = "fixtures/run_support.rs"]

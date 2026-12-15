@@ -28,7 +28,11 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// The variable every agent session's environment holds (item 029).
 /// `orq queue` refuses to run when it is set (item 030).
-pub const SESSION_MARKER: &str = "ORQ_SESSION";
+pub const SESSION_MARKER: &str = "SHIPMASTER_SESSION";
+/// Item 125: the name orq set before the rename; every session still gets it, and the
+/// guard still refuses when it is set.
+pub const LEGACY_SESSION_MARKER: &str = "ORQ_SESSION";
+pub const SESSION_MARKERS: [&str; 2] = [SESSION_MARKER, LEGACY_SESSION_MARKER];
 
 /// How long `run` waits for the end of the output after the group's kill.
 const OUTPUT_GRACE: Duration = Duration::from_secs(2);
@@ -215,8 +219,8 @@ impl AgentCli {
         self
     }
 
-    /// Every session gets `ORQ_SESSION=<item>`, replacing the base environment's value.
-    /// An empty item, or no call, gives `ORQ_SESSION=1`. Later calls replace earlier ones.
+    /// Every session gets `SHIPMASTER_SESSION=<item>` and `ORQ_SESSION=<item>`, replacing the base
+    /// environment's values. An empty item, or no call, gives `1`. Later calls replace earlier ones.
     /// Its order with `with_environment` does not matter.
     pub fn with_item(mut self, item: &str) -> AgentCli {
         self.item = Some(item.to_owned());
@@ -242,8 +246,8 @@ impl AgentCli {
         let mut vars: Vec<(OsString, OsString)> = base
             .into_iter()
             .filter(|(name, _)| !name.as_encoded_bytes().starts_with(b"SHIPCRAFT_"))
-            .filter(|(name, _)| name != SESSION_MARKER)
-            .chain([(OsString::from(SESSION_MARKER), OsString::from(marker))])
+            .filter(|(name, _)| !SESSION_MARKERS.iter().any(|m| name == m))
+            .chain(SESSION_MARKERS.map(|m| (OsString::from(m), OsString::from(marker))))
             .collect();
         if let (Agent::Claude, Some(tmp)) = (agent, tmp) {
             vars.retain(|(name, _)| name != CLAUDE_TMP_NAME);
@@ -771,7 +775,7 @@ const CODEX_CUTS: [&str; 24] = [
     "-c",
     "sandbox_workspace_write.exclude_slash_tmp=true",
     "-c",
-    r#"shell_environment_policy.include_only=["PATH","HOME","USER","LOGNAME","SHELL","TMPDIR","TMPPREFIX","TERM","LANG","TZ","XDG_CONFIG_HOME","GIT_CEILING_DIRECTORIES","GIT_TERMINAL_PROMPT","CARGO_HOME","RUSTUP_HOME","RUSTUP_TOOLCHAIN","LC_*","ORQ_*"]"#,
+    r#"shell_environment_policy.include_only=["PATH","HOME","USER","LOGNAME","SHELL","TMPDIR","TMPPREFIX","TERM","LANG","TZ","XDG_CONFIG_HOME","GIT_CEILING_DIRECTORIES","GIT_TERMINAL_PROMPT","CARGO_HOME","RUSTUP_HOME","RUSTUP_TOOLCHAIN","LC_*","SHIPMASTER_*","ORQ_*"]"#,
     "--disable",
     "apps",
     "--disable",
@@ -1370,7 +1374,7 @@ const KEPT_NAMES: [&str; 15] = [
     "RUSTUP_TOOLCHAIN",
 ];
 /// The prefixes every session keeps.
-const KEPT_PREFIXES: [&str; 2] = ["LC_", "ORQ_"];
+const KEPT_PREFIXES: [&str; 3] = ["LC_", "SHIPMASTER_", "ORQ_"];
 /// The login variables only codex keeps.
 const CODEX_LOGIN: [&str; 2] = ["CODEX_HOME", "OPENAI_API_KEY"];
 /// The login variables only claude keeps.

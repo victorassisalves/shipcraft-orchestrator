@@ -409,12 +409,12 @@ fn inside_a_session_nothing_is_read_or_written() {
             " started"
         ),
         concat!(
-            "ORQ_SESSION is set, and ",
+            "SHIPMASTER_SESSION or ORQ_SESSION is set, and ",
             me!(),
-            " sets it in every agent session it starts; a session never answers for a person"
+            " sets both in every agent session it starts; a session never answers for a person"
         ),
         concat!(
-            "answer from your own shell, outside every agent session; if this shell is not one, run unset ORQ_SESSION, then run ",
+            "answer from your own shell, outside every agent session; if this shell is not one, run unset SHIPMASTER_SESSION ORQ_SESSION, then run ",
             me!(),
             " answer again"
         ),

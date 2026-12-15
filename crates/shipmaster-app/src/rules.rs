@@ -15,14 +15,17 @@ const BASE: &str = shipmaster_core::BASE_BRANCH;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Environment {
-    /// `ORQ_SESSION` is set: the process runs inside an agent session orq started.
+    /// `SHIPMASTER_SESSION` or `ORQ_SESSION` is set: the process runs inside an agent session
+    /// shipmaster started.
     pub agent_session: bool,
 }
 impl Environment {
     /// The process environment, read once by the entry point.
     pub fn read() -> Environment {
         Environment {
-            agent_session: std::env::var_os(shipmaster_adapter_agent::SESSION_MARKER).is_some(),
+            agent_session: shipmaster_adapter_agent::SESSION_MARKERS
+                .iter()
+                .any(|name| std::env::var_os(name).is_some()),
         }
     }
 }

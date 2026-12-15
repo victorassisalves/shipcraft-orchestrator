@@ -30,15 +30,15 @@ fn each_command_refuses_in_an_agent_session() {
     for (command, expected) in [
         (
             SessionCommand::Run,
-            shipmaster_core::run_session_refusal("ORQ_SESSION"),
+            shipmaster_core::run_session_refusal("SHIPMASTER_SESSION"),
         ),
         (
             SessionCommand::Queue,
-            shipmaster_core::queue_session_refusal("ORQ_SESSION"),
+            shipmaster_core::queue_session_refusal("SHIPMASTER_SESSION"),
         ),
         (
             SessionCommand::Answer,
-            shipmaster_core::pending_answer_session_refusal("ORQ_SESSION"),
+            shipmaster_core::pending_answer_session_refusal("SHIPMASTER_SESSION"),
         ),
     ] {
         assert_eq!(session_refusal(command, &INSIDE), Some(expected));
@@ -53,7 +53,7 @@ fn the_session_refusal_comes_before_every_other_check() {
     ] {
         assert_eq!(
             refused(run_checks(&request, &INSIDE)),
-            shipmaster_core::run_session_refusal("ORQ_SESSION")
+            shipmaster_core::run_session_refusal("SHIPMASTER_SESSION")
         );
     }
 }

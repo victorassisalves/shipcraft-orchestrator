@@ -193,10 +193,10 @@ pub fn queue_session_refusal(marker: &str) -> Refusal {
         "shipmaster",
         "shipmaster queue does not run inside an agent session that shipmaster started",
         &format!(
-            "{marker} is set, and shipmaster sets it in every agent session it starts; a session must not start the queue or change what it runs"
+            "{marker} or ORQ_SESSION is set, and shipmaster sets both in every agent session it starts; a session must not start the queue or change what it runs"
         ),
         &format!(
-            "run shipmaster queue from your own shell, outside every agent session; if this shell is not one, run unset {marker}, then run shipmaster queue again"
+            "run shipmaster queue from your own shell, outside every agent session; if this shell is not one, run unset {marker} ORQ_SESSION, then run shipmaster queue again"
         ),
     )
 }

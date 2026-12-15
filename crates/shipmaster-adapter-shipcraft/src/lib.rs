@@ -28,7 +28,7 @@ pub struct ShipcraftCli {
     project: PathBuf,
     program: PathBuf,
     temp_dir: Option<PathBuf>,
-    marker: Option<(String, String)>,
+    markers: Vec<(String, String)>,
     /// Item 055: once set, no shipcraft starts (item 081: a cancel, `with_stop`'s or
     /// `with_cancel`'s).
     stop: Option<Cancel>,
@@ -125,15 +125,23 @@ impl ShipcraftCli {
         }
     }
 
-    /// Item 036: `shipcraft pr` runs with `<name>=<value>` in its environment, replacing an
-    /// inherited value; an empty value gives `1`. `status`, `red`, `red --redo` and `check`
-    /// do not get it. A later call replaces an earlier one.
-    pub fn with_session_marker(self, name: &str, value: &str) -> ShipcraftCli {
+    /// Item 125: `shipcraft pr` runs with `<name>=<value>` for each of `names` in its
+    /// environment, replacing inherited values; an empty value gives `1`. `status`, `red`,
+    /// `red --redo` and `check` get none of them. A later call replaces an earlier one.
+    pub fn with_session_markers(self, names: &[&str], value: &str) -> ShipcraftCli {
         let value = if value.is_empty() { "1" } else { value };
         Self {
-            marker: Some((name.to_owned(), value.to_owned())),
+            markers: names
+                .iter()
+                .map(|name| ((*name).to_owned(), value.to_owned()))
+                .collect(),
             ..self
         }
+    }
+
+    /// Item 036: `with_session_markers` with the one name `name`.
+    pub fn with_session_marker(self, name: &str, value: &str) -> ShipcraftCli {
+        self.with_session_markers(&[name], value)
     }
 
     /// Runs `shipcraft` from PATH; a missing one is `Missing { program: "shipcraft" }`.
@@ -146,7 +154,7 @@ impl ShipcraftCli {
             project: project.to_owned(),
             program: program.to_owned(),
             temp_dir: None,
-            marker: None,
+            markers: Vec::new(),
             stop: None,
             returns: false,
             short: SHORT_DEADLINE,
@@ -491,7 +499,7 @@ impl ShipcraftCli {
             .arg("--body")
             .arg(body)
             .current_dir(&self.project);
-        if let Some((name, value)) = &self.marker {
+        for (name, value) in &self.markers {
             command.env(name, value);
         }
         let output = self.output(&mut command, PR, true)?;

@@ -1,7 +1,7 @@
 #[allow(dead_code)]
 #[path = "fixtures/support.rs"]
 mod support;
-use shipmaster_adapter_agent::{AgentCli, SESSION_MARKER};
+use shipmaster_adapter_agent::{AgentCli, LEGACY_SESSION_MARKER, SESSION_MARKER, SESSION_MARKERS};
 use shipmaster_core::{AgentRunner, Phase};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -27,7 +27,9 @@ fn run(case: &Case, runner: AgentCli, agent: &str, phase: Phase) -> String {
 
 #[test]
 fn public_marker_name_and_builder_are_available() {
-    assert_eq!(SESSION_MARKER, "ORQ_SESSION");
+    assert_eq!(SESSION_MARKER, "SHIPMASTER_SESSION");
+    assert_eq!(LEGACY_SESSION_MARKER, "ORQ_SESSION");
+    assert_eq!(SESSION_MARKERS, ["SHIPMASTER_SESSION", "ORQ_SESSION"]);
     let _: AgentCli = AgentCli::new().with_item("029");
 }
 

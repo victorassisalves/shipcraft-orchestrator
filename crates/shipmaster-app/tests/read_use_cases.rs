@@ -77,7 +77,7 @@ fn an_answer_in_an_agent_session_is_refused_first() {
             }
         )
         .unwrap_err(),
-        pending_answer_session_refusal("ORQ_SESSION")
+        pending_answer_session_refusal("SHIPMASTER_SESSION")
     );
 }
 

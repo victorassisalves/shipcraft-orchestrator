@@ -413,7 +413,7 @@ fn main() -> ExitCode {
     };
     match args.first().map(String::as_str) {
         Some("--version") if args.len() == 1 => {
-            show(format_args!("shipmaster {}", env!("ORQ_VERSION")));
+            show(format_args!("shipmaster {}", env!("SHIPMASTER_VERSION")));
             ExitCode::SUCCESS
         }
         Some("run") => run(&args[1..]),

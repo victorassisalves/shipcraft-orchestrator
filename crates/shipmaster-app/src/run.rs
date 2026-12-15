@@ -9,7 +9,7 @@
 //! core takes no step after it and releases the run lock (item 096).
 use crate::rules::{Environment, RunRequest, clean, run_checks};
 use shipmaster_adapter_agent::events::ItemEvents;
-use shipmaster_adapter_agent::{AgentCli, DraftCli, SESSION_MARKER};
+use shipmaster_adapter_agent::{AgentCli, DraftCli, SESSION_MARKERS};
 use shipmaster_adapter_git::GitCli;
 use shipmaster_adapter_github::GhCli;
 use shipmaster_adapter_item_files::ItemFiles;
@@ -526,7 +526,7 @@ fn run_item(
     // Item 055: after the signal, no git, gh or shipcraft starts; item 096: the call returns
     // `Cancelled`.
     let shipcraft = ShipcraftCli::new(path)
-        .with_session_marker(SESSION_MARKER, settings.session)
+        .with_session_markers(&SESSION_MARKERS, settings.session)
         .with_cancel(cancel.clone());
     let items = ItemFiles::new(path);
     let git = GitCli::new(path).with_cancel(cancel.clone());

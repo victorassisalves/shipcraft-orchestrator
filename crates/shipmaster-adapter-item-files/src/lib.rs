@@ -45,10 +45,11 @@ impl ItemFiles {
         let prefix = format!("item-{id}-");
         let mut paths: Vec<String> = entries
             .filter_map(Result::ok)
-            .filter(|entry| entry.path().is_file())
-            .filter_map(|entry| entry.file_name().into_string().ok())
-            .filter(|name| name.starts_with(&prefix) && name.ends_with(".md"))
-            .map(|name| format!("{ITEMS_DIR}/{name}"))
+            // Item 135: the name first; only a file whose name fits is asked about.
+            .filter_map(|entry| Some((entry.file_name().into_string().ok()?, entry)))
+            .filter(|(name, _)| name.starts_with(&prefix) && name.ends_with(".md"))
+            .filter(|(_, entry)| entry.path().is_file())
+            .map(|(name, _)| format!("{ITEMS_DIR}/{name}"))
             .collect();
         paths.sort();
         match paths.len() {

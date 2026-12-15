@@ -290,7 +290,7 @@ fn report_json_contains_attempts_sums_rounds_and_filtered_items() {
     green902["phase"] = json!("green");
     assert_eq!(
         items[1],
-        json!({"item":"902","human_minutes":null,"attempts":[{"phase":"green","attempt":1,"agent":"claude","model":null,"effort":null,"pack":"none","guides":null,"reason":null,"head":null,"locks":[],"started":"2026-12-06T10:01:00.000Z","ended":"2026-12-06T10:03:20.000Z","result":"ok","wall_ms":140000,"tokens":{"input":4,"cache_read":400,"cache_write":40,"output":40,"reasoning":4},"cost_usd":0.5,"fix_commit":null}],"phases":[green902],"rounds":[],"ci_fix_rounds":0,"review_fix_rounds":0,"locks":[],"total":s902()})
+        json!({"item":"902","delivered":null,"human_minutes":null,"attempts":[{"phase":"green","attempt":1,"agent":"claude","model":null,"effort":null,"pack":"none","guides":null,"reason":null,"head":null,"locks":[],"started":"2026-12-06T10:01:00.000Z","ended":"2026-12-06T10:03:20.000Z","result":"ok","wall_ms":140000,"tokens":{"input":4,"cache_read":400,"cache_write":40,"output":40,"reasoning":4},"cost_usd":0.5,"fix_commit":null}],"phases":[green902],"rounds":[],"ci_fix_rounds":0,"review_fix_rounds":0,"locks":[],"total":s902()})
     );
     let i = &items[0];
     assert_eq!(i["human_minutes"], Value::Null);

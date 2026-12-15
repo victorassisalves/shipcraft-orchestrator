@@ -9,6 +9,7 @@ pub enum QueueList {
     Now,
     Next,
     Later,
+    Unlisted,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QueueEntry {
@@ -343,6 +344,7 @@ pub enum WaitReason {
     UnknownProject,
     NoFacts,
     NotInNow,
+    NotListed,
     StartedAlready,
     StaleBase,
     AreaHeld {
@@ -737,9 +739,11 @@ fn decide(
     {
         return EntryState::WaitsForPerson(reason);
     }
-    // 9. Not in Now.
-    if entry.list != QueueList::Now {
-        return EntryState::Waits(WaitReason::NotInNow);
+    // 9. Not in Now; item 135: an entry the queue file does not name never starts.
+    match entry.list {
+        QueueList::Now => {}
+        QueueList::Unlisted => return EntryState::Waits(WaitReason::NotListed),
+        QueueList::Next | QueueList::Later => return EntryState::Waits(WaitReason::NotInNow),
     }
     // 10. Started already; with a `retry`, only a start older than the answer is passed.
     if started_here.iter().any(|here| {

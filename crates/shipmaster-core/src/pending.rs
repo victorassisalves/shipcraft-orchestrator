@@ -465,7 +465,8 @@ pub fn pending_view(
     let status = PendingCommand::new(&[&program, "status", &file_text]);
     let listed = |path: PathBuf| evidence.is_file(&path).then_some(path);
     let mut entries = Vec::new();
-    for e in view.entries() {
+    // Item 135: an entry the queue file does not name is never pending.
+    for e in view.entries().iter().filter(|e| e.listed()) {
         let waits = match e.word() {
             "waits_for_person" => true,
             "running" => false,

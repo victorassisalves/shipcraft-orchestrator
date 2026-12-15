@@ -258,7 +258,7 @@ fn assert_item902(item: &Value) {
     green902["phase"] = json!("green");
     assert_eq!(
         *item,
-        json!({"item":"902","human_minutes":null,"attempts":[{"phase":"green","attempt":1,"agent":"claude","model":null,"effort":null,"pack":"none","guides":null,"reason":null,"head":null,"locks":[],"started":"2026-12-06T10:01:00.000Z","ended":"2026-12-06T10:03:20.000Z","result":"ok","wall_ms":140000,"tokens":{"input":4,"cache_read":400,"cache_write":40,"output":40,"reasoning":4},"cost_usd":0.5,"fix_commit":null}],"phases":[green902],"rounds":[],"ci_fix_rounds":0,"review_fix_rounds":0,"locks":[],"total":s902()})
+        json!({"item":"902","delivered":null,"human_minutes":null,"attempts":[{"phase":"green","attempt":1,"agent":"claude","model":null,"effort":null,"pack":"none","guides":null,"reason":null,"head":null,"locks":[],"started":"2026-12-06T10:01:00.000Z","ended":"2026-12-06T10:03:20.000Z","result":"ok","wall_ms":140000,"tokens":{"input":4,"cache_read":400,"cache_write":40,"output":40,"reasoning":4},"cost_usd":0.5,"fix_commit":null}],"phases":[green902],"rounds":[],"ci_fix_rounds":0,"review_fix_rounds":0,"locks":[],"total":s902()})
     );
 }
 fn with_outside_text(text: &str, median: &str, merged: u32, waits: &str) -> String {
@@ -355,6 +355,7 @@ fn measured_edge_json_preserves_item_objects_and_text_inserts_after_human_minute
     assert_eq!(v["version"], 1);
     assert_eq!(v["items"].as_array().unwrap().len(), 2);
     let keys = [
+        "delivered",
         "item",
         "human_minutes",
         "attempts",

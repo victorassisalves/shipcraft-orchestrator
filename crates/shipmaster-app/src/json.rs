@@ -223,6 +223,7 @@ pub fn status_document(spec: &QueueSpec, view: &StatusView) -> Value {
         .map(|entry| {
             json!({
                 "list": entry.list(),
+                "listed": entry.listed(),
                 "project": entry.entry().project(),
                 "item": entry.entry().item(),
                 "state": entry.word(),
@@ -453,6 +454,7 @@ fn item_json(item: &ItemNumbers) -> Value {
         .collect();
     json!({
         "item": item.item(),
+        "delivered": item.delivered(),
         "human_minutes": Value::Null,
         "attempts": item.attempts().iter().map(attempt_json).collect::<Vec<_>>(),
         "phases": phases,

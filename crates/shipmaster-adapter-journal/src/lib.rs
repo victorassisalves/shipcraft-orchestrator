@@ -1136,3 +1136,116 @@ impl shipmaster_core::ReadingsStore for JournalFiles {
         Ok(path)
     }
 }
+
+/// Item 134: a `closed` row's six keys.
+fn closed_json(row: &ClosedRow) -> Value {
+    json!({
+        "v": VERSION,
+        "kind": "closed",
+        "item": row.item(),
+        "at": row.at().to_string(),
+        "by": row.by(),
+        "evidence": {"source": row.source().name(), "ref": row.reference()},
+    })
+}
+
+/// Item 134: the writer of `shipmaster close`. It never creates the journal or its folder,
+/// refuses a link at either, and refuses a journal with a line it cannot read or whose last
+/// line has no line break. It reads the journal again, then decides every row before it
+/// writes the first one.
+impl shipmaster_core::ClosedRows for JournalFiles {
+    fn append_closed(
+        &self,
+        common_dir: &Path,
+        rows: &[(ClosedRow, usize)],
+    ) -> Result<shipmaster_core::ClosedAppend, ToolError> {
+        let path = common_dir.join("orq").join("journal.jsonl");
+        let shown = path.display().to_string();
+        let folder = common_dir.join("orq");
+        match fs::symlink_metadata(&folder) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                return Err(append_error(format!(
+                    "cannot open {shown}: orq is a symlink"
+                )));
+            }
+            Ok(meta) if !meta.is_dir() => {
+                return Err(append_error(format!(
+                    "cannot open {shown}: {} is not a folder",
+                    folder.display()
+                )));
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == ErrorKind::NotFound => {
+                return Err(append_error(format!(
+                    "the journal {shown} does not exist, and shipmaster close never creates it"
+                )));
+            }
+            Err(e) => {
+                return Err(append_error(format!(
+                    "cannot read {}: {e}",
+                    folder.display()
+                )));
+            }
+        }
+        let mut file = links::open(
+            OpenOptions::new().read(true).append(true),
+            common_dir,
+            "orq/journal.jsonl",
+            OpenFlags::default(),
+        )
+        .map_err(|e| match e {
+            links::Refused::Io(e) if e.kind() == ErrorKind::NotFound => append_error(format!(
+                "the journal {shown} does not exist, and shipmaster close never creates it"
+            )),
+            other => append_error(other.detail(&format!("cannot open {shown}"))),
+        })?;
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)
+            .map_err(|e| append_error(format!("cannot read {shown}: {e}")))?;
+        if bytes.last().is_some_and(|last| *last != b'\n') {
+            return Err(append_error(format!(
+                "the last line of {shown} has no line break at its end"
+            )));
+        }
+        let parsed = parse_bytes(&bytes, &shown)?;
+        if !parsed.skipped.is_empty() {
+            let lines: Vec<String> = parsed.skipped.iter().map(u64::to_string).collect();
+            return Err(append_error(format!(
+                "{shown} has lines shipmaster cannot read: {}",
+                lines.join(", ")
+            )));
+        }
+        let read = JournalRead::new(&shown, parsed.rows, Vec::new())
+            .with_merges(parsed.merges)
+            .with_closures(parsed.closures);
+        let mut answers = Vec::with_capacity(rows.len());
+        let mut changed: Vec<String> = Vec::new();
+        let mut taken: HashSet<&str> = HashSet::new();
+        for (row, count) in rows {
+            let item = row.item();
+            if read.delivered(item).is_some() || !taken.insert(item) {
+                answers.push(false);
+                continue;
+            }
+            let now = read
+                .rows()
+                .iter()
+                .filter(|r| r.key().item() == item && r.key().phase() != Phase::Draft)
+                .count();
+            if now != *count && !changed.iter().any(|known| known == item) {
+                changed.push(item.to_owned());
+            }
+            answers.push(true);
+        }
+        if !changed.is_empty() {
+            return Ok(shipmaster_core::ClosedAppend::Changed(changed));
+        }
+        let opened = Opened { file, shown };
+        for ((row, _), write) in rows.iter().zip(&answers) {
+            if *write {
+                write_line(&opened, &closed_json(row))??;
+            }
+        }
+        Ok(shipmaster_core::ClosedAppend::Written(answers))
+    }
+}

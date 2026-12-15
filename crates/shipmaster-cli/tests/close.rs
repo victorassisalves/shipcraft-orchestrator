@@ -41,7 +41,7 @@ impl Fixture {
         for id in ids {
             c.write(
                 &format!("docs/items/item-{id}-w.md"),
-                &format!("# Item {id}: w\n\nArea: a{id}\n"),
+                &format!("# Item {id}: w\n\nArea: a\n"),
             );
         }
         c.git(&["add", "--all"]);
@@ -130,18 +130,14 @@ impl Fixture {
         output(cmd)
     }
     fn report(&self, before: &str) {
-        let fixture: Value = serde_json::from_str(
-            include_str!(
-                "../../shipmaster-adapter-shipcraft/tests/fixtures/shipcraft-report.jsonl"
-            )
-            .lines()
-            .nth(1)
-            .unwrap(),
+        let mut lines = include_str!(
+            "../../shipmaster-adapter-shipcraft/tests/fixtures/shipcraft-report.jsonl"
         )
-        .unwrap();
-        let mut row = fixture;
+        .lines();
+        let meta = lines.next().unwrap();
+        let mut row: Value = serde_json::from_str(lines.next().unwrap()).unwrap();
         row["state"] = json!("merged");
-        self.script("shipcraft",&format!("[ \"$*\" = 'report --json' ] || exit 96\n[ \"$(pwd -P)\" = {} ] || exit 95\nprintf '%s\\n' report >> {}\n{before}\nprintf '%s\\n' '{}'",quote(&self.p),quote(&self.c.root.join("reports")),row));
+        self.script("shipcraft",&format!("[ \"$*\" = 'report --json' ] || exit 96\n[ \"$(pwd -P)\" = {} ] || exit 95\nprintf '%s\\n' report >> {}\n{before}\nprintf '%s\\n' '{meta}' '{}'",quote(&self.p),quote(&self.c.root.join("reports")),row));
     }
     fn no_tools(&self) {
         assert!(!self.c.root.join("reports").exists());
@@ -589,11 +585,14 @@ fn one_bad_id_stops_every_id() {
             .open(f.item_lock("902"))
             .unwrap();
         held.try_lock().unwrap();
-        f.unchanged_refusal(
-            &ids,
+        let before = snapshot(&f.c.root);
+        f.refused(
+            f.run(&ids, "--from-report"),
             "running, or with a lock that cannot be read: 902",
             "wait until their shipmaster run ends, then run shipmaster close again",
         );
+        assert_eq!(snapshot(&f.c.root), before);
+        f.no_tools();
     }
 }
 #[test]

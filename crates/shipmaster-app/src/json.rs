@@ -233,6 +233,7 @@ pub fn status_document(spec: &QueueSpec, view: &StatusView) -> Value {
                 "area": entry.area(),
                 "text": entry.text(),
                 "answer": entry.answer().map(PendingChoice::name),
+                "closure": entry.closure().map(closure_json),
             })
         })
         .collect();
@@ -249,6 +250,15 @@ pub fn status_document(spec: &QueueSpec, view: &StatusView) -> Value {
         "slots": {"sessions": slots(SlotKind::Session), "runners": slots(SlotKind::Runner)},
         "entries": entries,
         "item_locks_error": view.item_locks_error(),
+    })
+}
+
+/// Item 133: a status entry's closing.
+fn closure_json(closed: &shipmaster_core::ClosedRow) -> Value {
+    json!({
+        "at": closed.at().to_string(),
+        "by": closed.by(),
+        "evidence": {"source": closed.source().name(), "ref": closed.reference()},
     })
 }
 

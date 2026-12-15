@@ -14,9 +14,9 @@
 
 use serde_json::{Map, Value, json};
 use shipmaster_core::{
-    AttemptEnd, AttemptKey, AttemptResult, AttemptStart, Clock, FixReason, ITEM_LOCK_POLL,
-    ITEM_LOCK_TRIES, ItemRun, Journal, JournalRead, JournalRow, MergeRow, Phase, Role, RunHolder,
-    RunLock, SessionEnd, Sha, Timestamp, Tokens, ToolError, WallClock,
+    AttemptEnd, AttemptKey, AttemptResult, AttemptStart, Clock, ClosedRow, ClosedSource, FixReason,
+    ITEM_LOCK_POLL, ITEM_LOCK_TRIES, ItemRun, Journal, JournalRead, JournalRow, MergeRow, Phase,
+    Role, RunHolder, RunLock, SessionEnd, Sha, Timestamp, Tokens, ToolError, WallClock,
 };
 use shipmaster_platform::{OpenFlags, links};
 use std::collections::HashSet;
@@ -289,6 +289,24 @@ fn parse_merge(object: &Map<String, Value>) -> Option<MergeRow> {
     ))
 }
 
+/// Item 133: a `closed` line; other keys are ignored.
+fn parse_closed(object: &Map<String, Value>) -> Option<ClosedRow> {
+    if object.get("v")?.as_u64()? != VERSION {
+        return None;
+    }
+    let item = string(object, "item")?;
+    if item.is_empty() || item.chars().any(char::is_control) {
+        return None;
+    }
+    let at = Timestamp::parse(object.get("at")?.as_str()?)?;
+    if object.get("by")?.as_str()? != "migration" {
+        return None;
+    }
+    let evidence = object.get("evidence")?.as_object()?;
+    let source = ClosedSource::parse(evidence.get("source")?.as_str()?)?;
+    ClosedRow::new(&item, at, source, evidence.get("ref")?.as_str()?)
+}
+
 fn opt_str(value: Option<&str>) -> Value {
     value.map_or(Value::Null, |text| Value::String(text.to_owned()))
 }
@@ -553,6 +571,8 @@ struct Parsed {
     /// Item 065: each item's first merge, with the number of rows kept before it.
     merges: Vec<(usize, MergeRow)>,
     merged: HashSet<String>,
+    /// Item 133: every closed row, with the number of rows kept before it.
+    closures: Vec<(usize, ClosedRow)>,
 }
 
 /// The rows of a journal's bytes, as `open` and `read` take them (item 012 choice 7, item 019):
@@ -564,6 +584,7 @@ fn parse_bytes(bytes: &[u8], shown: &str) -> Result<Parsed, ToolError> {
     let mut seen = HashSet::new();
     let mut merges = Vec::new();
     let mut merged = HashSet::new();
+    let mut closures = Vec::new();
     for (index, line) in bytes.split(|byte| *byte == b'\n').enumerate() {
         if line.is_empty() {
             continue;
@@ -590,6 +611,14 @@ fn parse_bytes(bytes: &[u8], shown: &str) -> Result<Parsed, ToolError> {
                     }
                     continue;
                 }
+                // Item 133: a closed line; every one is kept.
+                if object.get("kind").and_then(Value::as_str) == Some("closed") {
+                    match parse_closed(&object) {
+                        Some(closed) => closures.push((rows.len(), closed)),
+                        None => skipped.push(n),
+                    }
+                    continue;
+                }
                 parse_row(&object)
             }
             _ => None,
@@ -612,6 +641,7 @@ fn parse_bytes(bytes: &[u8], shown: &str) -> Result<Parsed, ToolError> {
         seen,
         merges,
         merged,
+        closures,
     })
 }
 
@@ -642,7 +672,9 @@ impl Journal for JournalFiles {
         state.seen = parsed.seen;
         state.merged = parsed.merged;
         state.started.clear();
-        Ok(JournalRead::new(&shown, parsed.rows, parsed.skipped).with_merges(parsed.merges))
+        Ok(JournalRead::new(&shown, parsed.rows, parsed.skipped)
+            .with_merges(parsed.merges)
+            .with_closures(parsed.closures))
     }
 
     fn append(&self, row: &JournalRow) -> Result<(), ToolError> {
@@ -875,7 +907,9 @@ impl shipmaster_core::JournalReader for JournalFiles {
         file.read_to_end(&mut bytes).map_err(cannot_read)?;
         let parsed = parse_bytes(&bytes, &shown)?;
         Ok(Some(
-            JournalRead::new(&shown, parsed.rows, parsed.skipped).with_merges(parsed.merges),
+            JournalRead::new(&shown, parsed.rows, parsed.skipped)
+                .with_merges(parsed.merges)
+                .with_closures(parsed.closures),
         ))
     }
 }

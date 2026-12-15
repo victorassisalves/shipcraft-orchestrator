@@ -197,6 +197,13 @@ pub struct ItemStatus {
     step: Option<crate::RunStep>,
 }
 impl ItemStatus {
+    pub fn merged(&self) -> bool {
+        self.merged
+    }
+    pub fn closure(&self) -> Option<&ClosedRow> {
+        None
+    }
+
     /// Item 098: `ItemSpec::title()` of the item file the view loaded; `None` when it was
     /// not loaded.
     pub fn title(&self) -> Option<&str> {
@@ -764,6 +771,10 @@ pub struct StatusEntry {
     answer: Option<PendingChoice>,
 }
 impl StatusEntry {
+    pub fn closure(&self) -> Option<&ClosedRow> {
+        None
+    }
+
     fn new(entry: &QueueEntry, word: &'static str, text: String) -> Self {
         Self {
             entry: entry.clone(),

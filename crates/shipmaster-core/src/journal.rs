@@ -463,6 +463,66 @@ impl MergeRow {
         self.lock.as_deref()
     }
 }
+// Item 133: RED interface stubs; validation and delivery folding belong to GREEN.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ClosedSource {
+    ShipcraftReport,
+    Pr,
+}
+impl ClosedSource {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::ShipcraftReport => "shipcraft-report",
+            Self::Pr => "pr",
+        }
+    }
+    pub fn parse(_name: &str) -> Option<ClosedSource> {
+        None
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClosedRow {
+    item: String,
+    at: Timestamp,
+    source: ClosedSource,
+    reference: String,
+}
+impl ClosedRow {
+    pub fn new(
+        item: &str,
+        at: Timestamp,
+        source: ClosedSource,
+        reference: &str,
+    ) -> Option<ClosedRow> {
+        Some(Self {
+            item: item.into(),
+            at,
+            source,
+            reference: reference.into(),
+        })
+    }
+    pub fn item(&self) -> &str {
+        &self.item
+    }
+    pub fn at(&self) -> Timestamp {
+        self.at
+    }
+    pub fn by(&self) -> &'static str {
+        "migration"
+    }
+    pub fn source(&self) -> ClosedSource {
+        self.source
+    }
+    pub fn reference(&self) -> &str {
+        &self.reference
+    }
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Delivered<'a> {
+    Merged(&'a MergeRow),
+    Closed(&'a ClosedRow),
+}
 #[derive(Debug, Clone, PartialEq)]
 pub struct JournalRead {
     path: String,
@@ -471,6 +531,16 @@ pub struct JournalRead {
     merges: Vec<(usize, MergeRow)>,
 }
 impl JournalRead {
+    pub fn with_closures(self, _closures: Vec<(usize, ClosedRow)>) -> JournalRead {
+        self
+    }
+    pub fn closures(&self) -> &[(usize, ClosedRow)] {
+        &[]
+    }
+    pub fn delivered(&self, _item: &str) -> Option<Delivered<'_>> {
+        None
+    }
+
     /// Item 065: each item's first merge, in file order, with the number of `rows()` read
     /// before it.
     pub fn with_merges(mut self, merges: Vec<(usize, MergeRow)>) -> JournalRead {

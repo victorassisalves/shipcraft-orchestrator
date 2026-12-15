@@ -3,6 +3,7 @@
     {
       "answer": null,
       "area": null,
+      "closure": null,
       "holder": null,
       "item": "901",
       "list": "now",
@@ -16,6 +17,7 @@
     {
       "answer": "hold",
       "area": null,
+      "closure": null,
       "holder": null,
       "item": "902",
       "list": "now",
@@ -29,6 +31,7 @@
     {
       "answer": null,
       "area": null,
+      "closure": null,
       "holder": null,
       "item": "903",
       "list": "now",
@@ -42,6 +45,7 @@
     {
       "answer": null,
       "area": null,
+      "closure": null,
       "holder": null,
       "item": "905",
       "list": "next",
@@ -55,6 +59,7 @@
     {
       "answer": null,
       "area": null,
+      "closure": null,
       "holder": null,
       "item": "904",
       "list": "later",

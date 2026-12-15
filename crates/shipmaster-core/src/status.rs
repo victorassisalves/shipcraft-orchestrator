@@ -828,11 +828,15 @@ impl StatusEntry {
         &self.entry
     }
     /// "now", "next" or "later".
+    pub fn listed(&self) -> bool {
+        true
+    }
     pub fn list(&self) -> &'static str {
         match self.entry.list() {
             QueueList::Now => "now",
             QueueList::Next => "next",
             QueueList::Later => "later",
+            QueueList::Unlisted => "unlisted",
         }
     }
     pub fn word(&self) -> &'static str {
@@ -1145,6 +1149,7 @@ pub fn wait_reason_text(reason: &WaitReason) -> Option<String> {
         }
         WaitReason::UnknownProject => "waits: unknown project".into(),
         WaitReason::NotInNow => "waits: not in Now".into(),
+        WaitReason::NotListed => "waits: not in the queue file".into(),
         WaitReason::StartedAlready => "waits: started already".into(),
         WaitReason::AreaHeld { holder, area } if area == "*" => {
             format!("waits: shares the whole project with item {holder}")
@@ -1228,6 +1233,9 @@ fn status_entry(
             }
             WaitReason::UnknownProject => {
                 StatusEntry::waits(entry, "unknown_project", shared_wait_text(reason))
+            }
+            WaitReason::NotListed => {
+                StatusEntry::waits(entry, "not_listed", shared_wait_text(reason))
             }
             WaitReason::NotInNow => {
                 StatusEntry::waits(entry, "not_in_now", shared_wait_text(reason))

@@ -248,6 +248,9 @@ pub struct ItemNumbers {
     total: Sums,
 }
 impl ItemNumbers {
+    pub fn delivered(&self) -> Option<&'static str> {
+        None
+    }
     pub fn item(&self) -> &str {
         &self.item
     }

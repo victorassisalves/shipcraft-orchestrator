@@ -9,6 +9,7 @@ pub enum QueueList {
     Now,
     Next,
     Later,
+    Unlisted,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QueueEntry {
@@ -343,6 +344,7 @@ pub enum WaitReason {
     UnknownProject,
     NoFacts,
     NotInNow,
+    NotListed,
     StartedAlready,
     StaleBase,
     AreaHeld {

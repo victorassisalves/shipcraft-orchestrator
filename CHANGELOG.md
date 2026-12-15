@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.48.0](https://github.com/victorassisalves/shipmaster/compare/shipmaster-v0.47.0...shipmaster-v0.48.0) (2026-12-15)
+
+
+### Features
+
+* item 125, The session variables and guard are shipmaster ([#171](https://github.com/victorassisalves/shipmaster/issues/171)) ([e680bac](https://github.com/victorassisalves/shipmaster/commit/e680bacb0bad0b482efcbc3a478d647c1abe2980))
+* item 133, The journal has a closed row, and status reads it as done ([#177](https://github.com/victorassisalves/shipmaster/issues/177)) ([feca3aa](https://github.com/victorassisalves/shipmaster/commit/feca3aab50f4e33cb27702f34d0f49abda428b38))
+* item 134, A person closes an old item with shipmaster close ([#178](https://github.com/victorassisalves/shipmaster/issues/178)) ([e1b5c93](https://github.com/victorassisalves/shipmaster/commit/e1b5c936a62c6d1763c4fdaa81689e15d89f170b))
+* item 135, Done does not depend on the queue file ([#179](https://github.com/victorassisalves/shipmaster/issues/179)) ([a8dc923](https://github.com/victorassisalves/shipmaster/commit/a8dc9233de3b9f870681a5612acb589fd53c3d5d))
+
 ## [0.47.0](https://github.com/victorassisalves/shipmaster/compare/shipmaster-v0.46.0...shipmaster-v0.47.0) (2026-12-14)
 
 

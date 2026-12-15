@@ -73,7 +73,17 @@ pub fn close(
         Some(number) => CloseEvidence::Pr(number),
         None => CloseEvidence::Report(ShipcraftCli::new(path).delivery()),
     };
-    let rows = close_rows(&view, &open, &evidence, at)?;
+    let mut rows = close_rows(&view, &open, &evidence, at)?;
+    // The named ids already closed go through the second read too, each with the closing
+    // that counts for it: a run that writes a row of one of them meanwhile stops the
+    // command, and while that closing still counts the writer writes nothing for it.
+    for id in ids.iter().filter(|id| !open.contains(id)) {
+        if let Some(item) = view.items().iter().find(|item| item.id() == *id)
+            && let Some(closure) = item.closure()
+        {
+            rows.push((closure.clone(), item.rows().len()));
+        }
+    }
     let common_dir = git
         .common_dir()
         .map_err(|e| close_write_refusal(project, &e))?;

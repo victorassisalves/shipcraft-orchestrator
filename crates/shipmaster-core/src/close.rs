@@ -114,7 +114,11 @@ pub fn close_open_ids<'a>(project: &ProjectView, ids: &[&'a str]) -> Result<Vec<
     rule(
         project,
         ids,
-        |item| item.is_some_and(|item| item.worktree().is_some() || item.old_layout()),
+        |item| {
+            item.is_some_and(|item| {
+                item.worktree().is_some() || item.old_layout() || item.checked_out()
+            })
+        },
         "still checked out, in a worktree or in the project checkout",
         "check that checkout for unmerged work, remove it yourself, then run shipmaster close again",
     )?;

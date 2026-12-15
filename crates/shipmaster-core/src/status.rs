@@ -177,6 +177,9 @@ pub struct ItemStatus {
     item_file_error: Option<String>,
     worktree: Option<PathBuf>,
     old_layout: bool,
+    /// Item 134: one of its `item/<id>-` branches is checked out in a worktree git lists,
+    /// wherever that worktree is.
+    checked_out: bool,
     branches: Vec<String>,
     item_lock: Option<ItemLockState>,
     item_lock_error: Option<String>,
@@ -224,6 +227,7 @@ impl ItemStatus {
             item_file_error: None,
             worktree: None,
             old_layout: false,
+            checked_out: false,
             branches: Vec::new(),
             item_lock: None,
             item_lock_error: None,
@@ -258,6 +262,11 @@ impl ItemStatus {
     }
     pub fn old_layout(&self) -> bool {
         self.old_layout
+    }
+    /// Item 134: one of its item branches is checked out in a worktree git lists, the
+    /// project checkout included.
+    pub fn checked_out(&self) -> bool {
+        self.checked_out
     }
     pub fn branches(&self) -> &[String] {
         &self.branches
@@ -611,6 +620,9 @@ fn read_project(
             }
             item.worktree = found.map(|(_, _, built)| built.clone());
             item.old_layout = old_layout.as_deref() == Some(id.as_str());
+            item.checked_out = records
+                .iter()
+                .any(|record| record.branch().and_then(branch_item) == Some(id.as_str()));
             let prefix = format!("item/{id}-");
             item.branches = branches
                 .iter()

@@ -463,7 +463,7 @@ impl MergeRow {
         self.lock.as_deref()
     }
 }
-// Item 133: RED interface stubs; validation and delivery folding belong to GREEN.
+/// Item 133: where a migration closing found its evidence.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ClosedSource {
@@ -477,10 +477,34 @@ impl ClosedSource {
             Self::Pr => "pr",
         }
     }
-    pub fn parse(_name: &str) -> Option<ClosedSource> {
-        None
+    /// Exact names only.
+    pub fn parse(name: &str) -> Option<ClosedSource> {
+        match name {
+            "shipcraft-report" => Some(Self::ShipcraftReport),
+            "pr" => Some(Self::Pr),
+            _ => None,
+        }
+    }
+    /// A Shipcraft lock id: 1 to 64 ASCII letters, digits, `-` or `_`; a PR number: 1 to 9
+    /// ASCII digits, the first not `0`.
+    fn takes(self, reference: &str) -> bool {
+        let bytes = reference.as_bytes();
+        match self {
+            Self::ShipcraftReport => {
+                (1..=64).contains(&bytes.len())
+                    && bytes
+                        .iter()
+                        .all(|b| b.is_ascii_alphanumeric() || *b == b'-' || *b == b'_')
+            }
+            Self::Pr => {
+                (1..=9).contains(&bytes.len())
+                    && bytes[0] != b'0'
+                    && bytes.iter().all(u8::is_ascii_digit)
+            }
+        }
     }
 }
+/// Item 133: a `closed` row: an item closed in the migration, on its evidence.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClosedRow {
     item: String,
@@ -495,6 +519,9 @@ impl ClosedRow {
         source: ClosedSource,
         reference: &str,
     ) -> Option<ClosedRow> {
+        if !source.takes(reference) {
+            return None;
+        }
         Some(Self {
             item: item.into(),
             at,
@@ -519,6 +546,7 @@ impl ClosedRow {
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Item 133: the row that shows an item delivered.
 pub enum Delivered<'a> {
     Merged(&'a MergeRow),
     Closed(&'a ClosedRow),
@@ -529,16 +557,40 @@ pub struct JournalRead {
     rows: Vec<JournalRow>,
     skipped: Vec<u64>,
     merges: Vec<(usize, MergeRow)>,
+    closures: Vec<(usize, ClosedRow)>,
 }
 impl JournalRead {
-    pub fn with_closures(self, _closures: Vec<(usize, ClosedRow)>) -> JournalRead {
+    /// Item 133: every closed row in file order, each with the number of `rows()` read
+    /// before it.
+    pub fn with_closures(mut self, closures: Vec<(usize, ClosedRow)>) -> JournalRead {
+        self.closures = closures;
         self
     }
     pub fn closures(&self) -> &[(usize, ClosedRow)] {
-        &[]
+        &self.closures
     }
-    pub fn delivered(&self, _item: &str) -> Option<Delivered<'_>> {
-        None
+    /// Item 133: a merged or closed row of `item` counts while no later non-draft row of
+    /// it follows; a counting merge wins, else the last counting closing.
+    pub fn delivered(&self, item: &str) -> Option<Delivered<'_>> {
+        let counts = |at: usize| {
+            !self
+                .rows
+                .iter()
+                .skip(at)
+                .any(|row| row.key().item() == item && row.key().phase() != Phase::Draft)
+        };
+        if let Some((_, merge)) = self
+            .merges
+            .iter()
+            .find(|(at, merge)| merge.item() == item && counts(*at))
+        {
+            return Some(Delivered::Merged(merge));
+        }
+        self.closures
+            .iter()
+            .rev()
+            .find(|(at, closed)| closed.item() == item && counts(*at))
+            .map(|(_, closed)| Delivered::Closed(closed))
     }
 
     /// Item 065: each item's first merge, in file order, with the number of `rows()` read
@@ -557,6 +609,7 @@ impl JournalRead {
             rows,
             skipped,
             merges: Vec::new(),
+            closures: Vec::new(),
         }
     }
     pub fn path(&self) -> &str {

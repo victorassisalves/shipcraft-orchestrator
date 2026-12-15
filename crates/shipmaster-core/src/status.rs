@@ -189,6 +189,8 @@ pub struct ItemStatus {
     card_gate: bool,
     /// Item 065: the journal's merge of this item follows every other non-draft row of it.
     merged: bool,
+    /// Item 133: the closing that counts, when no merge does.
+    closure: Option<ClosedRow>,
     /// Item 069: the answer that holds for this item.
     answer: Option<PendingAnswer>,
     /// Item 098: the loaded item file's title.
@@ -200,8 +202,9 @@ impl ItemStatus {
     pub fn merged(&self) -> bool {
         self.merged
     }
+    /// Item 133: the closing that counts, when no merge counts.
     pub fn closure(&self) -> Option<&ClosedRow> {
-        None
+        self.closure.as_ref()
     }
 
     /// Item 098: `ItemSpec::title()` of the item file the view loaded; `None` when it was
@@ -231,6 +234,7 @@ impl ItemStatus {
             card: DiscoveryCard::unread(),
             card_gate: false,
             merged: false,
+            closure: None,
             answer: None,
             title: None,
             step: None,
@@ -305,7 +309,7 @@ impl ItemStatus {
         if let Some(areas) = &self.held_areas {
             facts = facts.with_recorded_areas(areas.clone());
         }
-        if self.merged {
+        if self.merged || self.closure.is_some() {
             facts = facts.with_merged();
         }
         if let Some(answer) = &self.answer
@@ -494,11 +498,9 @@ fn read_project(
     let git_dir = git.git_dir().map_err(|e| tool(&e))?;
     let common_dir = git.common_dir().map_err(|e| tool(&e))?;
     // 6.
-    let (rows, merges) = match ports.journal.read(&common_dir) {
-        Ok(None) => (Vec::new(), Vec::new()),
-        Ok(Some(read)) if read.skipped().is_empty() => {
-            (read.rows().to_vec(), read.merges().to_vec())
-        }
+    let journal = match ports.journal.read(&common_dir) {
+        Ok(None) => JournalRead::new("", Vec::new(), Vec::new()),
+        Ok(Some(read)) if read.skipped().is_empty() => read,
         Ok(Some(read)) => {
             let lines: Vec<String> = read.skipped().iter().map(u64::to_string).collect();
             return Err(format!(
@@ -621,19 +623,19 @@ fn read_project(
                 item.run_lock = Some(holder.clone());
             }
             // Item 050: a draft's rows are never the item's state.
-            item.rows = rows
+            item.rows = journal
+                .rows()
                 .iter()
                 .filter(|row| row.key().item() == id && row.key().phase() != Phase::Draft)
                 .cloned()
                 .collect();
-            // Item 065: a merge counts while no non-draft row of the item follows it.
-            item.merged = merges.iter().any(|(at, merge)| {
-                merge.item() == id
-                    && !rows
-                        .iter()
-                        .skip(*at)
-                        .any(|row| row.key().item() == id && row.key().phase() != Phase::Draft)
-            });
+            // Items 065 and 133: a merge or a closing counts while no non-draft row of the
+            // item follows it.
+            match journal.delivered(id) {
+                Some(Delivered::Merged(_)) => item.merged = true,
+                Some(Delivered::Closed(closed)) => item.closure = Some(closed.clone()),
+                None => {}
+            }
             item.held_areas = if item.item_lock_error.is_some() || item.run_lock_error.is_some() {
                 None
             } else {
@@ -769,10 +771,13 @@ pub struct StatusEntry {
     text: String,
     /// Item 069: the choice of its item's answer.
     answer: Option<PendingChoice>,
+    /// Item 133: its item's closing; only on a done entry.
+    closure: Option<ClosedRow>,
 }
 impl StatusEntry {
+    /// Item 133: `Some` only when `word()` is "done" and its item's closing counts.
     pub fn closure(&self) -> Option<&ClosedRow> {
-        None
+        self.closure.as_ref()
     }
 
     fn new(entry: &QueueEntry, word: &'static str, text: String) -> Self {
@@ -786,6 +791,7 @@ impl StatusEntry {
             area: None,
             text,
             answer: None,
+            closure: None,
         }
     }
     fn waits(entry: &QueueEntry, reason: &'static str, text: String) -> Self {
@@ -1272,7 +1278,22 @@ fn status_entry(
                 }
             }
         }
-        EntryState::Done => StatusEntry::new(entry, "done", "done".into()),
+        EntryState::Done => match item.and_then(ItemStatus::closure) {
+            Some(closed) => StatusEntry {
+                closure: Some(closed.clone()),
+                ..StatusEntry::new(
+                    entry,
+                    "done",
+                    format!(
+                        "done, closed by {} ({} {})",
+                        closed.by(),
+                        closed.source().name(),
+                        closed.reference()
+                    ),
+                )
+            },
+            None => StatusEntry::new(entry, "done", "done".into()),
+        },
     }
 }
 

@@ -11,28 +11,6 @@ use std::process::{Command, Output};
 use support::*;
 
 const BIN: &str = env!(concat!("CARGO_BIN_EXE_", me!()));
-const USAGE: &str = concat!(
-    me!(),
-    ": usage: ",
-    me!(),
-    " run <project> <item> [--dry-run] | ",
-    me!(),
-    " --version\n"
-);
-const REFUSED: &str = concat!(
-    me!(),
-    " refused: ",
-    me!(),
-    " run does not run inside an agent session that ",
-    me!(),
-    " started\nWhy: SHIPMASTER_SESSION or ORQ_SESSION is set, and ",
-    me!(),
-    " sets both in every agent session it starts; a session must not start an item's run\nNext: run ",
-    me!(),
-    " run from your own shell, outside every agent session; if this shell is not one, run unset SHIPMASTER_SESSION ORQ_SESSION, then run ",
-    me!(),
-    " run again\n"
-);
 
 fn prepare(name: &str) -> Case {
     let c = Case::new(name);

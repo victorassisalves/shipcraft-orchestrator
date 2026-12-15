@@ -47,7 +47,7 @@ Tags: spec, v0.2
 - Each `shipcraft pr` call holds one session slot and one runner slot, because it runs local CI and a local review session (item 009, facts 7 and 12, choice 4). A run always takes the session slot first, then the runner slot. It never waits while it holds a slot: if the runner slot is busy, it releases the session slot and tries again later.
 - A run that finds no free slot prints one wait line and waits.
 - A run that ends a session or a `shipcraft pr` call normally empties the slot's text and frees it. When a run dies, the kernel frees its slot but the text stays. A freed slot with text still counts as taken while the agent session or the `shipcraft pr` process group recorded in it is alive.
-- A `shipmaster run` without `--queue` takes no slot and behaves as in 0.1. The only change is that every agent session's environment gains `ORQ_SESSION`. Since item 073, `shipmaster run` without `--dry-run` is refused when `ORQ_SESSION` is set.
+- A `shipmaster run` without `--queue` takes no slot and behaves as in 0.1. The only change is that every agent session's environment gains `SHIPMASTER_SESSION` and, for at least one release, `ORQ_SESSION`, both set to the item id (item 125). Since item 073, `shipmaster run` without `--dry-run` is refused when either is set.
 
 ### `shipmaster queue` and `shipmaster status`
 
@@ -67,7 +67,7 @@ Tags: spec, v0.2
 - `shipmaster status <file> [--json]` is the read-only view (spec-04). For each Now, Next and Later entry it prints one of: running, can start, waits (with the reason and the holder), waits for a person (with the reason), or done. It also prints each limit as used and allowed. It reads the held item locks of the file's folder as `shipmaster queue` does, so an item not in the file counts in its project and names its areas, and a project the file does not name, or a listing that fails, makes work in progress unknown (item 064).
   - `shipmaster status` holds a shared lock only for one read; a run that meets it tries again every 50 ms for at most 1 s, and is refused only when readers hold it at every try (a stopped `shipmaster status`, item 035); it checks the stale base against the last fetched `origin/main` and says so (item 031). It writes no file and does not fetch: the stale-base check uses the last fetched `origin/main`, and the view says so.
   - Its JSON carries a schema version.
-- shipmaster never merges (ADR-009). No session receives a write command of shipmaster: `shipmaster queue`, `shipmaster run` (but not `shipmaster run --dry-run`, which writes nothing; item 073) and `shipmaster answer` (item 069) refuse to run when `ORQ_SESSION` is set, and every agent session gets that variable. shipmaster sets `ORQ_SESSION=<item id>` on `shipcraft pr`, and Shipcraft 2.97.0 passes it to the review session, its local CI and `gh` (item 036, measured). Refusals are three lines: what, why, and next.
+- shipmaster never merges (ADR-009). No session receives a write command of shipmaster: `shipmaster queue`, `shipmaster run` (but not `shipmaster run --dry-run`, which writes nothing; item 073) and `shipmaster answer` (item 069) refuse to run when `SHIPMASTER_SESSION` or `ORQ_SESSION` is set, and every agent session gets both (item 125). shipmaster sets both to `<item id>` on `shipcraft pr`; Shipcraft 2.97.0 passes `ORQ_SESSION` to the review session, its local CI and `gh` (item 036, measured), and was not measured with `SHIPMASTER_SESSION` (item 125, L3). Refusals are three lines: what, why, and next.
 
 ### The discovery card gate
 
@@ -123,7 +123,7 @@ All criteria use fake `shipcraft`, `gh`, `git` remotes, `codex` and `claude`, as
 24. A second `shipmaster queue` on the same file, and a second `shipmaster run --queue` of an item whose lock is held: each is refused in three lines that name the holder's pid.
 25. `shipmaster status` twice on the same facts: identical output, 0 files written, 0 fetches. Its `--json` passes the check of its schema table (item 028).
 26. A queue file inside a project or a `<project>.orq` folder is refused in three lines.
-27. `shipmaster queue` with `ORQ_SESSION` set is refused in three lines, and every fake agent session sees `ORQ_SESSION` in its environment.
+27. `shipmaster queue` with `SHIPMASTER_SESSION` or `ORQ_SESSION` set is refused in three lines, and every fake agent session sees both in its environment (item 125).
 28. Across every binary case of this spec, 0 recorded fake `gh` or `shipcraft` calls merge anything (ADR-009).
 29. Every locked 0.1 case keeps passing, and a `shipmaster run` without `--queue` touches nothing under any `.orq` folder of a queue file.
 

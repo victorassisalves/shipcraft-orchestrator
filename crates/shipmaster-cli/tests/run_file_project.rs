@@ -101,7 +101,8 @@ fn invoke_in(temp: &Temp, dir: &Path, args: &[&str]) -> Output {
         .env_remove("GIT_WORK_TREE")
         .env_remove("GIT_INDEX_FILE")
         .env_remove("GIT_COMMON_DIR")
-        .env_remove("ORQ_SESSION");
+        .env_remove("ORQ_SESSION")
+        .env_remove("SHIPMASTER_SESSION");
     write_set::prepare(&mut cmd, &temp.root);
     let snap = write_set::before(&cmd, &temp.root, &["ran"]);
     let out = cmd.output().unwrap();

@@ -126,6 +126,7 @@ exit 97"#);
         )
         .env("TMPDIR", self.c.root.join("tmp"))
         .env_remove("ORQ_SESSION")
+        .env_remove("SHIPMASTER_SESSION")
         .args(args);
         for key in [
             "GH_TOKEN",

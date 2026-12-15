@@ -78,6 +78,7 @@ fn invoke(c: &Case, path: &str, args: &[&str]) -> Output {
     cmd.env("PATH", path)
         .env("TMPDIR", c.root.join("tmp"))
         .env_remove("ORQ_SESSION")
+        .env_remove("SHIPMASTER_SESSION")
         .args(args);
     write_set::prepare(&mut cmd, &c.root);
     let snap = write_set::before(&cmd, &c.root, &[]);

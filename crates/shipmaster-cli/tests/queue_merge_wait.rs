@@ -89,7 +89,8 @@ impl Fixture {
             format!("{}:/usr/bin:/bin", self.c.root.join("bin").display()),
         )
         .env("TMPDIR", self.c.root.join("tmp"))
-        .env_remove("ORQ_SESSION");
+        .env_remove("ORQ_SESSION")
+        .env_remove("SHIPMASTER_SESSION");
         for key in [
             "GH_TOKEN",
             "GITHUB_TOKEN",

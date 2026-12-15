@@ -56,6 +56,7 @@ fn orq(c: &Case, args: &[&str]) -> Output {
     );
     cmd.env("PATH", c.child_path())
         .env_remove("ORQ_SESSION")
+        .env_remove("SHIPMASTER_SESSION")
         .env("LC_ALL", "C")
         .args(args);
     write_set::prepare(&mut cmd, &c.root);

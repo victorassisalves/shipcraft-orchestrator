@@ -126,6 +126,7 @@ exit 97"#);
         )
         .env("TMPDIR", self.c.root.join("tmp"))
         .env_remove("ORQ_SESSION")
+        .env_remove("SHIPMASTER_SESSION")
         .env("LC_ALL", "C")
         .arg("queue")
         .args(args);
@@ -268,6 +269,7 @@ impl Fixture {
             .c
             .clean_command(Path::new(BIN), self.q.parent().unwrap());
         cmd.env_remove("ORQ_SESSION")
+            .env_remove("SHIPMASTER_SESSION")
             .env("LC_ALL", "C")
             .env("PATH", self.c.child_path())
             .args(["status", self.q.to_str().unwrap()]);

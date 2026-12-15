@@ -103,6 +103,7 @@ impl QueueCase {
         )
         .env("TMPDIR", self.c.root.join("tmp"))
         .env_remove("ORQ_SESSION")
+        .env_remove("SHIPMASTER_SESSION")
         .args(["run", p.to_str().unwrap(), item]);
         for key in [
             "GH_TOKEN",

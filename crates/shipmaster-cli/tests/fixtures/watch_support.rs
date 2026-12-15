@@ -91,6 +91,7 @@ impl W {
         );
         cmd.env("PATH", "/usr/bin:/bin")
             .env_remove("ORQ_SESSION")
+            .env_remove("SHIPMASTER_SESSION")
             .arg("watch")
             .args(args)
             .stdout(Stdio::piped())

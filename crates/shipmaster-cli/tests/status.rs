@@ -152,6 +152,7 @@ exec {} "$@"
             .env("PATH", self.c.child_path())
             .env("TMPDIR", self.c.root.join("tmp"))
             .env_remove("ORQ_SESSION")
+            .env_remove("SHIPMASTER_SESSION")
             .output()
             .unwrap()
     }

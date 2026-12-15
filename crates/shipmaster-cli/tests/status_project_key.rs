@@ -56,6 +56,7 @@ impl Fixture {
         self.c
             .clean_command(Path::new(BIN), &self.c.project)
             .env_remove("ORQ_SESSION")
+            .env_remove("SHIPMASTER_SESSION")
             .args(args)
             .output()
             .unwrap()

@@ -97,6 +97,7 @@ fn a_queue_run_that_waits_for_its_item_lock_records_the_time_it_took_it() {
         .env("PATH", c.child_path())
         .env("TMPDIR", c.root.join("tmp"))
         .env_remove("ORQ_SESSION")
+        .env_remove("SHIPMASTER_SESSION")
         .args([
             "run",
             p1.to_str().unwrap(),

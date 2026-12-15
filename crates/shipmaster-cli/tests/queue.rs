@@ -126,6 +126,7 @@ exit 97"#);
         )
         .env("TMPDIR", self.c.root.join("tmp"))
         .env_remove("ORQ_SESSION")
+        .env_remove("SHIPMASTER_SESSION")
         .arg("queue")
         .args(args);
         for key in [
@@ -357,6 +358,7 @@ fn usage_is_queue_specific_repeated_once_is_allowed_and_other_usage_is_unchanged
     let out =
         f.c.clean_command(Path::new(BIN), f.q.parent().unwrap())
             .env_remove("ORQ_SESSION")
+            .env_remove("SHIPMASTER_SESSION")
             .arg("frobnicate")
             .output()
             .unwrap();

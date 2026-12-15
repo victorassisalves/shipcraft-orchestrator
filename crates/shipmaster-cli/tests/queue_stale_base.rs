@@ -123,6 +123,7 @@ exit 97"#);
         )
         .env("TMPDIR", self.c.root.join("tmp"))
         .env_remove("ORQ_SESSION")
+        .env_remove("SHIPMASTER_SESSION")
         .env("LC_ALL", "C")
         .arg("queue")
         .args(args);
@@ -369,6 +370,7 @@ fn stale_base_holds_fresh_but_resumes_and_never_moves_local_branches() {
     let status =
         f.c.clean_command(Path::new(BIN), f.q.parent().unwrap())
             .env_remove("ORQ_SESSION")
+            .env_remove("SHIPMASTER_SESSION")
             .env("LC_ALL", "C")
             .env("PATH", f.c.child_path())
             .args(["status", f.q.to_str().unwrap()])
@@ -505,6 +507,7 @@ fn symbolic_remote_main_holds_fresh_without_fetching_and_status_reports_read_err
     let status =
         f.c.clean_command(Path::new(BIN), f.q.parent().unwrap())
             .env_remove("ORQ_SESSION")
+            .env_remove("SHIPMASTER_SESSION")
             .env("LC_ALL", "C")
             .env("PATH", f.c.child_path())
             .args(["status", f.q.to_str().unwrap()])

@@ -210,6 +210,7 @@ fn a_queue_run_records_red_then_green_and_reads_null_once_ended() {
         .clean_command(Path::new(BIN), &c.project)
         .env("PATH", c.child_path())
         .env_remove("ORQ_SESSION")
+        .env_remove("SHIPMASTER_SESSION")
         .args(["run", c.project.to_str().unwrap(), "002"])
         .arg(format!("--queue={}", q.display()))
         .output()
@@ -244,6 +245,7 @@ fn a_queue_run_records_red_then_green_and_reads_null_once_ended() {
     let out = c
         .clean_command(Path::new(BIN), &c.project)
         .env_remove("ORQ_SESSION")
+        .env_remove("SHIPMASTER_SESSION")
         .arg("status")
         .arg(&q)
         .arg("--json")

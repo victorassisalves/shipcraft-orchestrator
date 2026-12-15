@@ -83,6 +83,7 @@ fn command(temp: &Temp, args: &[&str], env: &[(&str, &str)]) -> Command {
         .stdin(Stdio::null());
     for key in [
         "ORQ_SESSION",
+        "SHIPMASTER_SESSION",
         "GIT_DIR",
         "GIT_WORK_TREE",
         "GIT_INDEX_FILE",

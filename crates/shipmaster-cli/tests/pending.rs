@@ -233,6 +233,7 @@ impl Fixture {
         .env("TMPDIR", self.c.root.join("tmp"))
         .env("LC_ALL", "C")
         .env_remove("ORQ_SESSION")
+        .env_remove("SHIPMASTER_SESSION")
         .arg("pending")
         .args(args);
         cmd

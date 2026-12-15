@@ -97,6 +97,7 @@ fn command(c: &Case, args: &[&str], session: Option<&str>) -> Command {
         "GH_REPO",
         "GH_CONFIG_DIR",
         "ORQ_SESSION",
+        "SHIPMASTER_SESSION",
     ] {
         cmd.env_remove(name);
     }

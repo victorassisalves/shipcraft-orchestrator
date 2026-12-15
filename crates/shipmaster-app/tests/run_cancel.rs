@@ -190,6 +190,7 @@ mod item_096 {
         }
         command
             .env_remove("ORQ_SESSION")
+            .env_remove("SHIPMASTER_SESSION")
             .env("GIT_CEILING_DIRECTORIES", root)
             .env("HOME", root.join("home"))
             .env("XDG_CONFIG_HOME", root.join("home"));

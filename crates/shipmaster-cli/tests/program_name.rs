@@ -9,6 +9,7 @@ const VERSION: &str = include_str!("../../../version.txt");
 fn run(args: &[&str]) -> Output {
     Command::new(BIN)
         .env_remove("ORQ_SESSION")
+        .env_remove("SHIPMASTER_SESSION")
         .args(args)
         .output()
         .unwrap()

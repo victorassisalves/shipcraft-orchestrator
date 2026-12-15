@@ -73,6 +73,7 @@ fn invoke(temp: &Temp, args: &[OsString], session: Option<&str>) -> Output {
         "GIT_INDEX_FILE",
         "GIT_COMMON_DIR",
         "ORQ_SESSION",
+        "SHIPMASTER_SESSION",
     ] {
         command.env_remove(name);
     }

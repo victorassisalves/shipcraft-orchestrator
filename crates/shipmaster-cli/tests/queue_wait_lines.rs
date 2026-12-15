@@ -125,6 +125,7 @@ exit 97"#);
         )
         .env("TMPDIR", self.c.root.join("tmp"))
         .env_remove("ORQ_SESSION")
+        .env_remove("SHIPMASTER_SESSION")
         .arg("queue")
         .args(args);
         for key in [

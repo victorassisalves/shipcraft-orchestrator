@@ -193,6 +193,7 @@ fn run(c: &Case, queue: bool) -> std::process::Output {
     let mut cmd = c.clean_command(Path::new(BIN), &c.project);
     cmd.env("PATH", c.child_path())
         .env_remove("ORQ_SESSION")
+        .env_remove("SHIPMASTER_SESSION")
         .args(["run", c.project.to_str().unwrap(), "002"]);
     if queue {
         cmd.arg(format!("--queue={}", q.display()));

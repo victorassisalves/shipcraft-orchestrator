@@ -122,6 +122,7 @@ fn invoke(c: &Case) -> Output {
     cmd.env("PATH", c.root.join("tools"))
         .env("TMPDIR", c.root.join("tmp"))
         .env_remove("ORQ_SESSION")
+        .env_remove("SHIPMASTER_SESSION")
         .args(["run", c.project.to_str().unwrap(), "901", "--worktree"]);
     run_child(c, cmd, "run")
 }

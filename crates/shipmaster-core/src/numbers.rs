@@ -246,10 +246,14 @@ pub struct ItemNumbers {
     review_fix_rounds: u32,
     locks: Vec<String>,
     total: Sums,
+    /// Item 135: the journal's fold, `JournalRead::delivered` (item 133).
+    delivered: Option<&'static str>,
 }
 impl ItemNumbers {
+    /// Item 135: "merged" or "closed" when the journal's merge or closing of the item
+    /// counts; `None` otherwise.
     pub fn delivered(&self) -> Option<&'static str> {
-        None
+        self.delivered
     }
     pub fn item(&self) -> &str {
         &self.item
@@ -357,13 +361,45 @@ impl Numbers {
                 building.locks.push(lock.to_owned());
             }
         }
+        // Item 135: then the items with only a merge or a closing, in the order of their
+        // first such row; at one place, merges come before closings.
+        let mut deliveries: Vec<(usize, u8, &str)> = read
+            .merges()
+            .iter()
+            .map(|(at, merge)| (*at, 0, merge.item()))
+            .chain(
+                read.closures()
+                    .iter()
+                    .map(|(at, closed)| (*at, 1, closed.item())),
+            )
+            .collect();
+        deliveries.sort_by_key(|(at, kind, _)| (*at, *kind));
+        for (_, _, id) in deliveries {
+            if item.is_some_and(|wanted| wanted != id) || items.iter().any(|b| b.item == id) {
+                continue;
+            }
+            items.push(Building {
+                item: id.to_owned(),
+                attempts: vec![],
+                locks: vec![],
+            });
+        }
         Numbers {
             delivery: None,
             path: read.path().into(),
             skipped: read.skipped().to_vec(),
             items: items
                 .into_iter()
-                .map(|b| ItemNumbers::build(b.item, b.attempts, b.locks))
+                .map(|b| {
+                    let delivered = read.delivered(&b.item).map(|delivered| match delivered {
+                        Delivered::Merged(_) => "merged",
+                        Delivered::Closed(_) => "closed",
+                    });
+                    ItemNumbers {
+                        delivered,
+                        ..ItemNumbers::build(b.item, b.attempts, b.locks)
+                    }
+                })
                 .collect(),
         }
     }
@@ -440,6 +476,7 @@ impl ItemNumbers {
             review_fix_rounds,
             locks,
             total,
+            delivered: None,
         }
     }
 }
@@ -698,16 +735,19 @@ pub fn journal_numbers(
         && numbers.items.is_empty()
     {
         let all = Numbers::of(&read, None);
-        let why = if all.items.is_empty() {
+        // Item 135: only the items with at least one attempt.
+        let attempted: Vec<String> = all
+            .items
+            .iter()
+            .filter(|i| !i.attempts.is_empty())
+            .map(|i| shown(&i.item))
+            .collect();
+        let why = if attempted.is_empty() {
             "the journal holds no attempt".to_owned()
         } else {
             format!(
                 "the journal holds attempts of items {}",
-                all.items
-                    .iter()
-                    .map(|i| shown(&i.item))
-                    .collect::<Vec<_>>()
-                    .join(", ")
+                attempted.join(", ")
             )
         };
         return Err(Refusal::new(

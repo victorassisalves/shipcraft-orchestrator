@@ -200,6 +200,8 @@ pub struct ItemStatus {
     title: Option<String>,
     /// Item 098: the step its held item lock's holder recorded.
     step: Option<crate::RunStep>,
+    /// Item 135: the journal knows it (a non-draft attempt row, a merge or a closing).
+    journal: bool,
 }
 impl ItemStatus {
     pub fn merged(&self) -> bool {
@@ -242,6 +244,7 @@ impl ItemStatus {
             answer: None,
             title: None,
             step: None,
+            journal: false,
         }
     }
     /// The item file's card; `DiscoveryCard::unread()` when the file cannot be loaded.
@@ -583,8 +586,20 @@ fn read_project(
             worktrees.push((id.to_string(), record, built));
         }
     }
+    // Item 135: the journal's items, with the form of an item id.
+    let known: std::collections::BTreeSet<&str> = journal
+        .rows()
+        .iter()
+        .map(JournalRow::key)
+        .filter(|key| key.phase() != Phase::Draft)
+        .map(AttemptKey::item)
+        .chain(journal.merges().iter().map(|(_, merge)| merge.item()))
+        .chain(journal.closures().iter().map(|(_, closed)| closed.item()))
+        .filter(|id| is_item_id(id))
+        .collect();
     // 10.
     let mut all: Vec<String> = ids.iter().map(|id| (*id).to_string()).collect();
+    all.extend(known.iter().map(|id| (*id).to_string()));
     all.extend(worktrees.iter().map(|(id, _, _)| id.clone()));
     all.extend(old_layout.iter().cloned());
     all.extend(main_lock.iter().map(|(id, _)| id.clone()));
@@ -595,6 +610,7 @@ fn read_project(
         .iter()
         .map(|id| {
             let mut item = ItemStatus::bare(id);
+            item.journal = known.contains(id.as_str());
             probe_lock(&mut item, ports.item_locks, name);
             let found = worktrees.iter().find(|(known, _, _)| known == id);
             let record = found.map(|(_, record, _)| *record);
@@ -827,10 +843,11 @@ impl StatusEntry {
     pub fn entry(&self) -> &QueueEntry {
         &self.entry
     }
-    /// "now", "next" or "later".
+    /// Item 135: `false` only when the queue file does not name the entry's item.
     pub fn listed(&self) -> bool {
-        true
+        self.entry.list() != QueueList::Unlisted
     }
+    /// "now", "next", "later" or, item 135, "unlisted".
     pub fn list(&self) -> &'static str {
         match self.entry.list() {
             QueueList::Now => "now",
@@ -1057,7 +1074,13 @@ impl fmt::Display for StatusView {
                 lines.push(line);
             }
         }
+        // Item 135: an unlisted done entry is counted, not printed.
+        let mut unlisted_done = 0usize;
         for entry in &self.entries {
+            if !entry.listed() && entry.word == "done" {
+                unlisted_done += 1;
+                continue;
+            }
             let queued = entry.entry();
             let mut line = format!(
                 "{} {} {}: {}",
@@ -1107,6 +1130,12 @@ impl fmt::Display for StatusView {
                 }
             }
             lines.push(line);
+        }
+        if unlisted_done > 0 {
+            lines.push(format!(
+                "unlisted: {unlisted_done} done; shipmaster status {} --json lists them",
+                shown(&self.file.display().to_string())
+            ));
         }
         if self.projects.iter().any(ProjectView::base_checked) {
             lines.push(
@@ -1339,6 +1368,45 @@ fn stale_base_text(project: Option<&ProjectView>) -> String {
     }
 }
 
+/// Item 135: the file's entries, then one `Unlisted` entry for each item the journal knows
+/// that the file does not name, by project in the order of `spec.projects()`, then by id.
+fn with_unlisted(spec: &QueueSpec, projects: &[ProjectView]) -> Vec<QueueEntry> {
+    let mut entries = spec.entries().to_vec();
+    let mut seen: Vec<&str> = Vec::new();
+    for queued in spec.projects() {
+        let name = queued.name();
+        if seen.contains(&name) {
+            continue;
+        }
+        seen.push(name);
+        let Some(project) = projects
+            .iter()
+            .find(|project| project.name == name && project.problem.is_none())
+        else {
+            continue;
+        };
+        let mut ids: Vec<&str> = project
+            .items
+            .iter()
+            .filter(|item| item.journal)
+            .map(ItemStatus::id)
+            .filter(|id| {
+                !spec
+                    .entries()
+                    .iter()
+                    .any(|entry| entry.project() == name && entry.item() == *id)
+            })
+            .collect();
+        ids.sort_unstable();
+        ids.dedup();
+        entries.extend(
+            ids.into_iter()
+                .map(|id| QueueEntry::new(name, id, QueueList::Unlisted)),
+        );
+    }
+    entries
+}
+
 /// Plans the queue from the gathered projects and builds the view; pure (item 028).
 pub fn status_view(
     spec: &QueueSpec,
@@ -1376,8 +1444,9 @@ fn build_view(
     let unread = first_unread.is_some();
     let locks_unlisted = item_locks_error.is_some();
     let facts: Vec<ProjectFacts> = projects.iter().filter_map(ProjectView::facts).collect();
+    let entries = with_unlisted(spec, projects);
     let plan = plan_queue_failing_closed(
-        spec.entries(),
+        &entries,
         spec.projects(),
         &facts,
         &spec.limits(),

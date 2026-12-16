@@ -1268,3 +1268,73 @@ impl PendingView {
         self
     }
 }
+
+// Item 145 RED stubs. The GREEN supplies their behavior.
+pub const PENDING_NOTE_BYTES: usize = 8_192;
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingNote {
+    text: String,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PendingNoteProblem {
+    Empty,
+    TooLong,
+}
+impl PendingNote {
+    pub fn new(_text: &str) -> Result<Self, PendingNoteProblem> {
+        Err(PendingNoteProblem::Empty)
+    }
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+    pub fn block(&self) -> String {
+        String::new()
+    }
+}
+impl PendingAnswer {
+    pub fn with_note(self, _note: PendingNote) -> Self {
+        self
+    }
+    pub fn note(&self) -> Option<&PendingNote> {
+        None
+    }
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PendingNoteRule {
+    Optional,
+    Required,
+}
+impl PendingNoteRule {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Optional => "optional",
+            Self::Required => "required",
+        }
+    }
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PendingAccept {
+    choice: PendingChoice,
+    note: PendingNoteRule,
+}
+impl PendingAccept {
+    pub fn choice(&self) -> PendingChoice {
+        self.choice
+    }
+    pub fn note(&self) -> PendingNoteRule {
+        self.note
+    }
+}
+impl PendingEntry {
+    pub fn accepts(&self) -> Vec<PendingAccept> {
+        Vec::new()
+    }
+}
+pub fn pending_carried_answer<'a>(
+    _answers: &'a [PendingAnswer],
+    _project: &str,
+    _item: &str,
+    _rows: &[crate::JournalRow],
+) -> Option<&'a PendingAnswer> {
+    None
+}

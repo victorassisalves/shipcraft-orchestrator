@@ -804,3 +804,32 @@ pub trait ReadingsStore {
         text: &str,
     ) -> Result<PathBuf, ToolError>;
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AnswerRef {
+    at: Timestamp,
+    choice: crate::PendingChoice,
+    note: bool,
+}
+impl AnswerRef {
+    pub fn new(at: Timestamp, choice: crate::PendingChoice, note: bool) -> Self {
+        Self { at, choice, note }
+    }
+    pub fn at(&self) -> Timestamp {
+        self.at
+    }
+    pub fn choice(&self) -> crate::PendingChoice {
+        self.choice
+    }
+    pub fn note(&self) -> bool {
+        self.note
+    }
+}
+impl AttemptStart {
+    pub fn with_answer(self, _answer: AnswerRef) -> Self {
+        self
+    }
+    pub fn answer(&self) -> Option<AnswerRef> {
+        None
+    }
+}

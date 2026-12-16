@@ -71,7 +71,10 @@ fn every_usage_line_names_shipmaster() {
         (vec!["status"], "status <file> [--json]"),
         (vec!["queue"], "queue <file> [--once]"),
         (vec!["pending"], "pending <file> [--json]"),
-        (vec!["answer"], "answer <file> <id> retry|hold [--json]"),
+        (
+            vec!["answer"],
+            "answer <file> <id> <choice> [--note] [--json]",
+        ),
         (vec!["report"], "report <project> [<item>] [--json]"),
         (
             vec!["watch"],

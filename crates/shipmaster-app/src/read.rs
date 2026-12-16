@@ -291,3 +291,14 @@ pub(crate) fn gather_projects(spec: &QueueSpec, extra: &[(&str, &str)]) -> Vec<P
     }
     views
 }
+
+pub fn answer_with_note(
+    file: &Path,
+    id: &str,
+    choice: PendingChoice,
+    _note: &mut dyn std::io::Read,
+    program: &Path,
+    env: &Environment,
+) -> Result<Answered, Refusal> {
+    answer(file, id, choice, program, env)
+}

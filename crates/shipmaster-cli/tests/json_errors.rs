@@ -168,7 +168,7 @@ const USAGE: &str = concat!(
     me!(),
     ": usage: ",
     me!(),
-    " answer <file> <id> retry|hold [--json]\n"
+    " answer <file> <id> <choice> [--note] [--json]\n"
 );
 fn rejected(out: &Output, code: i32, want: &str) {
     assert_eq!(out.status.code(), Some(code), "{out:?}");
@@ -431,7 +431,7 @@ fn usage_under_json_prints_the_usage_document() {
             "status" => concat!(me!(), " status <file> [--json]"),
             "pending" => concat!(me!(), " pending <file> [--json]"),
             "report" => concat!(me!(), " report <project> [<item>] [--json]"),
-            _ => concat!(me!(), " answer <file> <id> retry|hold [--json]"),
+            _ => concat!(me!(), " answer <file> <id> <choice> [--note] [--json]"),
         };
         let line = format!("{me}: usage: {usage}", me = me!());
         let want = json!({"schema":concat!(json_name!(), "-error"),"version":1,"command":args[0],"code":"usage","by":json_name!(),"what":usage,"why":"","next":"","text":line,"lines":[line],"args":{}});

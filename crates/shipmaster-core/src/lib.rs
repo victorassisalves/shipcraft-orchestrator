@@ -319,6 +319,9 @@ pub mod refusal_code {
     pub const ANSWERS_UNUSABLE: &str = "answers_unusable";
     pub const ANSWER_ID_UNKNOWN: &str = "answer_id_unknown";
     pub const ANSWER_CHOICE_NOT_TAKEN: &str = "answer_choice_not_taken";
+    pub const ANSWER_NOTE_INVALID: &str = "answer_note_invalid";
+    pub const ANSWER_NOTE_NOT_TAKEN: &str = "answer_note_not_taken";
+    pub const ANSWER_CHECKOUT_DIRTY: &str = "answer_checkout_dirty";
     pub const COMMAND_DEADLINE: &str = "command_deadline";
     /// Item 117: `orq watch` names a project its queue file does not name.
     pub const WATCH_PROJECT_UNKNOWN: &str = "watch_project_unknown";
@@ -346,6 +349,9 @@ pub enum RefusalCode {
     AnswersUnusable,
     AnswerIdUnknown,
     AnswerChoiceNotTaken,
+    AnswerNoteInvalid,
+    AnswerNoteNotTaken,
+    AnswerCheckoutDirty,
     CommandDeadline,
     WatchProjectUnknown,
     EventsUnreadable,
@@ -368,6 +374,9 @@ impl RefusalCode {
         Self::AnswersUnusable,
         Self::AnswerIdUnknown,
         Self::AnswerChoiceNotTaken,
+        Self::AnswerNoteInvalid,
+        Self::AnswerNoteNotTaken,
+        Self::AnswerCheckoutDirty,
         Self::CommandDeadline,
         Self::WatchProjectUnknown,
         Self::EventsUnreadable,
@@ -390,6 +399,9 @@ impl RefusalCode {
             Self::AnswersUnusable => refusal_code::ANSWERS_UNUSABLE,
             Self::AnswerIdUnknown => refusal_code::ANSWER_ID_UNKNOWN,
             Self::AnswerChoiceNotTaken => refusal_code::ANSWER_CHOICE_NOT_TAKEN,
+            Self::AnswerNoteInvalid => refusal_code::ANSWER_NOTE_INVALID,
+            Self::AnswerNoteNotTaken => refusal_code::ANSWER_NOTE_NOT_TAKEN,
+            Self::AnswerCheckoutDirty => refusal_code::ANSWER_CHECKOUT_DIRTY,
             Self::CommandDeadline => refusal_code::COMMAND_DEADLINE,
             Self::WatchProjectUnknown => refusal_code::WATCH_PROJECT_UNKNOWN,
             Self::EventsUnreadable => refusal_code::EVENTS_UNREADABLE,
@@ -408,6 +420,7 @@ impl std::fmt::Display for RefusalCode {
 
 /// Item 082: the keys of a refusal's `args`; a key's meaning never changes.
 pub mod refusal_arg {
+    pub const PATH: &str = "path";
     /// Item 117: a project's name in the queue file.
     pub const PROJECT: &str = "project";
     pub const ARGUMENT: &str = "argument";
@@ -3033,3 +3046,12 @@ pub use close::*;
 
 mod actions;
 pub use actions::*;
+
+impl SessionRequest {
+    pub fn with_input(self, _input: &str) -> Self {
+        self
+    }
+    pub fn input(&self) -> Option<&str> {
+        None
+    }
+}

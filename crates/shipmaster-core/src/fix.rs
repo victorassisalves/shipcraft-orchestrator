@@ -593,3 +593,13 @@ pub fn interrupted_fix_refusal(
         ),
     )
 }
+
+impl<'a> FixPorts<'a> {
+    pub fn with_answers(
+        self,
+        _store: &'a dyn crate::PendingAnswerStore,
+        _project: &'a str,
+    ) -> Self {
+        self
+    }
+}

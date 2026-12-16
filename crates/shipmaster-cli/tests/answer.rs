@@ -242,7 +242,7 @@ const USAGE: &str = concat!(
     me!(),
     ": usage: ",
     me!(),
-    " answer <file> <id> retry|hold [--json]\n"
+    " answer <file> <id> <choice> [--note] [--json]\n"
 );
 impl Fixture {
     fn refused(name: &str) -> Self {

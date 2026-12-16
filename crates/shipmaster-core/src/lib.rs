@@ -14,6 +14,8 @@
 )]
 
 pub mod mask;
+pub mod wait;
+pub use wait::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Lane {

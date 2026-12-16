@@ -1211,6 +1211,11 @@ impl ItemSpec {
 /// Port: what orq reads from version control. Never gains a required method.
 /// Paths are relative to the checkout's top folder.
 pub trait VcsRead {
+    /// The checkout git lists for this branch, if any.
+    fn checkout_of(&self, _branch: &str) -> Result<Option<PathBuf>, ToolError> {
+        Ok(None)
+    }
+
     /// The checkout's top folder, absolute. `Failed` when the project is not that folder.
     fn root(&self) -> Result<PathBuf, ToolError>;
     /// The branch checked out. `Failed` on a detached HEAD.

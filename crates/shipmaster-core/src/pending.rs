@@ -1154,3 +1154,35 @@ impl PendingView {
         self
     }
 }
+
+/// What pending read in the checkout of one wrong-test entry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RepairRead {
+    branch: String,
+    head: Sha,
+    facts: BranchFacts,
+}
+impl RepairRead {
+    pub fn new(branch: &str, head: Sha, facts: BranchFacts) -> RepairRead {
+        Self {
+            branch: branch.into(),
+            head,
+            facts,
+        }
+    }
+}
+impl PendingView {
+    pub fn repair_checkouts(&self, _status: &StatusView) -> Vec<(String, PathBuf)> {
+        vec![]
+    }
+    pub fn with_repair(
+        self,
+        _spec: &QueueSpec,
+        _status: &StatusView,
+        _id: &str,
+        _read: &RepairRead,
+        _program: &Path,
+    ) -> PendingView {
+        self
+    }
+}

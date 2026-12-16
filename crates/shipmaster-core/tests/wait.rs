@@ -610,7 +610,7 @@ fn the_merge_wait_ends_at_the_first_read() {
         WaitEnd::NeedsPerson,
         11,
         2,
-        "p1 901: needs a person: waits for a person: green refused\nNext: shipmaster pending '/q/ab.toml' shows the evidence and what to do",
+        "p1 901: needs a person: waits for a person: green ended refused\nNext: shipmaster pending '/q/ab.toml' shows the evidence and what to do",
     );
     // A view's file and repository paths, not the caller's relative path, make commands.
     let mut f = ordinary();

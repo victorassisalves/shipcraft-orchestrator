@@ -380,7 +380,7 @@
     "crates/shipmaster-cli/tests/status_stale_base.rs": "sha256:cdf79bf66f3d90255100d4b63c34ade26a84549fbacec1e028ec8770c1743e44",
     "crates/shipmaster-cli/tests/status_title_step.rs": "sha256:553e823412210f7c933cb88096feeddb830dac2c20e8590add512ee73e641f77",
     "crates/shipmaster-cli/tests/status_unlisted.rs": "sha256:0b8ff3fd242039b95e21e87e9a0ca75b87a3e3e20562b0003d57f91698d1fc2d",
-    "crates/shipmaster-cli/tests/wait.rs": "sha256:3ca6128d4d40409839e4598372e18463b8776aad905ad350de5cdb85b8d0a637",
+    "crates/shipmaster-cli/tests/wait.rs": "sha256:0cc2b7f26b043cbdc0b6a1493c3a43a5ce1fd8f1a80c8db8a287d22eac33f7d6",
     "crates/shipmaster-cli/tests/watch.rs": "sha256:1a013b9f7f2aabb9ef00fc2bbab2b8c9721c023132b598dac77e3b090e8b2e1a",
     "crates/shipmaster-cli/tests/watch_snapshots.rs": "sha256:7be1b5b5aabd156d673a9c6c2529022c32c1e5a93fded4972bfcf0825906557a",
     "crates/shipmaster-core/tests/cancelled_run.rs": "sha256:4a3bf16e90cb543b16b7b9041996ad20d6bb43ad30a1abe84a4093f4af94f783",
@@ -503,7 +503,7 @@
     "crates/shipmaster-core/tests/status_unlisted.rs": "sha256:91706e8ecf4386020e60e5d10a7a341cabeeeadf869f3fcaf213a90502e9fa84",
     "crates/shipmaster-core/tests/status_view.rs": "sha256:55ae1a630f35939b00f63032ca4dd42e206374724f88eb7e149f5f019c126640",
     "crates/shipmaster-core/tests/switch_after_change.rs": "sha256:148553fd5ab2fe20aec011282f7aacf219d960996171860ad2c283e434d5e7d3",
-    "crates/shipmaster-core/tests/wait.rs": "sha256:379e142759b4ee8391c39096f10a8ce8b0d5f46cb74d5ea308d8f4cde73af9ec",
+    "crates/shipmaster-core/tests/wait.rs": "sha256:c5ea740bbe4c941335f72995ea127b4948c4cbf92c30f6754c47cd51ba6c2c77",
     "crates/shipmaster-core/tests/worktree_add_after_change.rs": "sha256:898e576296e1d83219c16756d1cbbea304fecd70f5ae6e247d1af47f92e73c01",
     "crates/shipmaster-core/tests/wrong_test.rs": "sha256:a90a589679280d2829b69c7574288330473c643f0f81265ac5217367c561410e",
     "crates/shipmaster-platform/tests/cancel.rs": "sha256:5c5b14875885e69fe87177ed4a2241fea80b5a90bb3e30566aa207de968a16f7",
@@ -2242,5 +2242,5 @@
   "kind": "feature",
   "reported_at": null,
   "fixes_release": null,
-  "seal": "3f304ddb001498a142677e02a7e694af64e8b35df292a8a3ae5aefd264a30663"
+  "seal": "1ff337693579f520f9f76f7b081ced508d13e9c5e3bcd1189cbfb206ce7a1d49"
 }

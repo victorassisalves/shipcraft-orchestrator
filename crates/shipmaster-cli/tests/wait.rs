@@ -831,7 +831,7 @@ fn it_writes_nothing_and_calls_no_one() {
         &f.wait(&[]),
         11,
         &format!(
-            "p1 901: needs a person: waits for a person: green refused\nNext: shipmaster pending {} shows the evidence and what to do\n",
+            "p1 901: needs a person: waits for a person: green ended refused\nNext: shipmaster pending {} shows the evidence and what to do\n",
             f.q.display()
         ),
     );

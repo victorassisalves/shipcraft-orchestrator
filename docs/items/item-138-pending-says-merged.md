@@ -183,7 +183,7 @@ None changes: the gate ran them all.
 - L2: `shipmaster answer` does not read the report. A `retry` or a `hold` for an entry that now shows `close`, with `answers` `[]`, is still taken, as today, and after a `retry` the queue could start that item again, with a worktree too: the paid sessions of fact 2. `shipmaster run` typed by hand on a merged item has the failures of facts 2 and 3, as today. A guard in `run`, which looks for the merge before any session, is a later item.
 - L3: about a dozen refusals end with "merge it yourself" and do not name the rerun. Their texts stand in many locked files. Two of them also say "shipmaster run does not resume", which is no longer true (`pr.rs:1479` and `:1531`). A mechanical text change of its own can correct those two, with the tests that pin them. The text of a `refused` entry (`RERUN_NEXT`) cannot go with it: it is in the golden file, which only the RED of a behavior item may edit (`fixtures/json-v1/README.md`).
 - L4: the text view does not say that a held entry is merged; the JSON does.
-- L5: an item with the reason `branch_exists` or `two_interrupts` is not looked up.
+- L5: an item with the reason `branch_exists`, `two_interrupts` or `old_layout` is not looked up. A merged `ok` end checked out in the project checkout has the reason `old_layout`.
 
 ## Expected size
 

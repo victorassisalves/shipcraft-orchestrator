@@ -1032,3 +1032,37 @@ pub fn pending_waits(spec: &QueueSpec, view: &StatusView) -> Vec<PendingWait> {
         .map(|entry| PendingWait::new(entry.id(), entry.action(), entry.held()))
         .collect()
 }
+
+// Item 138 RED: the frozen merge-evidence interface; GREEN supplies the behavior.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingMerge {
+    lock: String,
+    pr: Option<u64>,
+}
+impl PendingMerge {
+    pub fn lock(&self) -> &str {
+        &self.lock
+    }
+    pub fn pr(&self) -> Option<u64> {
+        self.pr
+    }
+}
+impl PendingEntry {
+    pub fn merged(&self) -> Option<&PendingMerge> {
+        None
+    }
+}
+impl PendingView {
+    pub fn merge_projects(&self, _status: &crate::StatusView) -> Vec<String> {
+        Vec::new()
+    }
+    pub fn with_merges(
+        self,
+        _status: &crate::StatusView,
+        _project: &str,
+        _read: &crate::DeliveryRead,
+        _program: &Path,
+    ) -> PendingView {
+        self
+    }
+}

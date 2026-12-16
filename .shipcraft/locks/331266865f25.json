@@ -137,7 +137,7 @@
     "crates/shipmaster-adapter-item-files/tests/wrong_test_identity.rs": "sha256:4cf3823a6c9def136bfedde0acea242b756a3a1d40fef789bfee500b04fa2a47",
     "crates/shipmaster-adapter-item-files/tests/wrong_test_kept.rs": "sha256:3c7bf5b11d4c81bb23addf6f89d4f67af4b48227826ef7d58e2ba044717db753",
     "crates/shipmaster-adapter-journal/tests/answer_files.rs": "sha256:efe3931d2d4699f594476fd924f7e80323f1c19ac15bd7646d94d321c8cc799a",
-    "crates/shipmaster-adapter-journal/tests/answer_note.rs": "sha256:fad562d2e0ab7dce9fb65e7e07f61c2aea0ad460db06e06c98cfdd2692dc1c05",
+    "crates/shipmaster-adapter-journal/tests/answer_note.rs": "sha256:0bf8861c9ffeebaaddb79a0526907ec89dcbc95da1f276bc26b83883baba7aaa",
     "crates/shipmaster-adapter-journal/tests/fixtures/note_support.rs": "sha256:1bd2c5780702ea9009e62d4db52786b98288bc9a12a4b7d432827045d424ea28",
     "crates/shipmaster-adapter-journal/tests/item_lock_files.rs": "sha256:48fa3ac2e8df0811162294c003411c41909b55527c707c02c82a1289806cf000",
     "crates/shipmaster-adapter-journal/tests/item_lock_list.rs": "sha256:e778b8189069768eac749634929221b4fb2b759b0f35436d0fa94a956aefd8ca",
@@ -2266,5 +2266,5 @@
   "kind": "feature",
   "reported_at": null,
   "fixes_release": null,
-  "seal": "5af1856e34ab51cbec5aa60a28d16d806295e76cb4be137f5e5f813c63d5d8d8"
+  "seal": "3dae8f49b3fef56f388e7c6dacd9491b903c267102eaadcf11b3e9eeeaec3a8c"
 }

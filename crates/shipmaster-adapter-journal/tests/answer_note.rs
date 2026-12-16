@@ -70,9 +70,9 @@ fn answer_lines_of_both_versions() {
     assert_eq!(store.answers().unwrap(), expected);
     assert_eq!(fs::read_to_string(&p).unwrap(), bytes);
 }
-fn start() -> AttemptStart {
+fn start(attempt: u32) -> AttemptStart {
     AttemptStart::new(
-        AttemptKey::new("901", Phase::Green, 1),
+        AttemptKey::new("901", Phase::Green, attempt),
         &Role {
             agent: "codex".into(),
             model: None,
@@ -88,7 +88,7 @@ fn the_start_row_names_its_answer() {
     let j = JournalFiles::new();
     j.open(&c.0).unwrap();
     let p = c.0.join("orq/journal.jsonl");
-    let plain = JournalRow::Start(start());
+    let plain = JournalRow::Start(start(1));
     j.append(&plain).unwrap();
     let value: Value = serde_json::from_str(fs::read_to_string(&p).unwrap().trim()).unwrap();
     assert!(value.get("answer").is_none());
@@ -98,7 +98,7 @@ fn the_start_row_names_its_answer() {
             (reference.at(), reference.choice(), reference.note()),
             (t(A), PendingChoice::Retry, note)
         );
-        let row = JournalRow::Start(start().with_answer(reference));
+        let row = JournalRow::Start(start(1).with_answer(reference));
         fs::write(&p, "").unwrap();
         let j = JournalFiles::new();
         j.open(&c.0).unwrap();
@@ -132,12 +132,16 @@ fn the_start_row_names_its_answer() {
         x[key] = val;
         bad.push(x);
     }
+    let mut after = value.clone();
+    after["attempt"] = json!(3);
+    let after_row = JournalRow::Start(start(3));
     for answer in bad {
         let mut bad_row = value.clone();
+        bad_row["attempt"] = json!(2);
         bad_row["answer"] = answer;
-        fs::write(&p, format!("{value}\n{bad_row}\n{value}\n")).unwrap();
+        fs::write(&p, format!("{value}\n{bad_row}\n{after}\n")).unwrap();
         let read = JournalFiles::new().open(&c.0).unwrap();
         assert_eq!(read.skipped(), [2], "{bad_row}");
-        assert_eq!(read.rows(), &[plain.clone(), plain.clone()]);
+        assert_eq!(read.rows(), &[plain.clone(), after_row.clone()]);
     }
 }

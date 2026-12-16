@@ -1,6 +1,6 @@
 //! Adapter: GitHub through the `gh` program, behind the core's `Hosting` port (ADR-004).
-//! It only reads: `gh pr view` and `gh api` on a commit's status, never a command that
-//! writes. Every child runs in the project with standard input `/dev/null`, its
+//! It reads with `gh pr view`, `gh api` and `gh run view`; its only write is
+//! `gh run rerun <run> --failed`, behind the core's `ActionsRerun` port (item 137). Every child runs in the project with standard input `/dev/null`, its
 //! environment minus every `GIT_*` variable, `GIT_CEILING_DIRECTORIES` set to the
 //! canonical parent of the canonical project (gh runs git to find the repository) and
 //! `GH_PROMPT_DISABLED=1`. gh reads its own token: none is ever in argv or in an error.
@@ -29,6 +29,7 @@ use std::time::Duration;
 
 const VIEW: &str = "gh pr view";
 const API: &str = "gh api";
+const RERUN: &str = "gh run rerun";
 const FIELDS: &str = "number,state,headRefOid,mergeCommit,url";
 /// gh's stderr for a branch with no PR (item 009 fact 3).
 const NO_PR: &str = "no pull requests found for branch ";
@@ -649,10 +650,13 @@ impl shipmaster_core::ActionsRuns for GhCli {
 }
 
 impl shipmaster_core::ActionsRerun for GhCli {
-    fn rerun_failed(&self, _run: u64) -> Result<(), ToolError> {
-        Err(ToolError::Failed {
-            what: "gh run rerun".into(),
-            detail: "not implemented".into(),
-        })
+    /// Item 137: `gh run rerun <run> --failed`, this adapter's only write. Only the exit code
+    /// is judged, never the output.
+    fn rerun_failed(&self, run: u64) -> Result<(), ToolError> {
+        let output = self.run(RERUN, &["run", "rerun", &run.to_string(), "--failed"])?;
+        if !output.status.success() {
+            return Err(failed(RERUN, ended(&output)));
+        }
+        Ok(())
     }
 }

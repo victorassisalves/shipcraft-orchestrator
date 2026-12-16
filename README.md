@@ -51,7 +51,7 @@ These are the commands `shipmaster` has today. Their lines and exit codes are in
   - `--pack` gives each session a context pack.
   - `--draft` starts a draft GREEN beside the RED (a trial; see below).
   - `--ci-cap=<n>` and `--review-cap=<n>` set the fix round caps, 1 to 5, default 2.
-  - When the base branch's `.shipcraft.toml` leaves the suite to GitHub checks (`[execution] ci = "github"` with `suite_checks`), CI passes only when `shipcraft/ci` and every named check are green, and a CI fix round gets the failed GitHub Actions run's log (item 118). A check that failed only because GitHub gave a job no runner starts no fix session (item 136).
+  - When the base branch's `.shipcraft.toml` leaves the suite to GitHub checks (`[execution] ci = "github"` with `suite_checks`), CI passes only when `shipcraft/ci` and every named check are green, and a CI fix round gets the failed GitHub Actions run's log (item 118). A check that failed only because GitHub gave a job no runner starts no fix session (item 136); shipmaster reruns those jobs, at most twice (item 137).
   - `--merge-wait=<minutes>` stops the merge wait after that many minutes, 0 to 10080. By default there is no limit.
   - `--notify=<program>` runs a program of yours at a cap, when the merge wait starts and at its limit.
   - `--queue=<file>` takes the slots of a queue file. `shipmaster queue` passes it for you.

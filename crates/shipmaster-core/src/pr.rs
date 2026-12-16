@@ -276,6 +276,8 @@ pub(crate) trait Fixes {
     fn check_runs(&mut self, head: Sha, name: &str) -> Result<Vec<CheckRun>, ToolError>;
     /// Item 136: the last attempt of an Actions run; `None` without the Actions port.
     fn attempt(&mut self, run: u64) -> Option<Result<ActionsAttempt, ToolError>>;
+    /// Item 137: `gh run rerun <run> --failed`; `None` without the rerun port.
+    fn rerun(&mut self, run: u64) -> Option<Result<(), ToolError>>;
     /// A round in state fix: the same-head check, the evidence, the session and its facts.
     /// `Ok` is HEAD after a good fix, whose `ok` row is written.
     fn round(
@@ -299,13 +301,36 @@ enum Stop {
     /// The replay alone reached a cap of this run (item 020): no status was read.
     Replayed(Box<Replayed>),
     /// Item 136: every failed check is a job GitHub gave no runner: the `no runner at` line,
-    /// printed after Shipcraft's quote, and the refusal.
-    NoRunner(String, Refusal),
+    /// printed after Shipcraft's quote, and the refusal. Item 137 reruns them.
+    NoRunner(Box<Lost>),
     /// Item 136: read the statuses, the checks and the runs again after one poll; the run
     /// that has not ended, if any.
     Again(Option<u64>),
     /// Item 136: run `shipcraft pr` again at this head, which waits for what is to come.
     GoOn,
+}
+
+/// Item 136's judgement of lost runners, for item 137's rerun.
+struct Lost {
+    /// The `no runner at` line.
+    line: String,
+    /// Item 136's refusal.
+    refusal: Refusal,
+    /// Each lost run and the attempt judged, in order.
+    runs: Vec<(u64, u32)>,
+    number: u64,
+}
+
+/// Item 136's Next for `Lost`, with these runs.
+fn lost_next(runs: &[u64]) -> String {
+    let reruns = runs
+        .iter()
+        .map(|run| format!("gh run rerun {run} --failed"))
+        .collect::<Vec<_>>()
+        .join(" && ");
+    format!(
+        "run {reruns}, wait until the rerun ends, then run shipmaster run again: once the checks are green it runs shipcraft pr for the review and goes on"
+    )
 }
 
 /// The replay cap (item 020): the reason whose journal count reached this run's cap.
@@ -432,7 +457,7 @@ impl Judge<'_> {
             let attempt = fixes.attempt(run)?.ok()?;
             match no_runner(&attempt, self.head, &names) {
                 RunnerLoss::Lost(jobs) => lost.push((
-                    run,
+                    (run, attempt.attempt()),
                     format!(
                         "{} (run {run}, attempt {})",
                         jobs.iter().map(|j| safe(j)).collect::<Vec<_>>().join(", "),
@@ -449,24 +474,23 @@ impl Judge<'_> {
         if lost.len() == order.len() {
             let jobs = lost.iter().map(|(_, j)| j.as_str()).collect::<Vec<_>>();
             let jobs = jobs.join("; ");
-            let reruns = lost
-                .iter()
-                .map(|(run, _)| format!("gh run rerun {run} --failed"))
-                .collect::<Vec<_>>()
-                .join(" && ");
-            return Some(Stop::NoRunner(
-                format!("shipmaster: no runner at {h}: {jobs}; no fix session and no CI round"),
-                Refusal::new(
+            let runs: Vec<(u64, u32)> = lost.iter().map(|(run, _)| *run).collect();
+            let next = lost_next(&runs.iter().map(|(run, _)| *run).collect::<Vec<_>>());
+            return Some(Stop::NoRunner(Box::new(Lost {
+                line: format!(
+                    "shipmaster: no runner at {h}: {jobs}; no fix session and no CI round"
+                ),
+                refusal: Refusal::new(
                     "shipmaster",
                     &format!("GitHub gave no runner to {jobs} on PR #{n}"),
                     &format!(
                         "GitHub ended each job above with no runner and no step, and no other job failed on its own at {h}; there is nothing in the code to fix, so shipmaster started no fix session and counted no CI round"
                     ),
-                    &format!(
-                        "run {reruns}, wait until the rerun ends, then run shipmaster run again: once the checks are green it runs shipcraft pr for the review and goes on"
-                    ),
+                    &next,
                 ),
-            ));
+                runs,
+                number: n,
+            })));
         }
         if reads < READS {
             return Some(Stop::Again(running));
@@ -640,10 +664,14 @@ impl Judge<'_> {
         rows: &mut dyn Rows,
         progress: &mut dyn FnMut(&RunEvent),
     ) -> Result<PullRequest, Stop> {
-        let branch = self.branch;
-        let next = pr_next(branch);
-
         // 4. The PR of the branch.
+        let pr = self.pull_request()?;
+        self.found(pr, tracked, rows, progress)
+    }
+
+    /// Step 4: the PR of the branch; none is a refusal.
+    fn pull_request(&self) -> Result<PullRequest, Stop> {
+        let branch = self.branch;
         let Some(pr) = self
             .hosting
             .pull_request(branch)
@@ -655,10 +683,10 @@ impl Judge<'_> {
             return Err(self.orq(
                 &format!("no PR for {branch} after shipcraft pr"),
                 &format!("shipcraft pr exited 0, and gh pr view {branch} found no PR"),
-                &next,
+                &pr_next(branch),
             ));
         };
-        self.found(pr, tracked, rows, progress)
+        Ok(pr)
     }
 
     /// Steps 5 and 6 on the PR of the branch. `Ok` is the open PR to wait on.
@@ -1112,9 +1140,12 @@ impl PrStage<'_> {
                 Err(Stop::GoOn) => {
                     return self.pr_steps(title, body, head, true, tracked, rows, progress);
                 }
-                Err(Stop::NoRunner(line, refusal)) => {
-                    progress(&RunEvent::Line(line));
-                    return Err(refusal);
+                Err(Stop::NoRunner(lost)) => {
+                    let at = Judged {
+                        head,
+                        refused: None,
+                    };
+                    return self.rerun_lost(title, body, at, lost, tracked, rows, progress);
                 }
                 Err(Stop::Replayed(replayed)) => {
                     return Err(self.replayed(&replayed, rows, progress));
@@ -1195,10 +1226,13 @@ impl PrStage<'_> {
                     return Err(refusal);
                 }
                 Stop::Shipcraft(refusal) | Stop::Hosting(refusal) => return Err(refusal),
-                Stop::NoRunner(line, refusal) => {
+                Stop::NoRunner(lost) => {
                     quote(progress);
-                    progress(&RunEvent::Line(line));
-                    return Err(refusal);
+                    let at = Judged {
+                        head,
+                        refused: refused.as_ref(),
+                    };
+                    return self.rerun_lost(title, body, at, lost, tracked, rows, progress);
                 }
                 Stop::GoOn => {
                     quote(progress);
@@ -1438,7 +1472,7 @@ fn stopped(stop: Stop) -> Refusal {
             "shipmaster acts on a CI failure or a Blocking review only through its fix hook",
             &pr_next(""),
         ),
-        Stop::NoRunner(_, refusal) => refusal,
+        Stop::NoRunner(lost) => lost.refusal,
         // `found` reads again itself, and its callers go on with `shipcraft pr`.
         Stop::Again(_) | Stop::GoOn => Refusal::new(
             "shipmaster",
@@ -1638,6 +1672,10 @@ pub fn interrupted_pr_refusal(signal: &str, branch: &str, pr: Option<(u64, &str)
         ),
     }
 }
+
+// Item 137: the rerun of a run whose failed jobs got no runner.
+mod rerun;
+use rerun::Judged;
 
 // Item 010: the mechanical lane, and `run_item` on either lane.
 mod item;

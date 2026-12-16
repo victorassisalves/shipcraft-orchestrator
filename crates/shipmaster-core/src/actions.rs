@@ -76,6 +76,15 @@ impl ActionsAttempt {
     pub fn conclusion(&self) -> Option<&str> {
         self.conclusion.as_deref()
     }
+    /// Item 137: an answer older than `attempt`, the highest one read, counts as that
+    /// attempt with no conclusion yet.
+    pub(crate) fn stale(&self, attempt: u32) -> ActionsAttempt {
+        ActionsAttempt {
+            attempt,
+            conclusion: None,
+            ..self.clone()
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -157,9 +166,9 @@ pub trait ActionsRuns {
     fn attempt(&self, run: u64) -> Result<ActionsAttempt, ToolError>;
 }
 
-/// Port: the one write to GitHub shipmaster makes itself (item 137).
+/// Port: the one write to GitHub shipmaster makes itself (ADR-009's amendment, item 137).
 /// Never gains a required method.
 pub trait ActionsRerun {
-    /// `gh run rerun <run> --failed`. Ok says only that GitHub took the request.
+    /// `gh run rerun <run> --failed`. `Ok` says only that GitHub took the request.
     fn rerun_failed(&self, run: u64) -> Result<(), ToolError>;
 }

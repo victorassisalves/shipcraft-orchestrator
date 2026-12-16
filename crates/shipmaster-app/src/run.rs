@@ -586,6 +586,7 @@ fn run_item(
     let mut ports = FixPorts::new(&resume, &shipcraft, &gh, &git)
         .with_github_ci(&shipcraft, &gh)
         .with_actions_runs(&gh)
+        .with_actions_rerun(&gh)
         .with_caps(settings.caps)
         .with_repairs(&items, journal, &git, &shipcraft)
         .with_draft_rows(journal);

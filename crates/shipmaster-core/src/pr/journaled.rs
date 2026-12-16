@@ -190,6 +190,8 @@ struct FixCtx<'j> {
     timeout: Duration,
     /// Choice 13: the replay runs once per run.
     replayed: bool,
+    /// Item 137: the highest attempt read of each Actions run, for the whole process.
+    runs: HashMap<u64, u32>,
 }
 
 /// `Rows` that append the attempt journal's rows (item 012 choices 8, 9, 15 and 17).

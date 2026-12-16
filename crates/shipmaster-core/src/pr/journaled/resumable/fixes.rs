@@ -176,8 +176,23 @@ impl Fixes for JournalRows<'_> {
     }
 
     fn attempt(&mut self, run: u64) -> Option<Result<ActionsAttempt, ToolError>> {
-        let runs = self.fix.as_ref().and_then(|fix| fix.ports.actions)?;
-        Some(runs.attempt(run))
+        let fix = self.fix.as_mut()?;
+        let read = fix.ports.actions?.attempt(run);
+        // Item 137: GitHub's attempts only go up; an older answer is the highest, not ended.
+        Some(read.map(|attempt| {
+            let highest = fix.runs.entry(run).or_default();
+            if attempt.attempt() < *highest {
+                attempt.stale(*highest)
+            } else {
+                *highest = attempt.attempt();
+                attempt
+            }
+        }))
+    }
+
+    fn rerun(&mut self, run: u64) -> Option<Result<(), ToolError>> {
+        let rerun = self.fix.as_ref().and_then(|fix| fix.ports.rerun)?;
+        Some(rerun.rerun_failed(run))
     }
 
     fn round(

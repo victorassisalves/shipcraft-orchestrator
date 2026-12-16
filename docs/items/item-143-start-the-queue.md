@@ -78,7 +78,7 @@ Sources: items 027, 030, 032, 035, 068, 073, 125 and 142; ADR-009, ADR-011 and A
 3. It reads what the lock's text names now, without a lock.
 4. It makes `<file>.orq` with mode 0700 when it is missing, opens `<file>.orq/queue.log` (append, mode 0600 when new, a regular file and no link) and writes `shipmaster start: starting <program> queue <file>`.
 5. It starts `<program> queue <file>` in a process group of its own, with stdin null, stdout and stderr to that log, the working directory `/`, and the caller's environment plus `GIT_TERMINAL_PROMPT=0`. `<program>` is its own canonical path, and `<file>` the queue file's.
-6. It looks at most 300 times, 50 ms apart. Each look takes the first row that fits:
+6. It looks every 50 ms for 15 s, measured by the clock, so that a slow look does not stretch the wait. Each look takes the first row that fits:
 
 | # | The child | The lock | Result |
 |---|---|---|---|
@@ -145,7 +145,7 @@ Next: read <log>, fix the cause, then run shipmaster start <file> again
 
 - `pid <pid> ended with exit <n>`, or `pid <pid> ended with signal <n>`
 - `pid <pid> still runs and did not take <file>.orq/queue.lock in 15 s`
-- for the lock: `cannot read <file>.orq/queue.lock: not a regular file` (a folder, a link, a FIFO), `cannot read <file>.orq/queue.lock: <error>`, or `<file>.orq is a symlink`
+- for the lock: `cannot read <file>.orq/queue.lock: not a regular file` (a folder, a link, a FIFO), `cannot read <file>.orq/queue.lock: <error>`, `<file>.orq is a symlink`, or `<file>.orq is not a folder`
 - for the log: `cannot open <log>: not a regular file` (a folder, a link, a FIFO), `cannot open <log>: <error>`, `cannot write <log>: <error>`, or `cannot create <file>.orq: <error>`
 - for the program: `cannot start <program> in /: <error>`, or `cannot wait for pid <pid>: <error>`
 

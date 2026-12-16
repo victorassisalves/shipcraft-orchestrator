@@ -2512,3 +2512,35 @@ fn an_older_attempt_is_read_again_and_never_rerun() {
     assert!(p.contains(&done(4242, 1, 3, "success")));
     assert!(!p.contains(&done(4242, 1, 2, "success")));
 }
+#[test]
+fn an_older_attempts_jobs_are_not_judged() {
+    // Attempt 1, which a person reran, ended for real. Its answer, read again after
+    // attempt 3, says nothing about attempt 3: neither a CI round nor a go-on.
+    for conclusion in ["failure", "success"] {
+        let f = setup(false);
+        let j = JournalFake::new(&f);
+        let a = ActionsFake::new(&f);
+        *a.checks.borrow_mut() = vec![red_checks(4242); 8].into();
+        let old = ActionsAttempt::new(
+            4242,
+            1,
+            sha(H),
+            Some(conclusion),
+            vec![
+                ActionsJob::new("test-macos", Some(conclusion), true, t(0), Some(t(10))),
+                ActionsJob::new("suite", Some(conclusion), true, t(10), Some(t(20))),
+            ],
+        );
+        let mut v = vec![(4242, Ok(lost(4242, 2))), (4242, Ok(lost(4242, 3)))];
+        v.extend(vec![(4242, Ok(old)); 3]);
+        a.readings(v);
+        let (r, p) = go(&j, &a);
+        assert!(
+            r.unwrap_err().what().contains("has not ended"),
+            "{conclusion}"
+        );
+        assert_eq!(a.calls(), ["rerun:4242"], "{conclusion}");
+        assert_eq!(f.count("pr"), 1, "{conclusion}");
+        no_work(&j, &a, false, &p);
+    }
+}

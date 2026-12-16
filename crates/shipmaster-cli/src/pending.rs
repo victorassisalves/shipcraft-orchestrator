@@ -3,7 +3,7 @@
 //! fetches.
 
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 const PENDING_USAGE: &str = "shipmaster: usage: shipmaster pending <file> [--json]";
@@ -20,13 +20,19 @@ pub(crate) fn pending(args: &[String]) -> ExitCode {
             positional.push(arg.as_str());
         }
     }
-    let [file] = positional[..] else {
-        return usage(json);
+    let file = match positional[..] {
+        [file] => PathBuf::from(file),
+        [] => match crate::listed_file("pending", json) {
+            Ok(Some(file)) => file,
+            Ok(None) => return usage(json),
+            Err(code) => return code,
+        },
+        _ => return usage(json),
     };
     let program = std::env::current_exe()
         .and_then(std::fs::canonicalize)
         .unwrap_or_else(|_| PathBuf::from("shipmaster"));
-    let pending = match shipmaster_app::read::pending(Path::new(file), &program) {
+    let pending = match shipmaster_app::read::pending(&file, &program) {
         Ok(pending) => pending,
         Err(refusal) => return crate::refuse("pending", json, &refusal),
     };

@@ -43,7 +43,7 @@ use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 use signal_hook::iterator::Signals;
 use std::io::Write;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicUsize, Ordering};
@@ -443,14 +443,19 @@ fn status(args: &[String]) -> ExitCode {
             positional.push(arg.as_str());
         }
     }
-    let [file] = positional[..] else {
-        return status_usage(json);
+    let file = match positional[..] {
+        [file] => PathBuf::from(file),
+        [] => match listed_file("status", json) {
+            Ok(Some(file)) => file,
+            Ok(None) => return status_usage(json),
+            Err(code) => return code,
+        },
+        _ => return status_usage(json),
     };
-    let shipmaster_app::read::QueueRead { spec, view } =
-        match shipmaster_app::read::status(Path::new(file)) {
-            Ok(read) => read,
-            Err(refusal) => return refuse("status", json, &refusal),
-        };
+    let shipmaster_app::read::QueueRead { spec, view } = match shipmaster_app::read::status(&file) {
+        Ok(read) => read,
+        Err(refusal) => return refuse("status", json, &refusal),
+    };
     let text = if json {
         serde_json::to_string_pretty(&shipmaster_app::json::status_document(&spec, &view))
             .unwrap_or_default()
@@ -462,6 +467,15 @@ fn status(args: &[String]) -> ExitCode {
     let _ = writeln!(stdout, "{text}");
     let _ = stdout.flush();
     ExitCode::SUCCESS
+}
+
+/// Item 142: the listed queue file of the working directory's project, for `status` or
+/// `pending` with no file; `None` for the usage line, `Err` once a refusal is written.
+pub(crate) fn listed_file(command: &str, json: bool) -> Result<Option<PathBuf>, ExitCode> {
+    let home = shipmaster_app::find::home_folder(std::env::var_os("HOME"));
+    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    shipmaster_app::find::queue_file(command, home.as_deref(), &cwd, &Environment::read())
+        .map_err(|refusal| refuse(command, json, &refusal))
 }
 
 fn status_usage(json: bool) -> ExitCode {
@@ -550,6 +564,12 @@ fn queue(args: &[String]) -> ExitCode {
             return ExitCode::from(1);
         }
     };
+    // Item 142: the file goes in the home list before the signal handlers and the lock; a
+    // list that cannot be written prints one line and never stops the queue.
+    let home = shipmaster_app::find::home_folder(std::env::var_os("HOME"));
+    if let Some(line) = prepared.record(home.as_deref()) {
+        say(line);
+    }
     let program = match std::env::current_exe().and_then(std::fs::canonicalize) {
         Ok(program) => program,
         Err(e) => {

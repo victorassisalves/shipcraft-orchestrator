@@ -274,6 +274,8 @@ pub(crate) trait Fixes {
     fn ci_mode(&mut self, base: &str) -> Result<CiMode, ToolError>;
     /// Item 118: the latest check runs named `name` at `head`; none without GitHub's ports.
     fn check_runs(&mut self, head: Sha, name: &str) -> Result<Vec<CheckRun>, ToolError>;
+    /// Item 136: the last attempt of an Actions run; `None` without the Actions port.
+    fn attempt(&mut self, run: u64) -> Option<Result<ActionsAttempt, ToolError>>;
     /// A round in state fix: the same-head check, the evidence, the session and its facts.
     /// `Ok` is HEAD after a good fix, whose `ok` row is written.
     fn round(
@@ -296,6 +298,14 @@ enum Stop {
     Round(Box<Round>),
     /// The replay alone reached a cap of this run (item 020): no status was read.
     Replayed(Box<Replayed>),
+    /// Item 136: every failed check is a job GitHub gave no runner: the `no runner at` line,
+    /// printed after Shipcraft's quote, and the refusal.
+    NoRunner(String, Refusal),
+    /// Item 136: read the statuses, the checks and the runs again after one poll; the run
+    /// that has not ended, if any.
+    Again(Option<u64>),
+    /// Item 136: run `shipcraft pr` again at this head, which waits for what is to come.
+    GoOn,
 }
 
 /// The replay cap (item 020): the reason whose journal count reached this run's cap.
@@ -378,8 +388,100 @@ struct Judge<'j> {
     head: Sha,
     /// Shipcraft's refusal, when `shipcraft pr` refused.
     refused: Option<&'j Refusal>,
+    /// Item 136: the wait between two reads of a run that has not ended.
+    clock: &'j dyn Clock,
+    poll: Duration,
+    /// Item 136: no `shipcraft pr` of this run judged this head yet (a resumed PR).
+    resumed: bool,
+    /// Item 136: this run went on with `shipcraft pr` at this head already.
+    continued: bool,
 }
 impl Judge<'_> {
+    /// Item 136: whether a read with nothing failed may go on with `shipcraft pr`: once a
+    /// head, on a resumed PR or after a new read.
+    fn may_go_on(&self, reads: u8) -> bool {
+        !self.continued && (self.resumed || reads > 1)
+    }
+
+    /// Item 136: the judgement of failed checks that each name an Actions run. `None` is
+    /// today's round.
+    fn runner_loss(
+        &self,
+        checks: &[CheckRun],
+        failed: &[String],
+        n: u64,
+        fixes: &mut dyn Fixes,
+        reads: u8,
+    ) -> Option<Stop> {
+        let mut order: Vec<u64> = vec![];
+        for check in checks {
+            let run = check.run()?;
+            if !order.contains(&run) {
+                order.push(run);
+            }
+        }
+        let h = self.head.as_str();
+        let (mut lost, mut running) = (vec![], None);
+        for &run in &order {
+            let mut names: Vec<&str> = vec![];
+            for check in checks.iter().filter(|c| c.run() == Some(run)) {
+                if !names.contains(&check.name()) {
+                    names.push(check.name());
+                }
+            }
+            let attempt = fixes.attempt(run)?.ok()?;
+            match no_runner(&attempt, self.head, &names) {
+                RunnerLoss::Lost(jobs) => lost.push((
+                    run,
+                    format!(
+                        "{} (run {run}, attempt {})",
+                        jobs.iter().map(|j| safe(j)).collect::<Vec<_>>().join(", "),
+                        attempt.attempt()
+                    ),
+                )),
+                RunnerLoss::Running => {
+                    running.get_or_insert(run);
+                }
+                RunnerLoss::Passed => {}
+                _ => return None,
+            }
+        }
+        if lost.len() == order.len() {
+            let jobs = lost.iter().map(|(_, j)| j.as_str()).collect::<Vec<_>>();
+            let jobs = jobs.join("; ");
+            let reruns = lost
+                .iter()
+                .map(|(run, _)| format!("gh run rerun {run} --failed"))
+                .collect::<Vec<_>>()
+                .join(" && ");
+            return Some(Stop::NoRunner(
+                format!("shipmaster: no runner at {h}: {jobs}; no fix session and no CI round"),
+                Refusal::new(
+                    "shipmaster",
+                    &format!("GitHub gave no runner to {jobs} on PR #{n}"),
+                    &format!(
+                        "GitHub ended each job above with no runner and no step, and no other job failed on its own at {h}; there is nothing in the code to fix, so shipmaster started no fix session and counted no CI round"
+                    ),
+                    &format!(
+                        "run {reruns}, wait until the rerun ends, then run shipmaster run again: once the checks are green it runs shipcraft pr for the review and goes on"
+                    ),
+                ),
+            ));
+        }
+        if reads < READS {
+            return Some(Stop::Again(running));
+        }
+        let run = running?;
+        Some(self.orq(
+            &format!("Actions run {run} has not ended at {h} on PR #{n}"),
+            &format!(
+                "{} failed, and GitHub gives the run no conclusion yet, so shipmaster cannot tell a failed test from a job with no runner; it started no fix session and counted no CI round",
+                failed.join(", ")
+            ),
+            &format!("wait until the run ends (gh run watch {run}), then run shipmaster run again"),
+        ))
+    }
+
     fn orq(&self, what: &str, why: &str, next: &str) -> Stop {
         Stop::Orq(Refusal::new("shipmaster", what, why, next))
     }
@@ -417,6 +519,7 @@ impl Judge<'_> {
         at: &StepSix<'_>,
         tracked: &mut Item,
         rows: &mut dyn Rows,
+        reads: u8,
     ) -> Result<String, Stop> {
         let (head, branch, n, url) = (self.head, self.branch, at.n, at.url);
         let h = head.as_str();
@@ -485,6 +588,10 @@ impl Judge<'_> {
             words.push(format!("{} {word}", safe(name)));
         }
         if !failed.is_empty() {
+            // Item 136: a job GitHub gave no runner is not a failure of the code.
+            if let Some(stop) = self.runner_loss(&runs, &failed, n, fixes, reads) {
+                return Err(stop);
+            }
             tracked.report(failed_ci);
             let status = CommitStatus::new(
                 &failed[0],
@@ -503,6 +610,10 @@ impl Judge<'_> {
         }
         if ci_state == Some(StatusState::Success) && words.iter().all(|w| w.ends_with(" green")) {
             return Ok(words.iter().map(|w| format!("; {w}")).collect());
+        }
+        // Item 136: nothing failed and something is to come: `shipcraft pr` waits for it.
+        if self.may_go_on(reads) {
+            return Err(Stop::GoOn);
         }
         tracked.report(failed_ci);
         let ci_word = match ci_state {
@@ -626,8 +737,44 @@ impl Judge<'_> {
             })));
         }
 
-        // 6. The statuses at the head: each one's own state is the fact (choice 5).
-        let statuses = self.hosting.statuses(&head).map_err(|e| self.port(e))?;
+        // 6. The statuses at the head: each one's own state is the fact (choice 5). Item 136:
+        // up to `READS` reads, one poll apart, while a failed check's run has not ended.
+        let (mut reads, mut mode) = (0, None);
+        let (statuses, suffix) = loop {
+            reads += 1;
+            let statuses = self.hosting.statuses(&head).map_err(|e| self.port(e))?;
+            // Item 118: the base's CI mode; in recheck mode, the named checks first.
+            let mode = match (&mode, rows.fixes()) {
+                (Some(mode), _) => mode,
+                (None, Some(fixes)) => {
+                    mode.insert(fixes.ci_mode(self.base).map_err(|e| self.port(e))?)
+                }
+                (None, None) => mode.insert(CiMode::Status),
+            };
+            let CiMode::Recheck(names) = mode else {
+                break (statuses, String::new());
+            };
+            let first = |context: &str| statuses.iter().find(|s| s.context() == context);
+            let at = StepSix {
+                statuses: &statuses,
+                ci: first("shipcraft/ci"),
+                n,
+                url: &url,
+            };
+            match self.recheck(names, &at, tracked, rows, reads) {
+                Ok(suffix) => break (statuses, suffix),
+                Err(Stop::Again(running)) => {
+                    if let Some(run) = running {
+                        progress(&RunEvent::Line(format!(
+                            "shipmaster: run {run} has not ended at {h}; reading it again in {} s",
+                            self.poll.as_secs()
+                        )));
+                    }
+                    self.clock.sleep(self.poll);
+                }
+                Err(stop) => return Err(stop),
+            }
+        };
         let first = |context: &str| statuses.iter().find(|s| s.context() == context);
         let (ci, review) = (first("shipcraft/ci"), first("shipcraft/review"));
         let round = |status: Option<&CommitStatus>, reason, record| {
@@ -643,23 +790,15 @@ impl Judge<'_> {
                 github: None,
             }))
         };
-        // Item 118: the base's CI mode; in recheck mode, the named checks first.
-        let mode = match rows.fixes() {
-            Some(fixes) => fixes.ci_mode(self.base).map_err(|e| self.port(e))?,
-            None => CiMode::Status,
-        };
-        let suffix = match mode {
-            CiMode::Recheck(names) => {
-                let at = StepSix {
-                    statuses: &statuses,
-                    ci,
-                    n,
-                    url: &url,
-                };
-                self.recheck(&names, &at, tracked, rows)?
-            }
-            _ => String::new(),
-        };
+        // Item 136: CI passed and the review is missing, or approved on a refused PR:
+        // `shipcraft pr` again, once; the pass is not reported, so a later failure counts.
+        let review_state = review.map(CommitStatus::state);
+        let go_on = self.may_go_on(reads)
+            && match review_state {
+                None => true,
+                Some(StatusState::Success) => self.refused.is_some(),
+                Some(_) => false,
+            };
 
         match ci.map(CommitStatus::state) {
             Some(StatusState::Failure) => {
@@ -703,21 +842,26 @@ impl Judge<'_> {
                 ));
             }
             Some(StatusState::Success) => {
-                tracked.report(Report::Ci {
-                    sha: head,
-                    passed: true,
-                });
+                if !go_on {
+                    tracked.report(Report::Ci {
+                        sha: head,
+                        passed: true,
+                    });
+                }
                 let description = ci.map(|s| safe(s.description())).unwrap_or_default();
                 progress(&RunEvent::Line(format!(
                     "shipmaster: ci passed at {h}: {description}{suffix}"
                 )));
+                if go_on {
+                    return Err(Stop::GoOn);
+                }
             }
             Some(StatusState::Pending) | None => {
                 return Err(self.no_result(n, "shipcraft/ci", ci));
             }
         }
 
-        match review.map(CommitStatus::state) {
+        match review_state {
             Some(StatusState::Failure) => {
                 tracked.report(Report::Review {
                     sha: head,
@@ -892,7 +1036,7 @@ impl PrStage<'_> {
         progress: &mut dyn FnMut(&RunEvent),
     ) -> Result<PrDone, Refusal> {
         let head = self.head()?;
-        self.pr_steps(title, body, head, tracked, rows, progress)
+        self.pr_steps(title, body, head, false, tracked, rows, progress)
     }
 
     /// Step 2: the commit the green fact names.
@@ -934,17 +1078,21 @@ impl PrStage<'_> {
             branch: self.branch,
             head,
             refused: None,
+            clock: self.ports.clock,
+            poll: self.poll,
+            resumed: true,
+            continued: false,
         };
         let found = match self.ports.hosting.pull_request(self.branch) {
             Ok(found) => found,
             Err(error) => return Err(stopped(judge.port(error))),
         };
         let Some(pr) = found else {
-            return self.pr_steps(title, body, head, tracked, rows, progress);
+            return self.pr_steps(title, body, head, false, tracked, rows, progress);
         };
         // Item 015 choice 13: the PR still at the head the fix judged; the fix is not pushed.
         if pr.state() == PrState::Open && fixed == Some(pr.head()) {
-            return self.pr_steps(title, body, head, tracked, rows, progress);
+            return self.pr_steps(title, body, head, false, tracked, rows, progress);
         }
         if let Some(done) = merged_at(&pr, head) {
             done.announce(self.id, progress);
@@ -958,7 +1106,15 @@ impl PrStage<'_> {
                 Err(Stop::Round(round)) => {
                     self.round(&round, tracked, rows, progress)?;
                     let head = self.head()?;
-                    return self.pr_steps(title, body, head, tracked, rows, progress);
+                    return self.pr_steps(title, body, head, false, tracked, rows, progress);
+                }
+                // Item 136: what is to come, `shipcraft pr` waits for, once at this head.
+                Err(Stop::GoOn) => {
+                    return self.pr_steps(title, body, head, true, tracked, rows, progress);
+                }
+                Err(Stop::NoRunner(line, refusal)) => {
+                    progress(&RunEvent::Line(line));
+                    return Err(refusal);
                 }
                 Err(Stop::Replayed(replayed)) => {
                     return Err(self.replayed(&replayed, rows, progress));
@@ -970,18 +1126,21 @@ impl PrStage<'_> {
     }
 
     /// Steps 3 to 7 at `head`: `shipcraft pr`, the facts and the wait. After a good fix
-    /// (item 015), steps 2 to 7 again at the new HEAD.
+    /// (item 015), steps 2 to 7 again at the new HEAD. `continued`: this run went on with
+    /// `shipcraft pr` at `head` already (item 136).
+    #[allow(clippy::too_many_arguments)]
     fn pr_steps(
         &self,
         title: &str,
         body: &str,
         head: Sha,
+        continued: bool,
         tracked: &mut Item,
         rows: &mut dyn Rows,
         progress: &mut dyn FnMut(&RunEvent),
     ) -> Result<PrDone, Refusal> {
         let (ports, branch) = (self.ports, self.branch);
-        let mut head = head;
+        let (mut head, mut continued) = (head, continued);
         loop {
             // 3. `shipcraft pr`, with orq's title and body.
             progress(&RunEvent::PrStarted {
@@ -1010,6 +1169,10 @@ impl PrStage<'_> {
                 branch,
                 head,
                 refused: refused.as_ref(),
+                clock: ports.clock,
+                poll: self.poll,
+                resumed: false,
+                continued,
             };
             let stop = match judge.judge(tracked, rows, progress) {
                 Ok(pr) => return self.wait(pr, head, tracked, rows, progress),
@@ -1026,7 +1189,25 @@ impl PrStage<'_> {
                 }
             };
             match stop {
+                // Item 136: a `shipcraft pr` this run went on with is quoted when it refuses.
+                Stop::Shipcraft(refusal) if continued => {
+                    quote(progress);
+                    return Err(refusal);
+                }
                 Stop::Shipcraft(refusal) | Stop::Hosting(refusal) => return Err(refusal),
+                Stop::NoRunner(line, refusal) => {
+                    quote(progress);
+                    progress(&RunEvent::Line(line));
+                    return Err(refusal);
+                }
+                Stop::GoOn => {
+                    quote(progress);
+                    continued = true;
+                }
+                stop @ Stop::Again(_) => {
+                    quote(progress);
+                    return Err(stopped(stop));
+                }
                 Stop::Orq(refusal) => {
                     quote(progress);
                     return Err(refusal);
@@ -1041,6 +1222,7 @@ impl PrStage<'_> {
                     self.round(&round, tracked, rows, progress)?;
                     // 2. HEAD again, after the fix.
                     head = self.head()?;
+                    continued = false;
                 }
             }
         }
@@ -1256,8 +1438,19 @@ fn stopped(stop: Stop) -> Refusal {
             "shipmaster acts on a CI failure or a Blocking review only through its fix hook",
             &pr_next(""),
         ),
+        Stop::NoRunner(_, refusal) => refusal,
+        // `found` reads again itself, and its callers go on with `shipcraft pr`.
+        Stop::Again(_) | Stop::GoOn => Refusal::new(
+            "shipmaster",
+            "shipmaster did not go on with shipcraft pr",
+            "shipmaster goes on with shipcraft pr only through its PR stage",
+            &pr_next(""),
+        ),
     }
 }
+
+/// Item 136: how many reads of a run that has not ended, at most.
+const READS: u8 = 3;
 
 /// How many failed reads in a row end the wait.
 const FAILED_READS: u32 = 5;

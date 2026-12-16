@@ -13,6 +13,8 @@
     reason = "product code returns an error and never panics; tests may (item 075)"
 )]
 
+pub mod mask;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Lane {
     Behavior,
@@ -589,6 +591,8 @@ pub enum LockCheck {
     StaysOpen { lock: String },
     /// `shipcraft: no open lock; commit allowed.`
     NoOpenLock,
+    /// Item 139 RED stub: masked runner output from a check that leaves its lock open.
+    StillFails { lock: String, output: Vec<String> },
 }
 
 /// Port: `shipcraft check` with no argument (item 048): the subcommand, not
@@ -2701,7 +2705,7 @@ impl GreenFacts<'_> {
                 Ok(LockCheck::Closes { lock }) => {
                     format!("all locked cases pass; lock {lock} closes in this commit")
                 }
-                Ok(LockCheck::StaysOpen { lock }) => {
+                Ok(LockCheck::StaysOpen { lock } | LockCheck::StillFails { lock, .. }) => {
                     format!("locked cases still fail; lock {lock} stays open")
                 }
                 Ok(LockCheck::NoOpenLock) => "no open lock; commit allowed".to_owned(),

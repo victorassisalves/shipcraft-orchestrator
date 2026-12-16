@@ -297,6 +297,10 @@ fn entry_json(entry: &PendingEntry) -> Value {
             "url": url,
         })),
         "refusal": entry.refusal(),
+        "merged": entry.merged().map_or(Value::Null, |merged| json!({
+            "lock": merged.lock(),
+            "pr": merged.pr(),
+        })),
         "decisions": entry.decisions().iter().map(|decision| json!({
             "label": decision.label(),
             "text": decision.text(),

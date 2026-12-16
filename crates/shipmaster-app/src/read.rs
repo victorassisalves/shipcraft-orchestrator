@@ -13,13 +13,14 @@ use shipmaster_adapter_journal::{
 use shipmaster_adapter_shipcraft::ShipcraftCli;
 use shipmaster_core::{
     ItemLockList, Numbers, PendingAnswer, PendingAnswerStore, PendingChoice, PendingView,
-    ProjectView, QueueEntry, QueueSource, QueueSpec, Refusal, SlotKind, SlotProbe, SlotState,
-    StatusPorts, StatusView, Timestamp, WallClock, gather_project, gather_unlisted, pending_answer,
-    pending_answer_store_refusal, pending_answered_text, pending_view, status_view,
+    ProjectView, QueueEntry, QueueSource, QueueSpec, Refusal, ShipcraftReport, SlotKind, SlotProbe,
+    SlotState, StatusPorts, StatusView, Timestamp, WallClock, gather_project, gather_unlisted,
+    pending_answer, pending_answer_store_refusal, pending_answered_text, pending_view, status_view,
     status_view_locks_unlisted,
 };
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 /// A queue file read: its spec and its view (item 028).
 #[derive(Debug, Clone, PartialEq)]
@@ -55,8 +56,29 @@ pub fn status(file: &Path) -> Result<QueueRead, Refusal> {
 pub fn pending(file: &Path, program: &Path) -> Result<PendingView, Refusal> {
     let spec = read_queue(file)?;
     let view = queue_view(&spec);
-    Ok(pending_view(&spec, &view, &EvidenceFiles, program))
+    let mut pending = pending_view(&spec, &view, &EvidenceFiles, program);
+    // Item 138: one `shipcraft report --json` per project with an entry to look up; any
+    // answer but a report is dropped, and the entries stay as they are.
+    for project in pending.merge_projects(&view) {
+        let Some(path) = view
+            .projects()
+            .iter()
+            .find(|pv| pv.name() == project)
+            .map(ProjectView::path)
+        else {
+            continue;
+        };
+        let shipcraft =
+            ShipcraftCli::new(path).with_deadlines(MERGE_READ_DEADLINE, MERGE_READ_DEADLINE);
+        if let Ok(Some(read)) = shipcraft.delivery() {
+            pending = pending.with_merges(&view, &project, &read, program);
+        }
+    }
+    Ok(pending)
 }
+
+/// Item 138, choice 6: how long `pending` waits for one `shipcraft report --json`.
+const MERGE_READ_DEADLINE: Duration = Duration::from_secs(10);
 
 /// `orq answer <file> <id> retry|hold` (items 069 and 082): refused in an agent session;
 /// otherwise appends the answer under the answers' lock.

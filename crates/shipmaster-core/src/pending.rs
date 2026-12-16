@@ -243,6 +243,8 @@ pub struct PendingEntry {
     answer: Option<PendingAnswer>,
     /// Item 069: the `at` of the item's last journal row.
     at_row: Option<Timestamp>,
+    /// Item 138: the merge of the item's last lock, by Shipcraft's record.
+    merged: Option<PendingMerge>,
 }
 impl PendingEntry {
     /// Item 082: the choices `orq answer` takes for this entry, in the order Retry, Hold.
@@ -290,6 +292,7 @@ impl PendingEntry {
             decisions: Vec::new(),
             answer: None,
             at_row: None,
+            merged: None,
         }
     }
     pub fn id(&self) -> &str {
@@ -582,6 +585,7 @@ pub fn pending_view(
             decisions,
             answer,
             at_row: last.map(row_at),
+            merged: None,
         });
     }
     for pv in view.projects() {
@@ -700,6 +704,12 @@ impl fmt::Display for PendingView {
                     )?;
                 } else {
                     writeln!(f, "  run: {}", command.text())?;
+                }
+            }
+            if let Some(merged) = &entry.merged {
+                match merged.pr {
+                    Some(n) => writeln!(f, "  merged: PR #{n}, lock {}", shown(&merged.lock))?,
+                    None => writeln!(f, "  merged: lock {}", shown(&merged.lock))?,
                 }
             }
             if let Some((n, url)) = &entry.pr {
@@ -1031,4 +1041,116 @@ pub fn pending_waits(spec: &QueueSpec, view: &StatusView) -> Vec<PendingWait> {
         .iter()
         .map(|entry| PendingWait::new(entry.id(), entry.action(), entry.held()))
         .collect()
+}
+
+/// Item 138: a waiting item's last lock, merged by Shipcraft's record on this machine.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingMerge {
+    lock: String,
+    pr: Option<u64>,
+}
+impl PendingMerge {
+    pub fn lock(&self) -> &str {
+        &self.lock
+    }
+    pub fn pr(&self) -> Option<u64> {
+        self.pr
+    }
+}
+impl PendingEntry {
+    /// Item 138: the merge `shipcraft report` shows for the item's last lock.
+    pub fn merged(&self) -> Option<&PendingMerge> {
+        self.merged.as_ref()
+    }
+}
+
+/// Item 138: the item status of an entry that is looked up for a merge, with its last lock.
+fn merge_lookup<'v>(
+    entry: &PendingEntry,
+    status: &'v StatusView,
+) -> Option<(&'v ItemStatus, String)> {
+    if !matches!(entry.reason.as_str(), "refused" | "failed" | "ok_end") {
+        return None;
+    }
+    let item = entry.item.as_deref()?;
+    let is = status
+        .projects()
+        .iter()
+        .find(|pv| pv.name() == entry.project)?
+        .items()
+        .iter()
+        .find(|is| is.id() == item)?;
+    let at = entry.at_row.unwrap_or(Timestamp::from_unix_millis(0));
+    let lock = crate::close::last_lock(Some(is), at)?;
+    Some((is, lock))
+}
+
+const MERGED_CHECKED_OUT: &str = "the item is still checked out: check that checkout for unmerged work, remove the worktree yourself, or switch the project checkout back to main, then run the command, which closes the item on that record and refuses until then; do not run the item again, since that can start a new session";
+const MERGED_FREE: &str = "run the command, which closes the item on that record; do not run the item again, since with no worktree it can start over with a new RED";
+
+impl PendingView {
+    /// The projects with an entry to look up, each once, in the order of the entries.
+    pub fn merge_projects(&self, status: &StatusView) -> Vec<String> {
+        let mut projects: Vec<String> = Vec::new();
+        for entry in &self.entries {
+            if merge_lookup(entry, status).is_some() && !projects.contains(&entry.project) {
+                projects.push(entry.project.clone());
+            }
+        }
+        projects
+    }
+    /// The view with what `read` says of the entries of `project`. `program`: as in `pending_view`.
+    pub fn with_merges(
+        mut self,
+        status: &StatusView,
+        project: &str,
+        read: &DeliveryRead,
+        program: &Path,
+    ) -> PendingView {
+        let file = self.file.display().to_string();
+        let program = program.display().to_string();
+        for entry in self.entries.iter_mut().filter(|e| e.project == project) {
+            let Some((is, lock)) = merge_lookup(entry, status) else {
+                continue;
+            };
+            let merged = read
+                .locks()
+                .iter()
+                .any(|line| line.lock() == lock && line.state() == "merged");
+            if !merged {
+                continue;
+            }
+            let pr = read
+                .prs()
+                .iter()
+                .find(|pr| pr.locks().contains(&lock))
+                .map(|pr| pr.pr());
+            entry.merged = Some(PendingMerge { lock, pr });
+            // Choice 8: a held entry gains only `merged`.
+            if entry.held() {
+                continue;
+            }
+            let item = entry.item.clone().unwrap_or_default();
+            let shown_pr = pr.map_or("its PR".to_owned(), |n| format!("PR #{n}"));
+            let checked_out = is.worktree().is_some() || is.old_layout() || is.checked_out();
+            let rest = if checked_out {
+                MERGED_CHECKED_OUT
+            } else {
+                MERGED_FREE
+            };
+            entry.action = "close";
+            entry.next = format!(
+                "{shown_pr} is already merged, by Shipcraft's record on this machine; {rest}"
+            );
+            entry.command = Some(PendingCommand::new(&[
+                &program,
+                "close",
+                &file,
+                project,
+                &item,
+                "--from-report",
+            ]));
+        }
+        self
+    }
 }

@@ -420,6 +420,22 @@ fn a_merged_item_still_checked_out_is_closed_after_its_checkout() {
                 }
             }
             let (status, before) = pending(&f, &["901"]);
+            // A branch elsewhere is not the item's own worktree: step 5 marks ok_end done.
+            if layout == "elsewhere" && result == EndOk {
+                assert!(before.entries().is_empty());
+                for project in ["p2", "p1"] {
+                    assert_eq!(
+                        before.clone().with_merges(
+                            &status,
+                            project,
+                            &merged_read(),
+                            Path::new(PROGRAM)
+                        ),
+                        before
+                    );
+                }
+                continue;
+            }
             assert_eq!(before.entries().len(), 1, "{layout} {reason}");
             // The old-layout rule precedes ok_end and is not looked up for merges.
             let old_ok_end = layout == "old" && result == EndOk;

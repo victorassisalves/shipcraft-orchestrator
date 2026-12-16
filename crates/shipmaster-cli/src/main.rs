@@ -1,6 +1,6 @@
 //! `orq`: the command line entry point (ADR-004). `main` decodes argv and dispatches
 //! `--version`, `run`, `report`, `status`, `queue`, `pending` (in `pending.rs`),
-//! `answer` (in `answer.rs`), `watch` (in `watch.rs`) and `close` (in `close.rs`); anything else prints the usage line and exits 2.
+//! `answer` (in `answer.rs`), `watch` (in `watch.rs`), `close` (in `close.rs`) and `wait`; anything else prints the usage line and exits 2.
 //!
 //! It reads argv, calls `shipmaster-app`'s use cases, prints their results and picks the exit code
 //! (ADR-012; items 080 and 093 to 097); of this workspace's crates it depends only on
@@ -65,6 +65,8 @@ const STATUS_USAGE: &str = "shipmaster: usage: shipmaster status <file> [--json]
 const QUEUE_USAGE: &str = "shipmaster: usage: shipmaster queue <file> [--once]";
 /// `shipmaster start`'s own usage line (item 143).
 const START_USAGE: &str = "shipmaster: usage: shipmaster start <file>";
+/// `shipmaster wait`'s own usage line (item 144).
+const WAIT_USAGE: &str = "shipmaster: usage: shipmaster wait [<file>] <project> <id> [--after-merge] [--timeout=<minutes>]";
 
 /// The signals that interrupt `orq run` (item 008 choice 1).
 #[cfg(unix)]
@@ -428,6 +430,7 @@ fn main() -> ExitCode {
         Some("answer") => answer::answer(&args[1..]),
         Some("watch") => watch::watch(&args[1..]),
         Some("close") => close::close(&args[1..]),
+        Some("wait") => wait(&args[1..]),
         _ => usage(),
     }
 }
@@ -639,6 +642,58 @@ fn start(args: &[String]) -> ExitCode {
             ExitCode::from(1)
         }
     }
+}
+
+/// `shipmaster wait [<file>] <project> <id> [--after-merge] [--timeout=<minutes>]` (item
+/// 144): reads what `status` reads every 5 s until the item needs someone; prints two lines
+/// and exits 0, 10, 11, 12 or 20. Installs no signal handler.
+fn wait(args: &[String]) -> ExitCode {
+    let (mut after_merge, mut timeout) = (None, None);
+    let mut positional = Vec::new();
+    for arg in args {
+        let flag = if arg == "--after-merge" {
+            once(&mut after_merge, Some(true))
+        } else if let Some(value) = arg.strip_prefix("--timeout=") {
+            let minutes = Some(value)
+                .filter(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()))
+                .and_then(|v| v.parse::<u32>().ok())
+                .filter(|n| (1..=1440).contains(n));
+            once(&mut timeout, minutes)
+        } else if arg.starts_with('-') {
+            Err(())
+        } else {
+            positional.push(arg.as_str());
+            Ok(())
+        };
+        if flag.is_err() {
+            return wait_usage();
+        }
+    }
+    let (file, typed, project, item) = match positional[..] {
+        [file, project, item] => (PathBuf::from(file), true, project, item),
+        [project, item] => match listed_file("wait", false) {
+            Ok(Some(file)) => (file, false, project, item),
+            Ok(None) => return wait_usage(),
+            Err(code) => return code,
+        },
+        _ => return wait_usage(),
+    };
+    if !is_item_id(item) {
+        return wait_usage();
+    }
+    let minutes = timeout.unwrap_or(60);
+    match shipmaster_app::wait::wait(&file, typed, project, item, after_merge.is_some(), minutes) {
+        Ok(waited) => {
+            show(&waited.text);
+            ExitCode::from(waited.end.exit_code())
+        }
+        Err(refusal) => refuse("wait", false, &refusal),
+    }
+}
+
+pub(crate) fn wait_usage() -> ExitCode {
+    say(WAIT_USAGE);
+    ExitCode::from(2)
 }
 
 pub(crate) fn start_usage() -> ExitCode {

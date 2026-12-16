@@ -30,3 +30,12 @@
 - Before a RED, GREEN or fix session ends, run `cargo fmt` and `cargo clippy --workspace --all-targets --locked -- -D warnings`, and fix what they report in the files you add or change. GitHub's `lint` job runs both on every PR, and `shipcraft ci` does not.
 - A RED runs them before `shipcraft red`, so the locked tests are already formatted. A stub's unused argument takes a leading `_`.
 - The GREEN makes one commit: the hook closes the lock on it, and `shipmaster run` refuses a branch with commits after the lock closed.
+
+## This repository: items go through Shipmaster (required)
+- This section is for the session the user talks to. It does not apply to a session that is told it is the RED, the GREEN or a fix, or that has `SHIPMASTER_SESSION` set: that one does its phase as the block above says, and never runs `shipmaster run`, `queue`, `answer` or `close`.
+- A behavior change is an item: its contract goes in `docs/items/item-<id>-<slug>.md`, on `main` before its RED, and then Shipmaster runs it. Do not start its RED or GREEN yourself, with a subagent or with `codex exec`, unless Shipmaster stopped the item and its refusal asks for it.
+- To run an item, the user's queue file lists it in `now` as `"<project> <id>"`, and `shipmaster queue <file>` starts it. Ask the user for the queue file's path when you do not know it, and before you change anything else in it.
+- Read `shipmaster status <file>` and `shipmaster pending <file>` before you start anything: one queue at a time works on a queue file, and another session may be running it.
+- Shipmaster never merges. Merge with `shipcraft merge <pr>` once every check is green and the user allows it. A run that still waits for the merge records it. If none does, start `shipmaster run` for the item again with the same flags, or the item stays open in the queue.
+- When a run stops, follow the `Next:` line of its refusal. If the command is missing (`shipmaster --version` fails), tell the user instead of doing the item by hand.
+- Mechanical changes (text, config, docs, a rename) do not need an item: commit them on a branch and open the PR with `shipcraft pr`.

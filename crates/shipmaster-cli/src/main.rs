@@ -669,20 +669,32 @@ fn wait(args: &[String]) -> ExitCode {
             return wait_usage();
         }
     }
-    let (file, typed, project, item) = match positional[..] {
-        [file, project, item] => (PathBuf::from(file), true, project, item),
-        [project, item] => match listed_file("wait", false) {
-            Ok(Some(file)) => (file, false, project, item),
-            Ok(None) => return wait_usage(),
-            Err(code) => return code,
-        },
+    let (typed, project, item) = match positional[..] {
+        [file, project, item] => (Some(file), project, item),
+        [project, item] => (None, project, item),
         _ => return wait_usage(),
     };
+    // Before the list is read: a bad id is a usage error whatever the list holds.
     if !is_item_id(item) {
         return wait_usage();
     }
+    let file = match typed {
+        Some(file) => PathBuf::from(file),
+        None => match listed_file("wait", false) {
+            Ok(Some(file)) => file,
+            Ok(None) => return wait_usage(),
+            Err(code) => return code,
+        },
+    };
     let minutes = timeout.unwrap_or(60);
-    match shipmaster_app::wait::wait(&file, typed, project, item, after_merge.is_some(), minutes) {
+    match shipmaster_app::wait::wait(
+        &file,
+        typed.is_some(),
+        project,
+        item,
+        after_merge.is_some(),
+        minutes,
+    ) {
         Ok(waited) => {
             show(&waited.text);
             ExitCode::from(waited.end.exit_code())

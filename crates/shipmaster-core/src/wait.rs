@@ -1,5 +1,6 @@
 //! Item 144: `shipmaster wait`, which follows one item until it needs someone. One fixed
 //! table says when to return; time is counted, not read from the clock.
+use crate::resume::clean;
 use crate::{
     Clock, ItemLockState, ItemStatus, PendingCommand, ProjectView, Refusal, StatusEntry,
     StatusView, WallClock, pending_shell_quote,
@@ -258,7 +259,7 @@ impl Texts<'_> {
     fn status(&self) -> &str {
         self.seen.entry.map_or("", StatusEntry::text)
     }
-    /// The two lines, the sleep clause last on the first, control characters dropped.
+    /// The two lines, the sleep clause last on the first, control characters but a tab dropped.
     fn waited(&self, end: WaitEnd, first: String, next: &str) -> Waited {
         let mut first = first;
         if self.slept > TURN_MAX {
@@ -267,7 +268,6 @@ impl Texts<'_> {
                 self.slept / 60_000
             ));
         }
-        let clean = |line: &str| -> String { line.chars().filter(|c| !c.is_control()).collect() };
         Waited {
             end,
             text: format!("{}\n{}", clean(&first), clean(&format!("Next: {next}"))),

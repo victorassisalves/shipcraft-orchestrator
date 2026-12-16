@@ -21,6 +21,8 @@ use std::process::{Command, Output};
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
+mod check_output;
+
 const CONFIG: &str = ".shipcraft.toml";
 const STATUS: &str = "shipcraft status";
 
@@ -1070,6 +1072,7 @@ fn lock_check(stdout: &str) -> Option<shipmaster_core::LockCheck> {
 
 /// Item 048: `shipcraft check` (the subcommand) in the project, stdin closed, no session
 /// marker; the verdict is its standard output's line, since it exits 0 on every verdict.
+/// Item 139: with "stays open", the end of its stderr, masked; every error's text, masked.
 impl shipmaster_core::ShipcraftCheck for ShipcraftCli {
     fn check(&self) -> Result<shipmaster_core::LockCheck, ToolError> {
         if !self.project.is_dir() {
@@ -1079,36 +1082,48 @@ impl shipmaster_core::ShipcraftCheck for ShipcraftCli {
             )));
         }
         self.gate(CHECK)?;
-        let output = self.output(
-            Command::new(&self.program)
-                .arg("check")
-                .current_dir(&self.project),
-            CHECK,
-            true,
-        )?;
+        let output = self
+            .output(
+                Command::new(&self.program)
+                    .arg("check")
+                    .current_dir(&self.project),
+                CHECK,
+                true,
+            )
+            .map_err(|error| match error {
+                ToolError::TimedOut { what, detail } => ToolError::TimedOut {
+                    what,
+                    detail: check_output::masked(&detail),
+                },
+                other => other,
+            })?;
         let stdout = String::from_utf8_lossy(&output.stdout);
         let stderr = String::from_utf8_lossy(&output.stderr);
         match output.status.code() {
-            Some(0) => lock_check(&stdout).ok_or_else(|| {
-                check_failed(format!(
+            Some(0) => match lock_check(&stdout) {
+                Some(shipmaster_core::LockCheck::StaysOpen { lock }) => {
+                    Ok(check_output::stays_open(lock, &output.stderr))
+                }
+                Some(verdict) => Ok(verdict),
+                None => Err(check_failed(format!(
                     "exited with 0 without a lock line; stdout: {}",
-                    stdout.trim()
-                ))
-            }),
-            Some(1) => match refusal(&stderr) {
+                    check_output::masked(&stdout).trim()
+                ))),
+            },
+            Some(1) => match refusal(&check_output::masked_lines(&stderr)) {
                 Some(refusal) => Err(ToolError::Refused(refusal)),
                 None => Err(check_failed(format!(
                     "exited with 1 without a refusal; stderr: {}",
-                    stderr.trim()
+                    check_output::masked(&stderr).trim()
                 ))),
             },
             Some(code) => Err(check_failed(format!(
                 "exited with {code}; stderr: {}",
-                stderr.trim_end()
+                check_output::masked(&stderr).trim_end()
             ))),
             None => Err(check_failed(format!(
                 "ended by a signal; stderr: {}",
-                stderr.trim_end()
+                check_output::masked(&stderr).trim_end()
             ))),
         }
     }

@@ -591,7 +591,8 @@ pub enum LockCheck {
     StaysOpen { lock: String },
     /// `shipcraft: no open lock; commit allowed.`
     NoOpenLock,
-    /// Item 139 RED stub: masked runner output from a check that leaves its lock open.
+    /// Item 139: as `StaysOpen`, with the end of what the check printed, already masked: 1 to
+    /// 168 lines, at most 41 and a label for each of at most 4 suites.
     StillFails { lock: String, output: Vec<String> },
 }
 
@@ -2705,8 +2706,20 @@ impl GreenFacts<'_> {
                 Ok(LockCheck::Closes { lock }) => {
                     format!("all locked cases pass; lock {lock} closes in this commit")
                 }
-                Ok(LockCheck::StaysOpen { lock } | LockCheck::StillFails { lock, .. }) => {
+                Ok(LockCheck::StaysOpen { lock }) => {
                     format!("locked cases still fail; lock {lock} stays open")
+                }
+                // Item 139: the end of what the check printed, already masked, on stdout.
+                Ok(LockCheck::StillFails { lock, output }) => {
+                    progress(&RunEvent::Line(
+                        "shipmaster: outside the session, shipcraft check printed:".to_owned(),
+                    ));
+                    for line in &output {
+                        progress(&RunEvent::Line(shown_line(line)));
+                    }
+                    format!(
+                        "locked cases still fail; lock {lock} stays open; the run's lines above show the end of what it printed"
+                    )
                 }
                 Ok(LockCheck::NoOpenLock) => "no open lock; commit allowed".to_owned(),
                 Err(e) => {

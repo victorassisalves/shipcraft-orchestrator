@@ -348,6 +348,15 @@ impl GitCli {
 }
 
 impl VcsRead for GitCli {
+    /// Item 141: the path `git worktree list` gives for the checkout of `branch`.
+    fn checkout_of(&self, branch: &str) -> Result<Option<PathBuf>, ToolError> {
+        let entries = shipmaster_core::Worktrees::list(self)?;
+        Ok(entries
+            .into_iter()
+            .find(|entry| entry.branch() == Some(branch))
+            .map(|entry| entry.path().to_path_buf()))
+    }
+
     fn root(&self) -> Result<PathBuf, ToolError> {
         const WHAT: &str = "git rev-parse";
         let output = self.run(WHAT, &["rev-parse", "--show-toplevel"])?;

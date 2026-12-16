@@ -12,11 +12,12 @@ use shipmaster_adapter_journal::{
 };
 use shipmaster_adapter_shipcraft::ShipcraftCli;
 use shipmaster_core::{
-    ItemLockList, Numbers, PendingAnswer, PendingAnswerStore, PendingChoice, PendingView,
-    ProjectView, QueueEntry, QueueSource, QueueSpec, Refusal, ShipcraftReport, SlotKind, SlotProbe,
-    SlotState, StatusPorts, StatusView, Timestamp, WallClock, gather_project, gather_unlisted,
-    pending_answer, pending_answer_store_refusal, pending_answered_text, pending_view, status_view,
-    status_view_locks_unlisted,
+    BASE_BRANCH, BranchFacts, BranchFiles, ItemLockList, Lane, Numbers, PendingAnswer,
+    PendingAnswerStore, PendingChoice, PendingView, ProjectView, QueueEntry, QueueSource,
+    QueueSpec, Refusal, RepairRead, Sha, ShipcraftReport, SlotKind, SlotProbe, SlotState,
+    StatusPorts, StatusView, Timestamp, VcsHistory, VcsRead, WallClock, gather_project,
+    gather_unlisted, is_lock_path, pending_answer, pending_answer_store_refusal,
+    pending_answered_text, pending_view, status_view, status_view_locks_unlisted,
 };
 use std::path::Path;
 use std::sync::Arc;
@@ -74,7 +75,47 @@ pub fn pending(file: &Path, program: &Path) -> Result<PendingView, Refusal> {
             pending = pending.with_merges(&view, &project, &read, program);
         }
     }
+    // Item 141: the committed facts of each wrong-test entry's checkout; a read that fails
+    // leaves the entry as it is.
+    for (id, folder) in pending.repair_checkouts(&view) {
+        if let Some(read) = repair_read(&folder) {
+            pending = pending.with_repair(&spec, &view, &id, &read, program);
+        }
+    }
     Ok(pending)
+}
+
+/// Item 141: what `pending` reads in `folder` with git alone: the branch, the head, the paths
+/// its last commit changed and, when that commit changed a lock, the paths changed since the
+/// base and the `state` of each lock among them, from the branch's last commit. Never the
+/// working tree; `None` when a read fails.
+fn repair_read(folder: &Path) -> Option<RepairRead> {
+    let git = GitCli::new(folder);
+    let branch = git.current_branch().ok()?;
+    let head = Sha::parse(&git.head().ok()?)?;
+    let head_changed = git.changed_by_head().ok()?;
+    if !head_changed.iter().any(|path| is_lock_path(path)) {
+        return None;
+    }
+    let committed = git.changed_since(BASE_BRANCH).ok()?;
+    let mut in_head: Vec<&str> = Vec::new();
+    let mut open: Vec<&str> = Vec::new();
+    for lock in committed.iter().filter(|path| is_lock_path(path)) {
+        let text = git.file_at(&branch, lock).ok()?;
+        let value: serde_json::Value = serde_json::from_str(&text).ok()?;
+        in_head.push(lock);
+        if value.get("state").and_then(serde_json::Value::as_str) == Some("open") {
+            open.push(lock);
+        }
+    }
+    let committed: Vec<&str> = committed.iter().map(String::as_str).collect();
+    let head_changed: Vec<&str> = head_changed.iter().map(String::as_str).collect();
+    let facts = BranchFacts::new(Lane::Behavior)
+        .with_committed(&committed)
+        .with_open_locks(&open)
+        .with_in_head(&in_head)
+        .with_head_changed(&head_changed);
+    Some(RepairRead::new(&branch, head, facts))
 }
 
 /// Item 138, choice 6: how long `pending` waits for one `shipcraft report --json`.

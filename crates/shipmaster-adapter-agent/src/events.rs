@@ -19,8 +19,18 @@ pub const SUMMARY_CHARS: usize = 300;
 pub const TEXT_CHARS: usize = 2_000;
 /// Item 116: how many session files an item keeps.
 pub const KEPT_SESSIONS: usize = 3;
-/// Item 116: what stands in place of a masked secret.
-pub const MASK: &str = "[masked]";
+/// Item 116: what stands in place of a masked secret; item 139: the core's (choice 8).
+pub const MASK: &str = shipmaster_core::mask::MASK;
+
+/// Item 116: `text` with every secret replaced by [`MASK`]; item 139: the core's mask.
+pub fn mask(text: &str, secrets: &[String]) -> String {
+    shipmaster_core::mask::mask(text, secrets)
+}
+
+/// Whether `name` holds a secret word, ignoring case (the core's rule).
+pub(crate) fn secret_name(name: &str) -> bool {
+    shipmaster_core::mask::secret_name(name)
+}
 
 /// Item 122: how long a session file is kept after it was last written (7 days).
 pub const EVENTS_MAX_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
@@ -79,147 +89,12 @@ pub fn clean(folder: &Path, done: &[String], now: SystemTime) {
     }
 }
 
-/// The words that make a variable's value, or the value after a name, a secret (choice 10).
-const SECRET_WORDS: &str = "KEY TOKEN SECRET PASSWORD PASSWD CREDENTIAL AUTH";
-/// The prefixes of a token-like run of at least 16 characters (choice 10, rule 3).
-const TOKEN_PREFIXES: &str =
-    "sk- ghp_ gho_ ghu_ ghs_ ghr_ github_pat_ glpat- xoxb- xoxp- xoxa- xoxs- AKIA AIza";
 /// Every events file and its `.tmp` are opened private, never through a link, never waiting.
 const FLAGS: OpenFlags = OpenFlags {
     private: true,
     no_follow: true,
     non_blocking: true,
 };
-
-/// Whether `name` holds a secret word, ignoring case.
-pub(crate) fn secret_name(name: &str) -> bool {
-    let upper = name.to_ascii_uppercase();
-    SECRET_WORDS.split(' ').any(|word| upper.contains(word))
-}
-
-fn run_byte(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-'
-}
-
-/// Item 116: `text` with every secret replaced by [`MASK`] (choice 10).
-pub fn mask(text: &str, secrets: &[String]) -> String {
-    let mut secrets: Vec<&String> = secrets.iter().filter(|s| s.chars().count() >= 8).collect();
-    secrets.sort_by_key(|secret| std::cmp::Reverse(secret.len()));
-    let mut out = text.to_owned();
-    for secret in secrets {
-        out = out.replace(secret.as_str(), MASK);
-    }
-    if out.contains("PRIVATE KEY")
-        && let Some(at) = out.find("-----BEGIN")
-    {
-        out.replace_range(at.., MASK);
-    }
-    mask_values(&mask_tokens(&out))
-}
-
-/// The end of the run of `A-Z a-z 0-9 _ -` starting at `from`.
-fn run_end(bytes: &[u8], from: usize) -> usize {
-    bytes[from..]
-        .iter()
-        .position(|byte| !run_byte(*byte))
-        .map_or(bytes.len(), |n| from + n)
-}
-
-/// Rule 3: token-like runs.
-fn mask_tokens(text: &str) -> String {
-    let bytes = text.as_bytes();
-    let (mut out, mut at, mut copied) = (String::with_capacity(text.len()), 0, 0);
-    while at < bytes.len() {
-        if !run_byte(bytes[at]) {
-            at += 1;
-            continue;
-        }
-        let end = run_end(bytes, at);
-        let run = &text[at..end];
-        let mixed = run.len() >= 32
-            && run.bytes().any(|b| b.is_ascii_uppercase())
-            && run.bytes().any(|b| b.is_ascii_lowercase())
-            && run.bytes().any(|b| b.is_ascii_digit());
-        if mixed || (run.len() >= 16 && TOKEN_PREFIXES.split(' ').any(|p| run.starts_with(p))) {
-            out.push_str(&text[copied..at]);
-            out.push_str(MASK);
-            copied = end;
-        }
-        at = end;
-    }
-    out.push_str(&text[copied..]);
-    out
-}
-
-/// Rule 4: the value after `Bearer ` or after a name holding a secret word and `=` or `:`.
-fn mask_values(text: &str) -> String {
-    let bytes = text.as_bytes();
-    let stop = |b: &u8| b.is_ascii_whitespace() || b"\"',;&".contains(b);
-    let value_end = |from: usize| {
-        bytes[from..]
-            .iter()
-            .position(stop)
-            .map_or(bytes.len(), |n| from + n)
-    };
-    let (mut out, mut at, mut copied) = (String::with_capacity(text.len()), 0, 0);
-    while at < bytes.len() {
-        let starts = at == 0 || !run_byte(bytes[at - 1]);
-        let after = at + "Bearer".len();
-        if starts
-            && bytes[at..].starts_with(b"Bearer")
-            && bytes.get(after).is_some_and(u8::is_ascii_whitespace)
-        {
-            let from = after
-                + bytes[after..]
-                    .iter()
-                    .take_while(|b| b.is_ascii_whitespace())
-                    .count();
-            let end = value_end(from);
-            if end > from {
-                out.push_str(&text[copied..from]);
-                out.push_str(MASK);
-                copied = end;
-            }
-            at = end.max(from);
-            continue;
-        }
-        if !starts || !run_byte(bytes[at]) {
-            at += 1;
-            continue;
-        }
-        let end = run_end(bytes, at);
-        let named = secret_name(&text[at..end]);
-        at = end;
-        if !named {
-            continue;
-        }
-        let skip = |mut i: usize| {
-            while i < bytes.len()
-                && (bytes[i].is_ascii_whitespace() || bytes[i] == b'"' || bytes[i] == b'\'')
-            {
-                i += 1;
-            }
-            i
-        };
-        let sign = skip(end);
-        if sign >= bytes.len() || (bytes[sign] != b'=' && bytes[sign] != b':') {
-            continue;
-        }
-        let from = skip(sign + 1);
-        let stop_at = value_end(from);
-        if stop_at == from || text.get(from..stop_at) == Some("Bearer") {
-            // A `Bearer` value is kept; the value after it is the `Bearer` rule's.
-            at = from;
-            continue;
-        }
-        out.push_str(&text[copied..from]);
-        out.push_str(MASK);
-        copied = stop_at;
-        at = stop_at;
-    }
-    out.push_str(&text[copied..]);
-    out
-}
 
 /// `text` cut to `max` characters, and whether it was cut.
 fn cut(text: &str, max: usize) -> (String, bool) {

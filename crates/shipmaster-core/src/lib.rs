@@ -13,6 +13,8 @@
     reason = "product code returns an error and never panics; tests may (item 075)"
 )]
 
+pub mod mask;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Lane {
     Behavior,
@@ -589,6 +591,9 @@ pub enum LockCheck {
     StaysOpen { lock: String },
     /// `shipcraft: no open lock; commit allowed.`
     NoOpenLock,
+    /// Item 139: as `StaysOpen`, with the end of what the check printed, already masked: 1 to
+    /// 168 lines, at most 41 and a label for each of at most 4 suites.
+    StillFails { lock: String, output: Vec<String> },
 }
 
 /// Port: `shipcraft check` with no argument (item 048): the subcommand, not
@@ -2703,6 +2708,18 @@ impl GreenFacts<'_> {
                 }
                 Ok(LockCheck::StaysOpen { lock }) => {
                     format!("locked cases still fail; lock {lock} stays open")
+                }
+                // Item 139: the end of what the check printed, already masked, on stdout.
+                Ok(LockCheck::StillFails { lock, output }) => {
+                    progress(&RunEvent::Line(
+                        "shipmaster: outside the session, shipcraft check printed:".to_owned(),
+                    ));
+                    for line in &output {
+                        progress(&RunEvent::Line(shown_line(line)));
+                    }
+                    format!(
+                        "locked cases still fail; lock {lock} stays open; the run's lines above show the end of what it printed"
+                    )
                 }
                 Ok(LockCheck::NoOpenLock) => "no open lock; commit allowed".to_owned(),
                 Err(e) => {

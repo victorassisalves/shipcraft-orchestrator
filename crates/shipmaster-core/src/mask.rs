@@ -295,6 +295,7 @@ fn closing_bracket(bytes: &[u8], open: usize) -> Option<usize> {
 
 /// The end of a value that no quote opens, starting at `from`.
 fn bare_end(bytes: &[u8], from: usize) -> usize {
+    let enclosing = enclosing_opener(bytes, from);
     let mut at = from;
     while let Some(&byte) = bytes.get(at) {
         if byte.is_ascii_whitespace() || byte == b',' || byte == b';' {
@@ -321,12 +322,39 @@ fn bare_end(bytes: &[u8], from: usize) -> usize {
             at = close + 1;
             continue;
         }
-        if matches!(byte, b')' | b']' | b'}') {
+        if enclosing.is_some_and(|open| closes(open, byte)) {
             break;
         }
         at += 1;
     }
     at
+}
+
+/// Whether `close` is the closing bracket of `open`.
+fn closes(open: u8, close: u8) -> bool {
+    matches!((open, close), (b'(', b')') | (b'[', b']') | (b'{', b'}'))
+}
+
+/// The innermost bracket opened on the line before `from` that has not closed by then.
+/// A closing bracket ends a value only when it closes that one: `map[auth:[Bearer x]]`
+/// ends at its last `]`, while `password=)hunter2` is masked whole.
+fn enclosing_opener(bytes: &[u8], from: usize) -> Option<u8> {
+    let before = bytes.get(..from).unwrap_or_default();
+    let start = before
+        .iter()
+        .rposition(|b| *b == b'\n' || *b == b'\r')
+        .map_or(0, |at| at + 1);
+    let mut open = Vec::new();
+    for &byte in before.get(start..).unwrap_or_default() {
+        match byte {
+            b'(' | b'[' | b'{' => open.push(byte),
+            b')' | b']' | b'}' if open.last().is_some_and(|top| closes(*top, byte)) => {
+                open.pop();
+            }
+            _ => {}
+        }
+    }
+    open.last().copied()
 }
 
 /// A value found by rule 5.

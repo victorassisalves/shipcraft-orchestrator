@@ -1154,3 +1154,117 @@ impl PendingView {
         self
     }
 }
+
+/// Item 141: what `shipmaster pending` read in the checkout of one wrong-test entry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RepairRead {
+    branch: String,
+    head: Sha,
+    facts: BranchFacts,
+}
+impl RepairRead {
+    /// `facts`: as `resume_at` takes them, on `Lane::Behavior`, with no dirty path.
+    pub fn new(branch: &str, head: Sha, facts: BranchFacts) -> RepairRead {
+        Self {
+            branch: branch.into(),
+            head,
+            facts,
+        }
+    }
+}
+
+/// Item 141: the item status and the folder of an entry that is looked up for a repair.
+fn repair_lookup<'v>(
+    entry: &PendingEntry,
+    status: &'v StatusView,
+) -> Option<(&'v ItemStatus, PathBuf)> {
+    if entry.reason != "wrong_test" || entry.item_file.is_none() {
+        return None;
+    }
+    let item = entry.item.as_deref()?;
+    let pv = status
+        .projects()
+        .iter()
+        .find(|pv| pv.name() == entry.project)?;
+    let is = pv.items().iter().find(|is| is.id() == item)?;
+    let folder = match is.worktree() {
+        Some(worktree) => worktree.to_path_buf(),
+        None if is.old_layout() => pv.path().to_path_buf(),
+        None => return None,
+    };
+    Some((is, folder))
+}
+
+impl PendingView {
+    /// Item 141: the id and the folder of each entry to look up, in the order of the entries.
+    pub fn repair_checkouts(&self, status: &StatusView) -> Vec<(String, PathBuf)> {
+        self.entries
+            .iter()
+            .filter_map(|entry| {
+                repair_lookup(entry, status).map(|(_, folder)| (entry.id.clone(), folder))
+            })
+            .collect()
+    }
+    /// Item 141: the view with what `read` says of the entry `id`. `program`: as in
+    /// `pending_view`.
+    pub fn with_repair(
+        mut self,
+        spec: &QueueSpec,
+        status: &StatusView,
+        id: &str,
+        read: &RepairRead,
+        program: &Path,
+    ) -> PendingView {
+        let file = self.file.display().to_string();
+        let Some(entry) = self.entries.iter_mut().find(|e| e.id == id) else {
+            return self;
+        };
+        let Some((is, folder)) = repair_lookup(entry, status) else {
+            return self;
+        };
+        let item = is.id();
+        let made = entry
+            .item_file
+            .as_deref()
+            .and_then(Path::file_name)
+            .and_then(|name| name.to_str())
+            .and_then(|name| crate::slug(name, item))
+            .map(|slug| format!("item/{item}-{slug}"));
+        if made.as_deref() != Some(read.branch.as_str()) {
+            return self;
+        }
+        let Ok(ResumeAt::Green { lock }) = resume_at(item, BASE_BRANCH, &read.branch, &read.facts)
+        else {
+            return self;
+        };
+        let Some(pending) = pending_repair(is.rows(), item) else {
+            return self;
+        };
+        let Some(red) = pending.red_commit() else {
+            return self;
+        };
+        if red == read.head || pending.lock().is_some_and(|l| l != lock) {
+            return self;
+        }
+        let Some(project) = status
+            .projects()
+            .iter()
+            .find(|pv| pv.name() == entry.project)
+        else {
+            return self;
+        };
+        let project_text = project.path().display().to_string();
+        let program = program.display().to_string();
+        let queue = format!("--queue={file}");
+        let mut argv: Vec<&str> = vec![&program, "run", &project_text, item, "--worktree", &queue];
+        argv.extend(spec.flags().iter().map(String::as_str));
+        let folder = pending_shell_quote(&shown_path(&folder));
+        entry.next = format!(
+            "commit {}, which changed the lock, is at the head of {} and its lock is open; first make sure that no session is working in {folder}; if git -C {folder} status shows changes, set them aside with git -C {folder} stash push --include-untracked; then run the command, which starts a new GREEN session from that commit; it refuses while there are changes, and it does not restore work that was set aside",
+            read.head.as_str(),
+            read.branch
+        );
+        entry.command = Some(PendingCommand::new(&argv));
+        self
+    }
+}

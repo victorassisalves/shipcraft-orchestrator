@@ -691,6 +691,8 @@ pub trait ItemSource {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Plan {
     project: String,
+    /// Item 141: the item as the person named it, an id or a path.
+    arg: String,
     item: ItemSpec,
     status: ProjectStatus,
     red: Option<Role>,
@@ -872,6 +874,7 @@ pub fn dry_run(
     }
     Ok(Plan {
         project: project.into(),
+        arg: item.into(),
         item: spec,
         status,
         red,
@@ -1211,6 +1214,11 @@ impl ItemSpec {
 /// Port: what orq reads from version control. Never gains a required method.
 /// Paths are relative to the checkout's top folder.
 pub trait VcsRead {
+    /// The checkout git lists for this branch, if any.
+    fn checkout_of(&self, _branch: &str) -> Result<Option<PathBuf>, ToolError> {
+        Ok(None)
+    }
+
     /// The checkout's top folder, absolute. `Failed` when the project is not that folder.
     fn root(&self) -> Result<PathBuf, ToolError>;
     /// The branch checked out. `Failed` on a detached HEAD.
@@ -1371,7 +1379,7 @@ fn switch_refusal(error: ToolError, vcs: &dyn VcsRead, base: &str, branch: &str)
 }
 
 /// `item-<id>-<slug>.md` with a non-empty slug: the slug.
-fn slug<'p>(file_name: &'p str, id: &str) -> Option<&'p str> {
+pub(crate) fn slug<'p>(file_name: &'p str, id: &str) -> Option<&'p str> {
     file_name
         .strip_prefix("item-")?
         .strip_prefix(id)?
@@ -1575,7 +1583,7 @@ impl Rows for NoRows {
 }
 
 /// `.shipcraft/locks/<name>.json`, with no `/` in `<name>`.
-fn is_lock_path(path: &str) -> bool {
+pub fn is_lock_path(path: &str) -> bool {
     path.strip_prefix(".shipcraft/locks/")
         .and_then(|rest| rest.strip_suffix(".json"))
         .is_some_and(|name| !name.is_empty() && !name.contains('/'))
@@ -1765,6 +1773,10 @@ fn checkout_in(
     }
     if vcs.branch_exists(&branch).map_err(|e| before.tool(e))? {
         if resumable {
+            // Item 141: the branch checked out in another checkout names `--worktree`.
+            if let Ok(Some(at)) = vcs.checkout_of(&branch) {
+                return Err(checked_out_elsewhere(plan, base, &branch, &root, &at));
+            }
             return Err(Refusal::new(
                 "shipmaster",
                 &format!("branch {branch} already exists, and {base} is checked out"),
@@ -1784,6 +1796,32 @@ fn checkout_in(
         ));
     }
     Ok(Checked::Fresh(Checkout { branch, root }))
+}
+
+/// Item 141: the refusal of an existing branch that git lists as checked out in `at`.
+/// The item is named as the person named it: a path (it holds `/` or ends in `.md`) as the
+/// item file's path, else the id, as `run_in_worktree` names it for its inner run.
+fn checked_out_elsewhere(plan: &Plan, base: &str, branch: &str, root: &Path, at: &Path) -> Refusal {
+    let spec = plan.item();
+    let by_path = plan.arg.contains('/') || plan.arg.ends_with(".md");
+    let item = match spec.path() {
+        Some(path) if by_path => path,
+        _ => spec.id(),
+    };
+    let quoted = |text: &str| pending_shell_quote(&crate::resume::clean(text));
+    let root = quoted(&root.display().to_string());
+    let item = quoted(item);
+    let at = crate::resume::clean(&at.display().to_string());
+    Refusal::new(
+        "shipmaster",
+        &format!("branch {branch} already exists, and {base} is checked out"),
+        &format!(
+            "{branch} is checked out in {at}, and git refuses to switch to it or delete it from here"
+        ),
+        &format!(
+            "run shipmaster run {root} {item} --worktree, with the other flags of this run; it goes on there when that is shipmaster's own worktree for the item, and otherwise says what to do"
+        ),
+    )
 }
 
 /// The GREEN brief, or item 007's refusal when it is missing.

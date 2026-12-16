@@ -739,3 +739,6 @@ fn read_report(
         .map(Some)
         .ok_or_else(|| failed("has an empty test or reason, or a test over 1024 bytes"))
 }
+
+mod queue_paths;
+pub use queue_paths::QueuePaths;

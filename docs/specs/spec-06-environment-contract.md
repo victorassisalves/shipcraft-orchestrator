@@ -70,6 +70,7 @@ Rule:
   - Next to the main checkout: `<main checkout>.orq/item-<id>` (item 017) and `<main checkout>.orq/draft-<id>` (item 050).
   - Next to a queue file: `<file>.orq/` with its locks, logs, item locks and slot files (spec-05).
   - Temporary folders: each claude session's own `orq-c<pid>-<n>` folder (item 046) and the PR body folder `orq-pr-body-*`.
+  - In the home folder: `$HOME/.shipmaster/queues` and its folder, written by `shipmaster queue` only (item 142).
   - Through `shipcraft`: what `shipcraft red` (with `--redo` and `--fix`), `shipcraft pr` and `shipcraft check` write.
   - Never: a merge (ADR-009), a move of `main` (spec-05), or a write to the queue file.
 - Running an agent program from a session worktree crosses the same boundary, since shipmaster would treat worktree content as its own tool. Point 6 closes it.

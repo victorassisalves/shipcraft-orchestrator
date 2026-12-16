@@ -134,3 +134,11 @@ impl QueueFacts for GatheredFacts {
         }
     }
 }
+
+impl PreparedQueue {
+    /// Record the checked queue in the home list before taking its lock (item 142); the
+    /// stderr line when it cannot be added. It never stops the queue.
+    pub fn record(&self, home: Option<&Path>) -> Option<String> {
+        crate::find::record(&self.spec, home)
+    }
+}

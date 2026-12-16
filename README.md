@@ -55,9 +55,10 @@ These are the commands `shipmaster` has today. Their lines and exit codes are in
   - `--merge-wait=<minutes>` stops the merge wait after that many minutes, 0 to 10080. By default there is no limit.
   - `--notify=<program>` runs a program of yours at a cap, when the merge wait starts and at its limit.
   - `--queue=<file>` takes the slots of a queue file. `shipmaster queue` passes it for you.
-- `shipmaster queue <file> [--once]` runs the queue file's Now items within its limits.
+- `shipmaster queue <file> [--once]` runs the queue file's Now items within its limits, and adds the file's path to the list `~/.shipmaster/queues`.
 - `shipmaster status <file> [--json]` shows what runs, what waits and why. It is read-only.
 - `shipmaster pending <file> [--json]` lists what waits for a person, with the evidence to decide. It is read-only.
+- With no `<file>`, inside a project of a listed queue file, `status` and `pending` use that file.
 - `shipmaster answer <file> <id> retry|hold [--json]` answers one entry of `shipmaster pending`. With `--json` it prints a `shipmaster-answer` document.
 - `shipmaster watch <file> <project> <id> [--json] [--after=<cursor>] [--limit=<n>] [--follow]` shows the events of an item's agent sessions. It is read-only.
 - `shipmaster close <file> <project> <id>... --from-report|--pr=<number>` records old items as delivered, with their evidence. A person runs it, outside every agent session.

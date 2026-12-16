@@ -38,3 +38,5 @@ pub use shipmaster_core::{
 };
 
 pub mod watch;
+
+pub mod find;

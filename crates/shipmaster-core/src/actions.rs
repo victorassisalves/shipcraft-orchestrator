@@ -156,3 +156,10 @@ pub trait ActionsRuns {
     /// The run's last attempt, with that attempt's jobs.
     fn attempt(&self, run: u64) -> Result<ActionsAttempt, ToolError>;
 }
+
+/// Port: the one write to GitHub shipmaster makes itself (item 137).
+/// Never gains a required method.
+pub trait ActionsRerun {
+    /// `gh run rerun <run> --failed`. Ok says only that GitHub took the request.
+    fn rerun_failed(&self, run: u64) -> Result<(), ToolError>;
+}

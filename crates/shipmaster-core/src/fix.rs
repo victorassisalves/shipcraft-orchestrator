@@ -483,6 +483,11 @@ pub struct FixPorts<'a> {
     pub(crate) actions: Option<&'a dyn crate::ActionsRuns>,
 }
 impl<'a> FixPorts<'a> {
+    /// Item 137: request a rerun of the failed jobs of a lost Actions run.
+    pub fn with_actions_rerun(self, _rerun: &'a dyn crate::ActionsRerun) -> FixPorts<'a> {
+        self
+    }
+
     /// Item 136: a failed suite check's Actions run is read through `runs`, to tell a job
     /// GitHub gave no runner from a failure of the code. Without it, no run is read.
     pub fn with_actions_runs(mut self, runs: &'a dyn crate::ActionsRuns) -> FixPorts<'a> {

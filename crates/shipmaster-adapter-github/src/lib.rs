@@ -647,3 +647,12 @@ impl shipmaster_core::ActionsRuns for GhCli {
         ))
     }
 }
+
+impl shipmaster_core::ActionsRerun for GhCli {
+    fn rerun_failed(&self, _run: u64) -> Result<(), ToolError> {
+        Err(ToolError::Failed {
+            what: "gh run rerun".into(),
+            detail: "not implemented".into(),
+        })
+    }
+}

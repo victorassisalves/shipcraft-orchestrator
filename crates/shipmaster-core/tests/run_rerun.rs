@@ -1682,7 +1682,7 @@ fn the_wait_has_a_limit() {
     let j = JournalFake::new(&f);
     let mut a = ActionsFake::new(&f);
     two_runs(&mut a);
-    let mut v = vec![(4242, Ok(lost(4242, 1))), (4243, Ok(lost(4243, 1)))];
+    let mut v: Vec<_> = a.attempts.borrow().iter().take(2).cloned().collect();
     for run in [4242, 4243] {
         v.extend((1..=101).map(|n| {
             (
@@ -2177,28 +2177,87 @@ fn a_rerun_that_ended_red_is_judged_as_on_a_resume() {
     // that itself had to call shipcraft pr because GitHub temporarily hid the suite.
     for conclusion in ["failure", "success"] {
         let mut f = setup(true);
+        let second_refusal = Refusal::verbatim("shipcraft refused: PR #13 is not ready: CI was not green within 1800 s (suite pending); review did not run\nWhy: merging requires green CI and review on the latest PR commit\nNext: fix what the layer reported, commit and run shipcraft pr again").unwrap();
         f.pr_end = queue(vec![
             Err(ToolError::Refused(
                 Refusal::verbatim(SUITE_REFUSAL).unwrap(),
             )),
             Ok(()),
         ]);
+        if conclusion == "success" {
+            f.pr_end = queue(vec![
+                Err(ToolError::Refused(
+                    Refusal::verbatim(SUITE_REFUSAL).unwrap(),
+                )),
+                Err(ToolError::Refused(second_refusal.clone())),
+                Ok(()),
+            ]);
+            f.statuses = queue(vec![Ok(good()); 5]);
+        }
         let j = JournalFake::new(&f);
         let a = ActionsFake::new(&f);
         *a.checks.borrow_mut() = vec![vec![], red_checks(4242), vec![], green_checks(4242)].into();
-        a.readings(vec![
+        let mut readings = vec![
             (4242, Ok(lost(4242, 1))),
             (4242, Ok(ended(4242, 2, Some(conclusion)))),
-        ]);
+        ];
+        if conclusion == "success" {
+            // Step 5 calls shipcraft pr immediately. Its refusal leaves the old
+            // failed check; Passed then triggers a fresh read before continuing.
+            *a.checks.borrow_mut() = vec![
+                vec![],
+                red_checks(4242),
+                red_checks(4242),
+                vec![],
+                green_checks(4242),
+            ]
+            .into();
+            readings.push((4242, Ok(ended(4242, 2, Some("success")))));
+        }
+        a.readings(readings);
         let (r, p) = go(&j, &a);
         assert_eq!(a.calls(), ["rerun:4242"]);
-        went_on(&j, &a, true, r, &p, 2);
+        went_on(
+            &j,
+            &a,
+            true,
+            r,
+            &p,
+            if conclusion == "success" { 3 } else { 2 },
+        );
         assert_eq!(
             p.iter()
                 .filter(|s| s.ends_with("shipcraft pr refused:"))
                 .count(),
-            1
+            if conclusion == "success" { 2 } else { 1 }
         );
+        if conclusion == "success" {
+            assert_eq!(a.reads(), 3);
+            assert_eq!(f.count("sleep"), 1);
+            for refusal in [Refusal::verbatim(SUITE_REFUSAL).unwrap(), second_refusal] {
+                let quoted = format!(
+                    "{}: > {}",
+                    me!(),
+                    refusal.to_string().lines().next().unwrap()
+                );
+                assert_eq!(p.iter().filter(|s| *s == &quoted).count(), 1);
+            }
+            ordered(
+                &f,
+                &[
+                    format!("{}: shipcraft pr refused:", me!()),
+                    lost_line(4242, 1),
+                    asked(4242, 1),
+                    done(4242, 1, 2, "success"),
+                    "pr".into(),
+                    "actions:4242".into(),
+                    "sleep".into(),
+                    format!("checks:{H}:suite"),
+                    format!("{}: shipcraft pr refused:", me!()),
+                    "pr".into(),
+                ],
+            );
+        }
     }
     // A red rerun with no suite gets another shipcraft pr; each distinct refusal
     // is quoted once even when both attempts are then judged lost.

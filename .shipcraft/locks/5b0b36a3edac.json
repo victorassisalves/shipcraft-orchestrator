@@ -463,7 +463,7 @@
     "crates/shipmaster-core/tests/run_pr.rs": "sha256:11cb628a0890e7feae5cf376c755e6d7530785c3026cad2421e193f16bdc763a",
     "crates/shipmaster-core/tests/run_red.rs": "sha256:b58c06a7304748b4dec7a733d974d6efdddf0d680ab2e54cd846bb32806dc34b",
     "crates/shipmaster-core/tests/run_repair.rs": "sha256:05c22ccc636dd07448def448dda6f69065f73d5e2226cb968879d4bedc86097d",
-    "crates/shipmaster-core/tests/run_rerun.rs": "sha256:c5701303d0d141579caf1bf14bf5018378488cb4817bb4a03d6e0b554a6b13db",
+    "crates/shipmaster-core/tests/run_rerun.rs": "sha256:4e22f75b94dc7e45eb09575a59976d2fb0406b61454212c817bc5798dc5aad6a",
     "crates/shipmaster-core/tests/run_resumable.rs": "sha256:917dd28f3478464627583ecb6172f1bbb81c04610a3fbdf895dea5ae5df27e86",
     "crates/shipmaster-core/tests/run_session_refusal.rs": "sha256:1b79373a479b16368db7ccc6bb46ba11014e0a98ec43dc633b07143ec1b5e044",
     "crates/shipmaster-core/tests/run_step.rs": "sha256:27ee9783bd7a8c667e6f7b4aa18cfe956414ecf3285c0e2b816f990ad03a715f",
@@ -2100,13 +2100,6 @@
     "shipmaster-platform::runner_tree::the_process_table_lists_this_process_and_its_parent"
   ],
   "failing_at_red": [
-    "shipmaster-adapter-agent::draft_runner::draft_starts_without_waiting_and_wait_preserves_session_result_and_errors",
-    "shipmaster-adapter-agent::draft_runner::stop_kills_running_group_and_all_later_operations_return_stopped",
-    "shipmaster-adapter-agent::draft_session_file::draft_writes_green_session_file_and_live_probe_tracks_its_process_group",
-    "shipmaster-adapter-agent::process::timeout_kills_the_group_and_cleans_codex_output_directory",
-    "shipmaster-adapter-agent::session_group_wait::claude_exit_waits_for_group_and_leaves_no_folder",
-    "shipmaster-adapter-agent::session_group_wait::claude_timeout_waits_for_group_and_leaves_no_folder",
-    "shipmaster-adapter-agent::session_group_wait::codex_exit_waits_for_group_and_leaves_no_folder",
     "shipmaster-adapter-github::gh_rerun::a_refused_rerun_is_an_error",
     "shipmaster-adapter-github::gh_rerun::rerun_failed_runs_one_command",
     "shipmaster-cli::run_rerun::a_lost_runner_is_rerun_from_end_to_end",
@@ -2131,5 +2124,5 @@
   "kind": "feature",
   "reported_at": null,
   "fixes_release": null,
-  "seal": "10eb50a1da9fb5589b177f5f40007891b42de2ccec6fadf2ba78bbded7f1c79f"
+  "seal": "f11de2721eee3451d3e6b32e04af93d67b62f6f42656fdb1b18ae0aaf460a59e"
 }

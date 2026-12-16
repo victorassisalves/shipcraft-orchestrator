@@ -138,7 +138,7 @@ pub fn close_open_ids<'a>(project: &ProjectView, ids: &[&'a str]) -> Result<Vec<
 
 /// Rule 7.1: the id of the last lock the item's non-draft rows hold, when it is the lock of
 /// its latest work, of the form `.shipcraft/locks/<id>.json` and a valid `ref`.
-fn last_lock(item: Option<&ItemStatus>, at: Timestamp) -> Option<String> {
+pub(crate) fn last_lock(item: Option<&ItemStatus>, at: Timestamp) -> Option<String> {
     let rows = item?.rows();
     fn lock_of(row: &JournalRow) -> Option<&str> {
         match row {

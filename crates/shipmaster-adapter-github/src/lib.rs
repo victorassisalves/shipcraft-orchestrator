@@ -536,3 +536,114 @@ impl shipmaster_core::GithubChecks for GhCli {
         })
     }
 }
+
+/// A time as GitHub gives it, `2026-12-15T16:18:51Z`: exactly that 20-byte form.
+fn github_time(value: Option<&Value>) -> Option<shipmaster_core::Timestamp> {
+    let text = value?.as_str()?;
+    let (seconds, rest) = text.split_at_checked(19)?;
+    if rest != "Z" {
+        return None;
+    }
+    shipmaster_core::Timestamp::parse(&format!("{seconds}.000Z"))
+}
+
+/// A run's or a job's conclusion: a string exactly when `status` is `completed`.
+fn conclusion(item: &Map<String, Value>, detail: &str) -> Result<Option<String>, ToolError> {
+    match (
+        item.get("status").and_then(Value::as_str),
+        item.get("conclusion"),
+    ) {
+        (Some("completed"), Some(Value::String(conclusion))) => Ok(Some(safe(conclusion))),
+        (Some(status), None | Some(Value::Null)) if status != "completed" => Ok(None),
+        _ => Err(failed(API, detail)),
+    }
+}
+
+fn parse_job(job: &Value) -> Result<shipmaster_core::ActionsJob, ToolError> {
+    let empty = Map::new();
+    let job = job.as_object().unwrap_or(&empty);
+    let name = job
+        .get("name")
+        .and_then(Value::as_str)
+        .ok_or_else(|| failed(API, "a job has no string `name`"))?;
+    let concluded = conclusion(job, "a job's `conclusion` does not fit its `status`")?;
+    let runner = match job.get("runner_id") {
+        Some(Value::Null) => false,
+        Some(Value::Number(n)) if n.is_i64() || n.is_u64() => n.as_i64() != Some(0),
+        _ => {
+            return Err(failed(
+                API,
+                "a job's `runner_id` is neither null nor an integer",
+            ));
+        }
+    };
+    let steps = match job.get("steps") {
+        None | Some(Value::Null) => false,
+        Some(Value::Array(steps)) => !steps.is_empty(),
+        Some(_) => return Err(failed(API, "a job's `steps` is neither null nor an array")),
+    };
+    let created = github_time(job.get("created_at"))
+        .ok_or_else(|| failed(API, "a job's `created_at` is not a time"))?;
+    let completed = match concluded {
+        None => None,
+        Some(_) => Some(
+            github_time(job.get("completed_at"))
+                .ok_or_else(|| failed(API, "a job's `completed_at` is not a time"))?,
+        ),
+    };
+    Ok(shipmaster_core::ActionsJob::new(
+        &safe(name),
+        concluded.as_deref(),
+        runner || steps,
+        created,
+        completed,
+    ))
+}
+
+impl shipmaster_core::ActionsRuns for GhCli {
+    /// Two reads: the run, then the jobs of the attempt it names. Never writes.
+    fn attempt(&self, run: u64) -> Result<shipmaster_core::ActionsAttempt, ToolError> {
+        let path = format!("repos/{{owner}}/{{repo}}/actions/runs/{run}");
+        let output = self.run(API, &["api", &path])?;
+        if !output.status.success() {
+            return Err(failed(API, ended(&output)));
+        }
+        let answer = object(API, &output.stdout)?;
+        if answer.get("id").and_then(Value::as_u64) != Some(run) {
+            return Err(failed(API, "`id` is not the run shipmaster asked for"));
+        }
+        let attempt = answer
+            .get("run_attempt")
+            .and_then(Value::as_u64)
+            .filter(|n| *n > 0)
+            .and_then(|n| u32::try_from(n).ok())
+            .ok_or_else(|| failed(API, "`run_attempt` is not a positive integer"))?;
+        let concluded = conclusion(&answer, "the run's `conclusion` does not fit its `status`")?;
+        let head = sha(API, "head_sha", answer.get("head_sha"))?;
+        let path = format!(
+            "repos/{{owner}}/{{repo}}/actions/runs/{run}/attempts/{attempt}/jobs?per_page=100"
+        );
+        let output = self.run(API, &["api", &path])?;
+        if !output.status.success() {
+            return Err(failed(API, ended(&output)));
+        }
+        let answer = object(API, &output.stdout)?;
+        let Some(Value::Array(jobs)) = answer.get("jobs") else {
+            return Err(failed(API, "`jobs` is not an array"));
+        };
+        if answer.get("total_count").and_then(Value::as_u64) != Some(jobs.len() as u64) {
+            return Err(failed(
+                API,
+                "`total_count` is not the number of jobs gh gave",
+            ));
+        }
+        let jobs = jobs.iter().map(parse_job).collect::<Result<Vec<_>, _>>()?;
+        Ok(shipmaster_core::ActionsAttempt::new(
+            run,
+            attempt,
+            head,
+            concluded.as_deref(),
+            jobs,
+        ))
+    }
+}

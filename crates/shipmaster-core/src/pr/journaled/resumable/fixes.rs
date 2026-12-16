@@ -175,6 +175,11 @@ impl Fixes for JournalRows<'_> {
         }
     }
 
+    fn attempt(&mut self, run: u64) -> Option<Result<ActionsAttempt, ToolError>> {
+        let runs = self.fix.as_ref().and_then(|fix| fix.ports.actions)?;
+        Some(runs.attempt(run))
+    }
+
     fn round(
         &mut self,
         round: &Round,

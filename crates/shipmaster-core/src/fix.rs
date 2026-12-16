@@ -479,8 +479,16 @@ pub struct FixPorts<'a> {
     pub(crate) draft_rows: Option<&'a dyn crate::ReadingsStore>,
     /// Item 118: the base's CI mode and GitHub's checks; `None` reads `shipcraft/ci` alone.
     pub(crate) github: Option<(&'a dyn CiConfig, &'a dyn GithubChecks)>,
+    /// Item 136: an Actions run's jobs; `None` reads no run.
+    pub(crate) actions: Option<&'a dyn crate::ActionsRuns>,
 }
 impl<'a> FixPorts<'a> {
+    /// Item 136: a failed suite check's Actions run is read through `runs`, to tell a job
+    /// GitHub gave no runner from a failure of the code. Without it, no run is read.
+    pub fn with_actions_runs(mut self, runs: &'a dyn crate::ActionsRuns) -> FixPorts<'a> {
+        self.actions = Some(runs);
+        self
+    }
     /// Item 050: the draft's rows in the journal, and its readings kept by `store`.
     /// Without it, nothing changes.
     pub fn with_draft_rows(mut self, store: &'a dyn crate::ReadingsStore) -> FixPorts<'a> {
@@ -528,6 +536,7 @@ impl<'a> FixPorts<'a> {
             repairs: None,
             draft_rows: None,
             github: None,
+            actions: None,
         }
     }
     /// Item 118: each judgement reads the base's CI mode through `config`; in recheck mode,

@@ -337,22 +337,29 @@ fn closes(open: u8, close: u8) -> bool {
 
 /// The innermost bracket opened on the line before `from` that has not closed by then.
 /// A closing bracket ends a value only when it closes that one: `map[auth:[Bearer x]]`
-/// ends at its last `]`, while `password=)hunter2` is masked whole.
+/// ends at its last `]`, while `password=)hunter2` is masked whole. Brackets in quotes that
+/// close before `from` do not count: `message="(" password=)hunter2` is masked whole too.
 fn enclosing_opener(bytes: &[u8], from: usize) -> Option<u8> {
     let before = bytes.get(..from).unwrap_or_default();
-    let start = before
+    let mut at = before
         .iter()
         .rposition(|b| *b == b'\n' || *b == b'\r')
         .map_or(0, |at| at + 1);
     let mut open = Vec::new();
-    for &byte in before.get(start..).unwrap_or_default() {
+    while let Some(&byte) = before.get(at) {
         match byte {
             b'(' | b'[' | b'{' => open.push(byte),
             b')' | b']' | b'}' if open.last().is_some_and(|top| closes(*top, byte)) => {
                 open.pop();
             }
+            b'"' | b'\'' => {
+                if let Some(close) = closing_quote(bytes, at).filter(|close| *close < from) {
+                    at = close;
+                }
+            }
             _ => {}
         }
+        at += 1;
     }
     open.last().copied()
 }

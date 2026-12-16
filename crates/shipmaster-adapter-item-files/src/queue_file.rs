@@ -124,9 +124,14 @@ fn check(
     let text =
         std::str::from_utf8(bytes).map_err(|_| invalid(f, &format!("{f} is not UTF-8 text")))?;
     let folder = canonical.parent().unwrap_or(Path::new("/")).to_owned();
-    let absolute = std::path::absolute(file).map_err(|e| io_error(f, &e))?;
+    // A relative path starts at the working directory, whose own folders are no place of it.
+    let base = if file.is_absolute() {
+        PathBuf::new()
+    } else {
+        std::env::current_dir().map_err(|e| io_error(f, &e))?
+    };
     let mut places = vec![canonical.to_owned()];
-    for place in component_places(&absolute) {
+    for place in component_places(&base, file) {
         places.push(place.map_err(|e| io_error(f, &e))?);
     }
 
@@ -216,14 +221,15 @@ fn check(
 }
 
 /// For each prefix of `path` that ends in a normal component, from `path` itself up to
-/// the shortest: its parent canonicalized, joined with its last component.
-fn component_places(path: &Path) -> Vec<std::io::Result<PathBuf>> {
+/// the shortest: its parent, taken from `base`, canonicalized, joined with its last
+/// component. `base` gives no place of its own.
+fn component_places(base: &Path, path: &Path) -> Vec<std::io::Result<PathBuf>> {
     let components: Vec<Component> = path.components().collect();
     (1..=components.len())
         .rev()
         .filter_map(|end| match components[end - 1] {
             Component::Normal(name) => {
-                let parent: PathBuf = components[..end - 1].iter().collect();
+                let parent = base.join(components[..end - 1].iter().collect::<PathBuf>());
                 Some(fs::canonicalize(&parent).map(|p| p.join(name)))
             }
             _ => None,
@@ -475,7 +481,11 @@ fn notify_place(f: &str, flag: &str, program: &Path, projects: &[Project]) -> Re
         return Ok(());
     }
     let mut places: Vec<PathBuf> = fs::canonicalize(program).ok().into_iter().collect();
-    places.extend(component_places(program).into_iter().flatten());
+    places.extend(
+        component_places(Path::new(""), program)
+            .into_iter()
+            .flatten(),
+    );
     for project in projects {
         for d in &project.folders {
             if places.iter().any(|p| p.starts_with(d)) {

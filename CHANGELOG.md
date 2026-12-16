@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.50.0](https://github.com/victorassisalves/shipmaster/compare/shipmaster-v0.49.0...shipmaster-v0.50.0) (2026-12-16)
+
+
+### Features
+
+* item 142, Status and pending find the queue file from the project ([#199](https://github.com/victorassisalves/shipmaster/issues/199)) ([14595ee](https://github.com/victorassisalves/shipmaster/commit/14595ee3a9cc2136a1e55001ddb8a9a4c6cc45f1))
+* item 143, Shipmaster start runs the queue in the background ([#202](https://github.com/victorassisalves/shipmaster/issues/202)) ([c40feb5](https://github.com/victorassisalves/shipmaster/commit/c40feb5a2d7784502857317c61c5022876fa849d))
+* item 144, Shipmaster wait returns when an item needs someone ([#204](https://github.com/victorassisalves/shipmaster/issues/204)) ([7160b58](https://github.com/victorassisalves/shipmaster/commit/7160b580e51d38989b3c01fd9ff93be26e0e9837))
+
 ## [0.49.0](https://github.com/victorassisalves/shipmaster/compare/shipmaster-v0.48.0...shipmaster-v0.49.0) (2026-12-16)
 
 

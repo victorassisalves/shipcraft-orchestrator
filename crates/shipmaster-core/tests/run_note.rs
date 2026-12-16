@@ -229,7 +229,12 @@ fn the_first_session_takes_the_answer() {
                     _ => None,
                 })
                 .unwrap();
-            assert_eq!(start.pack(), pack.version().to_string());
+            if mode == "repair" {
+                // The repair RED's start precedes building its pack (item 038).
+                assert_eq!(start.pack(), "none");
+            } else {
+                assert_eq!(start.pack(), pack.version().to_string());
+            }
         }
     }
 }

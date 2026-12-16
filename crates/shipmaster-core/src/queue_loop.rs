@@ -200,6 +200,19 @@ pub fn queue_session_refusal(marker: &str) -> Refusal {
         ),
     )
 }
+/// Item 143: `shipmaster start`'s refusal when `marker` is set: the queue's, with `start`.
+pub fn start_session_refusal(marker: &str) -> Refusal {
+    Refusal::new(
+        "shipmaster",
+        "shipmaster start does not run inside an agent session that shipmaster started",
+        &format!(
+            "{marker} or ORQ_SESSION is set, and shipmaster sets both in every agent session it starts; a session must not start the queue or change what it runs"
+        ),
+        &format!(
+            "run shipmaster start from your own shell, outside every agent session; if this shell is not one, run unset {marker} ORQ_SESSION, then run shipmaster start again"
+        ),
+    )
+}
 /// Port: the facts of a queue file's projects, as `orq status` gathers them (item 030).
 /// Never gains a required method.
 pub trait QueueFacts {

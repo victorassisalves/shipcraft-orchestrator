@@ -9,8 +9,8 @@ use shipmaster_adapter_item_files::QueueFile;
 use shipmaster_adapter_journal::{ItemLockFiles, QueueLockFile, SystemClock};
 use shipmaster_adapter_notify::CommandNotifier;
 use shipmaster_core::{
-    QueueEnd, QueueFacts, QueueFactsRead, QueuePorts, QueueSource, QueueSpec, QueueStop, Refusal,
-    pending_waits, queue_facts_of, queue_loop, status_view,
+    ChildExit, Children, QueueEnd, QueueFacts, QueueFactsRead, QueuePorts, QueueSource, QueueSpec,
+    QueueStop, Refusal, pending_waits, queue_facts_of, queue_loop, status_view,
 };
 use std::path::Path;
 use std::time::SystemTime;
@@ -42,6 +42,11 @@ pub fn prepare(file: &Path, env: &Environment) -> Result<PreparedQueue, Refusal>
     if let Some(refusal) = session_refusal(SessionCommand::Queue, env) {
         return Err(refusal);
     }
+    checks(file)
+}
+
+/// The queue file's refusal, then its `--notify` refusal.
+fn checks(file: &Path) -> Result<PreparedQueue, Refusal> {
     let source = QueueFile::new();
     let spec = source
         .read(file)
@@ -140,5 +145,153 @@ impl PreparedQueue {
     /// stderr line when it cannot be added. It never stops the queue.
     pub fn record(&self, home: Option<&Path>) -> Option<String> {
         crate::find::record(&self.spec, home)
+    }
+}
+
+/// Item 143: the result of starting a background queue.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Started {
+    Started {
+        file: std::path::PathBuf,
+        pid: u32,
+        log: std::path::PathBuf,
+    },
+    AlreadyRuns {
+        file: std::path::PathBuf,
+        pid: Option<u32>,
+        since: Option<shipmaster_core::Timestamp>,
+    },
+}
+
+/// How long `start` looks for the queue's lock, and how far apart (item 143). The wait is
+/// measured by the clock, so a slow look does not stretch it.
+const WAIT_FOR_LOCK: std::time::Duration = std::time::Duration::from_secs(15);
+const LOOK_EVERY: std::time::Duration = std::time::Duration::from_millis(50);
+
+/// `shipmaster start <file>` (item 143): `shipmaster queue`'s checks before its lock, then,
+/// unless a queue already holds that lock, `<program> queue <file>` in the background; it
+/// returns once that queue holds the lock or ended. `program`: absolute.
+pub fn start(file: &Path, program: &Path, env: &Environment) -> Result<Started, Refusal> {
+    if let Some(refusal) = session_refusal(SessionCommand::Start, env) {
+        return Err(refusal);
+    }
+    let prepared = checks(file)?;
+    let file = prepared.spec.file().to_path_buf();
+    let folder = prepared.spec.folder();
+    let log = folder.join("queue.log");
+    let refused = |why: &str| start_refusal(&file, &log, why);
+    let detail = |e: shipmaster_core::ToolError| match e {
+        shipmaster_core::ToolError::Failed { detail, .. } => detail,
+        other => format!("{other:?}"),
+    };
+    let lock = QueueLockFile::new(&folder);
+    let already = || {
+        let holder = lock.holder();
+        Started::AlreadyRuns {
+            file: file.clone(),
+            pid: holder.map(|h| h.pid),
+            since: holder.map(|h| h.since),
+        }
+    };
+    if lock.probe().map_err(|e| refused(&detail(e)))? {
+        return Ok(already());
+    }
+    let before = lock.holder();
+    let children = ChildProcesses::new(program);
+    let pid = children
+        .spawn_queue(&file, &log)
+        .map_err(|e| refused(&detail(e)))?;
+    let deadline = std::time::Instant::now() + WAIT_FOR_LOCK;
+    let mut first = true;
+    loop {
+        if !first {
+            let now = std::time::Instant::now();
+            if now >= deadline {
+                break;
+            }
+            std::thread::sleep(LOOK_EVERY.min(deadline - now));
+        }
+        first = false;
+        match children.try_wait(pid).map_err(|e| refused(&detail(e)))? {
+            Some(ChildExit::Code(0)) => return Ok(Started::Started { file, pid, log }),
+            Some(exit) => {
+                return if lock.probe() == Ok(true) {
+                    Ok(already())
+                } else {
+                    Err(refused(&format!("pid {pid} ended with {exit}")))
+                };
+            }
+            None => {
+                let now = lock.holder();
+                if now.is_some_and(|h| h.pid == pid) && now != before {
+                    return Ok(Started::Started { file, pid, log });
+                }
+            }
+        }
+    }
+    Err(refused(&format!(
+        "pid {pid} still runs and did not take {} in 15 s",
+        folder.join("queue.lock").display()
+    )))
+}
+
+/// A path as the texts of `start` show it: control characters dropped.
+fn shown(path: &Path) -> String {
+    path.display()
+        .to_string()
+        .chars()
+        .filter(|c| !c.is_control())
+        .collect()
+}
+
+/// A path as an argument of a command of a `Next:` line.
+fn quoted(path: &Path) -> String {
+    shipmaster_core::pending_shell_quote(&shown(path))
+}
+
+fn start_refusal(file: &Path, log: &Path, why: &str) -> Refusal {
+    let why: String = why.chars().filter(|c| !c.is_control()).collect();
+    Refusal::new(
+        "shipmaster",
+        &format!("shipmaster queue {} did not start", shown(file)),
+        &why,
+        &format!(
+            "read {}, fix the cause, then run shipmaster start {} again",
+            shown(log),
+            quoted(file)
+        ),
+    )
+}
+
+/// The two lines of `started`, with no newline at the end (item 143).
+pub fn started_text(started: &Started) -> String {
+    match started {
+        Started::Started { file, pid, log } => format!(
+            "shipmaster start: started shipmaster queue {}, pid {pid}, log {}\nNext: shipmaster status {} shows each item and why it waits",
+            shown(file),
+            shown(log),
+            quoted(file)
+        ),
+        Started::AlreadyRuns { file, pid, since } => {
+            let path = shown(file);
+            let command = quoted(file);
+            let (head, tail) = match (pid, since) {
+                (Some(pid), Some(since)) => (
+                    format!(" (pid {pid}, since {since})"),
+                    format!(
+                        "run shipmaster start {command} again once that queue has ended; if pid {pid} is still that shipmaster queue (ps -p {pid}), kill -INT {pid} stops it (its children keep running)"
+                    ),
+                ),
+                _ => (
+                    String::new(),
+                    format!(
+                        "wait for that queue to end, then run shipmaster start {command} again"
+                    ),
+                ),
+            };
+            format!(
+                "shipmaster start: a shipmaster queue already runs on {path}{head}\nNext: shipmaster status {command} shows each item and why it waits; if one says can start for over 2 minutes, read {path}.orq/queue.log and {path}.orq/logs/<project>-<id>.log, if they exist, for why it did not start, and fix that; a queue starts an item only once, so {tail}"
+            )
+        }
     }
 }

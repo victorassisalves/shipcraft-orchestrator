@@ -56,6 +56,7 @@ These are the commands `shipmaster` has today. Their lines and exit codes are in
   - `--notify=<program>` runs a program of yours at a cap, when the merge wait starts and at its limit.
   - `--queue=<file>` takes the slots of a queue file. `shipmaster queue` passes it for you.
 - `shipmaster queue <file> [--once]` runs the queue file's Now items within its limits, and adds the file's path to the list `~/.shipmaster/queues`.
+- `shipmaster start <file>` runs `shipmaster queue <file>` in the background, with its lines in `<file>.orq/queue.log`, and returns once that queue holds its lock; when a queue already runs on the file, it says which one.
 - `shipmaster status <file> [--json]` shows what runs, what waits and why. It is read-only.
 - `shipmaster pending <file> [--json]` lists what waits for a person, with the evidence to decide. It is read-only.
 - With no `<file>`, inside a project of a listed queue file, `status` and `pending` use that file.
@@ -138,10 +139,11 @@ Every table and key is optional, except `path` for each project; a missing limit
 
 Each entry's item is the file `docs/items/item-<id>-*.md` in that project. The item file can name its areas with an `Area:` line in its header, before the first `## ` heading, for example `Area: journal, cli`. Two items that share an area of one project do not run together; an item with no `Area:` line holds the whole project. An item that fixes behavior a release already shipped says so with a `Fixes release:` header line (the release tag, or `unknown`) and an optional `Reported at:` line (a time like `2026-10-31T00:36-03:00`); shipmaster then checks that the tag exists in the clone before any session and locks the RED with `shipcraft red --fix [--reported-at <time>] [--fixes-release <tag>]` (measured with Shipcraft 2.97.0).
 
-Run the queue in a terminal that stays open, under `tmux` or `screen`, or under `nohup`. Without one of them, a closed terminal stops the queue (its children keep running).
+Start the queue with `shipmaster start <file>`: it runs in the background, outlives the terminal, and `kill -INT <pid>` with the pid it prints stops it. A queue typed by hand as `shipmaster queue <file>` needs a terminal that stays open, under `tmux` or `screen`, or under `nohup`; without one of them, a closed terminal stops it (its children keep running).
 
 ```sh
-tmux new -s shipmaster 'shipmaster queue ~/queues/queue.toml'   # or: nohup shipmaster queue ~/queues/queue.toml >> ~/queues/queue.out 2>&1 &
+shipmaster start ~/queues/queue.toml              # the queue in the background; its lines go to ~/queues/queue.toml.orq/queue.log
+tmux new -s shipmaster 'shipmaster queue ~/queues/queue.toml'   # or by hand: nohup shipmaster queue ~/queues/queue.toml >> ~/queues/queue.out 2>&1 &
 shipmaster status ~/queues/queue.toml             # read-only view: what runs, what waits and why
 shipmaster pending ~/queues/queue.toml            # read-only: what waits for a person, with its id and evidence
 shipmaster answer ~/queues/queue.toml <id> retry  # or hold: keep the entry waiting

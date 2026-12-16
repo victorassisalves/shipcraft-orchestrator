@@ -63,6 +63,8 @@ const REPORT_USAGE: &str = "shipmaster: usage: shipmaster report <project> [<ite
 const STATUS_USAGE: &str = "shipmaster: usage: shipmaster status <file> [--json]";
 /// `orq queue`'s own usage line (item 030); `USAGE` stays as it is.
 const QUEUE_USAGE: &str = "shipmaster: usage: shipmaster queue <file> [--once]";
+/// `shipmaster start`'s own usage line (item 143).
+const START_USAGE: &str = "shipmaster: usage: shipmaster start <file>";
 
 /// The signals that interrupt `orq run` (item 008 choice 1).
 #[cfg(unix)]
@@ -421,6 +423,7 @@ fn main() -> ExitCode {
         Some("report") => report(&args[1..]),
         Some("status") => status(&args[1..]),
         Some("queue") => queue(&args[1..]),
+        Some("start") => start(&args[1..]),
         Some("pending") => pending::pending(&args[1..]),
         Some("answer") => answer::answer(&args[1..]),
         Some("watch") => watch::watch(&args[1..]),
@@ -570,17 +573,9 @@ fn queue(args: &[String]) -> ExitCode {
     if let Some(line) = prepared.record(home.as_deref()) {
         say(line);
     }
-    let program = match std::env::current_exe().and_then(std::fs::canonicalize) {
+    let program = match own_program("queue") {
         Ok(program) => program,
-        Err(e) => {
-            say(Refusal::new(
-                "shipmaster",
-                "shipmaster queue cannot find its own program",
-                &e.to_string(),
-                "run shipmaster queue through the full path of the shipmaster program, then report the detail if it fails again",
-            ));
-            return ExitCode::from(1);
-        }
+        Err(code) => return code,
     };
     if let Err(e) = watch_queue_signals(prepared.handle()) {
         say(Refusal::new(
@@ -604,6 +599,51 @@ fn queue(args: &[String]) -> ExitCode {
             ExitCode::from(1)
         }
     }
+}
+
+/// The program's own canonical path; else `command`'s refusal, printed, and exit 1.
+fn own_program(command: &str) -> Result<std::path::PathBuf, ExitCode> {
+    std::env::current_exe()
+        .and_then(std::fs::canonicalize)
+        .map_err(|e| {
+            say(Refusal::new(
+                "shipmaster",
+                &format!("shipmaster {command} cannot find its own program"),
+                &e.to_string(),
+                &format!("run shipmaster {command} through the full path of the shipmaster program, then report the detail if it fails again"),
+            ));
+            ExitCode::from(1)
+        })
+}
+
+/// `shipmaster start <file>` (item 143): `shipmaster queue <file>` in the background; it
+/// returns once that queue holds its lock, or says which queue already holds it.
+fn start(args: &[String]) -> ExitCode {
+    let [file] = args else {
+        return start_usage();
+    };
+    if file.starts_with('-') {
+        return start_usage();
+    }
+    let program = match own_program("start") {
+        Ok(program) => program,
+        Err(code) => return code,
+    };
+    match shipmaster_app::queue::start(Path::new(file), &program, &Environment::read()) {
+        Ok(started) => {
+            show(shipmaster_app::queue::started_text(&started));
+            ExitCode::SUCCESS
+        }
+        Err(refusal) => {
+            say(refusal);
+            ExitCode::from(1)
+        }
+    }
+}
+
+pub(crate) fn start_usage() -> ExitCode {
+    say(START_USAGE);
+    ExitCode::from(2)
 }
 
 fn queue_usage() -> ExitCode {

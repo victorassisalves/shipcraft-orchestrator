@@ -36,8 +36,10 @@ pub(crate) fn decode(args: impl IntoIterator<Item = OsString>) -> Result<Vec<Str
         Some("pending") if flag => crate::pending::usage(json),
         Some("answer") if flag => crate::answer::usage(json),
         Some("close") if flag => crate::close::usage(),
+        Some("start") if flag => crate::start_usage(),
         Some(
-            command @ ("run" | "report" | "status" | "queue" | "pending" | "answer" | "close"),
+            command @ ("run" | "report" | "status" | "queue" | "pending" | "answer" | "close"
+            | "start"),
         ) => refuse(command, json, arg),
         _ => crate::usage(),
     })

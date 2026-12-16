@@ -421,7 +421,12 @@ fn a_merged_item_still_checked_out_is_closed_after_its_checkout() {
             }
             let (status, before) = pending(&f, &["901"]);
             assert_eq!(before.entries().len(), 1, "{layout} {reason}");
-            assert_eq!(before.entries()[0].reason(), reason);
+            // The old-layout rule precedes ok_end and is not looked up for merges.
+            let old_ok_end = layout == "old" && result == EndOk;
+            assert_eq!(
+                before.entries()[0].reason(),
+                if old_ok_end { "old_layout" } else { reason }
+            );
             assert_eq!(
                 before
                     .clone()
@@ -432,7 +437,11 @@ fn a_merged_item_still_checked_out_is_closed_after_its_checkout() {
                 before
                     .clone()
                     .with_merges(&status, "p1", &merged_read(), Path::new(PROGRAM));
-            close_entry(&before.entries()[0], &after.entries()[0], Some(21), true);
+            if old_ok_end {
+                assert_eq!(after, before);
+            } else {
+                close_entry(&before.entries()[0], &after.entries()[0], Some(21), true);
+            }
         }
     }
 }
@@ -441,17 +450,21 @@ fn with_no_checkout_the_command_closes_the_item() {
     for (phase, result) in [(Fix, Refused), (Green, Failed), (Green, EndOk)] {
         let mut f = Fakes::new("p1");
         f.item("901", Areas::whole());
-        // ok_end needs a branch to remain pending; refused and failed need neither.
+        // With its branch kept and no checkout, ok_end is done (item choice 7).
         if result == EndOk {
             f.branches(&["item/901-w"]);
         }
         f.rows(work("901", phase, result, Some(LOCK_PATH)));
         let (status, before) = pending(&f, &["901"]);
-        assert_eq!(before.entries().len(), 1);
+        assert_eq!(before.entries().len(), usize::from(result != EndOk));
         let after = before
             .clone()
             .with_merges(&status, "p1", &merged_read(), Path::new(PROGRAM));
-        close_entry(&before.entries()[0], &after.entries()[0], Some(21), false);
+        if result == EndOk {
+            assert_eq!(after, before);
+        } else {
+            close_entry(&before.entries()[0], &after.entries()[0], Some(21), false);
+        }
     }
 }
 #[test]

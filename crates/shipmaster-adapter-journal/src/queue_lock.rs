@@ -34,14 +34,63 @@ impl QueueLockFile {
         }
     }
 
-    /// RED stub for item 143.
+    /// Item 143: whether a queue holds the lock, by one try of a shared lock that is let go
+    /// at once. No file, or only readers: `false`. Creates nothing and never waits.
     pub fn probe(&self) -> Result<bool, ToolError> {
-        Ok(false)
+        let Some(file) = self.open_to_read()? else {
+            return Ok(false);
+        };
+        let path = self.folder.join("queue.lock");
+        match file.try_lock_shared() {
+            Ok(()) => {
+                let _ = file.unlock();
+                Ok(false)
+            }
+            Err(TryLockError::WouldBlock) => Ok(true),
+            Err(TryLockError::Error(e)) => {
+                Err(failed(format!("cannot read {}: {e}", path.display())))
+            }
+        }
     }
 
-    /// RED stub for item 143.
+    /// Item 143: the pid and since the lock's text names, held or not; takes no lock.
     pub fn holder(&self) -> Option<QueueHolder> {
-        None
+        let file = self.open_to_read().ok()??;
+        let (pid, since) = read_text(&file).and_then(|t| holder(&t))?;
+        Some(QueueHolder { pid, since })
+    }
+
+    /// `queue.lock` opened to read, a regular file and no link; `None` when it or its
+    /// folder is missing.
+    fn open_to_read(&self) -> Result<Option<File>, ToolError> {
+        shipmaster_platform::links::real_root(&self.folder).map_err(failed)?;
+        let path = self.folder.join("queue.lock");
+        let shown = path.display();
+        let cannot_read = |e: std::io::Error| failed(format!("cannot read {shown}: {e}"));
+        let not_regular = || failed(format!("cannot read {shown}: not a regular file"));
+        match fs::symlink_metadata(&path) {
+            Ok(meta) if !meta.file_type().is_file() => return Err(not_regular()),
+            Ok(_) => {}
+            Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+                return Ok(None);
+            }
+            Err(e) => return Err(cannot_read(e)),
+        }
+        let file = match shipmaster_platform::open(
+            OpenOptions::new().read(true),
+            &path,
+            crate::NO_FOLLOW_NO_WAIT,
+        ) {
+            Ok(file) => file,
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(e) if shipmaster_platform::links::is_loop(&e) => return Err(not_regular()),
+            Err(e) => return Err(cannot_read(e)),
+        };
+        match file.metadata() {
+            Ok(meta) if !meta.file_type().is_file() => Err(not_regular()),
+            Ok(_) => Ok(Some(file)),
+            Err(e) => Err(cannot_read(e)),
+        }
     }
 
     pub fn folder(&self) -> &Path {
@@ -158,6 +207,16 @@ impl QueueLock for QueueLockFile {
         match file.try_lock() {
             Ok(()) => {}
             Err(TryLockError::WouldBlock) => {
+                // Item 143: a reader alone holds a shared lock; it is not the queue the old
+                // text names.
+                if file.try_lock_shared().is_ok() {
+                    let _ = file.unlock();
+                    return Ok(QueueLockTake::Held {
+                        path,
+                        pid: None,
+                        since: None,
+                    });
+                }
                 let found = read_text(&file).and_then(|t| holder(&t));
                 return Ok(QueueLockTake::Held {
                     path,

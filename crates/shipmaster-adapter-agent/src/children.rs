@@ -43,22 +43,40 @@ fn failed(detail: String) -> ToolError {
     }
 }
 
-impl Children for ChildProcesses {
-    fn spawn(&self, request: &ChildRequest) -> Result<u32, ToolError> {
-        let log = request.log();
+impl ChildProcesses {
+    /// Item 143: `<program> queue <file>` in its own process group, its output appended to
+    /// `log` (`<file>.orq/queue.log`), in `/`; kept by its pid for `try_wait`.
+    pub fn spawn_queue(&self, file: &Path, log: &Path) -> Result<u32, ToolError> {
+        let folder = log.parent().unwrap_or(Path::new("/"));
+        shipmaster_platform::links::real_root(folder).map_err(failed)?;
+        let file_arg = std::ffi::OsString::from(file);
+        self.launch(
+            folder,
+            log,
+            &[std::ffi::OsString::from("queue"), file_arg],
+            Path::new("/"),
+            "shipmaster start",
+        )
+    }
+
+    /// The private log folder, the log opened for append, its start line, then the child.
+    fn launch(
+        &self,
+        folder: &Path,
+        log: &Path,
+        args: &[std::ffi::OsString],
+        cwd: &Path,
+        by: &str,
+    ) -> Result<u32, ToolError> {
         // 1. The log folder.
-        let logs = log.parent().unwrap_or(Path::new("/"));
-        if let Some(queue) = logs.parent() {
-            shipmaster_platform::links::real_root(queue).map_err(failed)?;
-        }
-        match shipmaster_platform::create_private_dir(logs) {
+        match shipmaster_platform::create_private_dir(folder) {
             Ok(()) => {}
             Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
-            Err(e) => return Err(failed(format!("cannot create {}: {e}", logs.display()))),
+            Err(e) => return Err(failed(format!("cannot create {}: {e}", folder.display()))),
         }
-        match fs::symlink_metadata(logs) {
+        match fs::symlink_metadata(folder) {
             Ok(meta) if meta.is_dir() => {}
-            _ => return Err(failed(format!("{} is not a folder", logs.display()))),
+            _ => return Err(failed(format!("{} is not a folder", folder.display()))),
         }
         // 2. The log.
         let shown = log.display();
@@ -89,18 +107,18 @@ impl Children for ChildProcesses {
             Err(e) => return Err(failed(format!("cannot open {shown}: {e}"))),
         }
         // 3. The start line.
-        let args = request.args();
         let words: Vec<String> = args
             .iter()
             .map(|arg| arg.to_string_lossy().into_owned())
             .collect();
-        writeln!(
-            file,
-            "shipmaster queue: starting {} {}",
+        // One write per line: an append of its own, never mixed with another start's.
+        let line = format!(
+            "{by}: starting {} {}\n",
             self.program.display(),
             words.join(" ")
-        )
-        .map_err(|e| failed(format!("cannot write {shown}: {e}")))?;
+        );
+        file.write_all(line.as_bytes())
+            .map_err(|e| failed(format!("cannot write {shown}: {e}")))?;
         // 4. The child.
         let start = file
             .try_clone()
@@ -108,8 +126,8 @@ impl Children for ChildProcesses {
             .and_then(|(out, err)| {
                 let mut command = Command::new(&self.program);
                 command
-                    .args(&args)
-                    .current_dir(request.path())
+                    .args(args)
+                    .current_dir(cwd)
                     .stdin(Stdio::null())
                     .stdout(out)
                     .stderr(err)
@@ -120,11 +138,11 @@ impl Children for ChildProcesses {
         let child = match start {
             Ok(child) => child,
             Err(e) => {
-                let _ = writeln!(file, "shipmaster queue: cannot start: {e}");
+                let _ = file.write_all(format!("{by}: cannot start: {e}\n").as_bytes());
                 return Err(failed(format!(
                     "cannot start {} in {}: {e}",
                     self.program.display(),
-                    request.path().display()
+                    cwd.display()
                 )));
             }
         };
@@ -132,6 +150,23 @@ impl Children for ChildProcesses {
         let pid = child.id();
         self.children().insert(pid, (child, file));
         Ok(pid)
+    }
+}
+
+impl Children for ChildProcesses {
+    fn spawn(&self, request: &ChildRequest) -> Result<u32, ToolError> {
+        let log = request.log();
+        let logs = log.parent().unwrap_or(Path::new("/"));
+        if let Some(queue) = logs.parent() {
+            shipmaster_platform::links::real_root(queue).map_err(failed)?;
+        }
+        self.launch(
+            logs,
+            log,
+            &request.args(),
+            request.path(),
+            "shipmaster queue",
+        )
     }
 
     fn try_wait(&self, pid: u32) -> Result<Option<ChildExit>, ToolError> {
@@ -150,7 +185,8 @@ impl Children for ChildProcesses {
                 };
                 // The log's own handle, the one the child wrote to; an error is ignored.
                 if let Some((_, mut log)) = children.remove(&pid) {
-                    let _ = writeln!(log, "shipmaster queue: pid {pid} ended with {exit}");
+                    let line = format!("shipmaster queue: pid {pid} ended with {exit}\n");
+                    let _ = log.write_all(line.as_bytes());
                 }
                 Ok(Some(exit))
             }

@@ -183,6 +183,13 @@ pub fn before(cmd: &Command, root: &Path, harness: &[&str]) -> Snap {
         _ => Lane::Read,
     };
     let mut allowed = vec![];
+    if lane == Lane::Queue
+        && let Some(home) = env(cmd, "HOME")
+    {
+        allowed.push(Path::new(&home).join(".shipmaster"));
+        allowed.push(Path::new(&home).join(".shipmaster/queues"));
+    }
+
     if lane != Lane::Read {
         let projects: Vec<_> = tree
             .iter()

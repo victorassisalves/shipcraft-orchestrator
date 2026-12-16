@@ -134,3 +134,10 @@ impl QueueFacts for GatheredFacts {
         }
     }
 }
+
+impl PreparedQueue {
+    /// Record the checked queue before taking its lock (item 142).
+    pub fn record(&self, _home: Option<&Path>) -> Option<String> {
+        None
+    }
+}

@@ -50,23 +50,29 @@ pub fn secret_name(name: &str) -> bool {
         || upper.ends_with("_PWD")
 }
 
-/// `text` with every match of the mask's rules replaced by [`MASK`]: rules 1 and 2 on the
-/// text as given, then rules 3, 4 and 5, each on the result of the one before.
+/// `text` with every match of the mask's rules replaced by [`MASK`].
 pub fn mask(text: &str, secrets: &[String]) -> String {
-    let mut ranges = given(text, secrets);
-    ranges.extend(keys(text));
-    let text = replace(text, ranges);
-    let text = replace(&text, urls(&text));
-    let text = replace(&text, tokens(&text));
-    replace(&text, values(&text))
+    replace(text, &hidden(text, secrets))
 }
 
-/// `text` with each range replaced by [`MASK`]; ranges that overlap become one.
-fn replace(text: &str, mut ranges: Vec<(usize, usize)>) -> String {
-    ranges.retain(|(start, end)| start < end);
-    if ranges.is_empty() {
-        return text.to_owned();
+/// What [`mask`] hides, as ranges of `text`: rules 1 and 2 on the text as given, then rules
+/// 3, 4 and 5, each on the result of the one before.
+pub fn hidden(text: &str, secrets: &[String]) -> Vec<(usize, usize)> {
+    let mut ranges = given(text, secrets);
+    ranges.extend(keys(text));
+    let mut ranges = merge(ranges);
+    for rule in [urls, tokens, values] {
+        let found = rule(&replace(text, &ranges));
+        let found = in_original(&ranges, found);
+        ranges.extend(found);
+        ranges = merge(ranges);
     }
+    ranges
+}
+
+/// `ranges` in order; those that overlap become one.
+pub fn merge(mut ranges: Vec<(usize, usize)>) -> Vec<(usize, usize)> {
+    ranges.retain(|(start, end)| start < end);
     ranges.sort_unstable();
     let mut merged: Vec<(usize, usize)> = Vec::with_capacity(ranges.len());
     for (start, end) in ranges {
@@ -75,15 +81,53 @@ fn replace(text: &str, mut ranges: Vec<(usize, usize)>) -> String {
             _ => merged.push((start, end)),
         }
     }
+    merged
+}
+
+/// `text` with each of the merged `ranges` replaced by [`MASK`].
+pub fn replace(text: &str, ranges: &[(usize, usize)]) -> String {
     let mut out = String::with_capacity(text.len());
     let mut copied = 0;
-    for (start, end) in merged {
+    for &(start, end) in ranges {
         out.push_str(text.get(copied..start).unwrap_or_default());
         out.push_str(MASK);
         copied = end;
     }
     out.push_str(text.get(copied..).unwrap_or_default());
     out
+}
+
+/// Ranges `found` in the text that [`replace`] gave for `ranges`, as ranges of the original;
+/// a range that touches part of a [`MASK`] takes all that it hides.
+fn in_original(ranges: &[(usize, usize)], found: Vec<(usize, usize)>) -> Vec<(usize, usize)> {
+    let mut masks = Vec::with_capacity(ranges.len());
+    let (mut at, mut copied) = (0, 0);
+    for &(start, end) in ranges {
+        at += start - copied;
+        masks.push(at);
+        at += MASK.len();
+        copied = end;
+    }
+    // `before`: how many masks start before the place.
+    let place = |at: usize, before: usize, inside: fn((usize, usize)) -> usize| {
+        let Some(last) = before.checked_sub(1) else {
+            return at;
+        };
+        let past = masks[last] + MASK.len();
+        if at < past {
+            inside(ranges[last])
+        } else {
+            ranges[last].1 + (at - past)
+        }
+    };
+    found
+        .into_iter()
+        .map(|(start, end)| {
+            let from = masks.partition_point(|mask| *mask <= start);
+            let to = masks.partition_point(|mask| *mask < end);
+            (place(start, from, |r| r.0), place(end, to, |r| r.1))
+        })
+        .collect()
 }
 
 /// Rule 1: each given value of at least 8 characters, wherever it stands.
@@ -114,10 +158,10 @@ fn key_marker(text: &str, at: usize) -> Option<(bool, usize)> {
     } else {
         return None;
     };
-    let line = rest.find(['\n', '\r']).unwrap_or(rest.len());
-    let close = after + rest.get(after..line)?.find("-----")?;
-    rest.get(after..close)?
-        .contains("PRIVATE KEY")
+    // The dashes first: the next marker has some, so no part of the text is read twice.
+    let close = after + rest.get(after..)?.find("-----")?;
+    let label = rest.get(after..close)?;
+    (label.contains("PRIVATE KEY") && !label.contains(['\n', '\r']))
         .then_some((begin, at + close + "-----".len()))
 }
 
@@ -231,26 +275,6 @@ fn sign(bytes: &[u8], from: usize) -> Option<usize> {
     real.then_some(at)
 }
 
-/// The quote that closes the one at `open`, on its line; a quote after a backslash does not.
-fn closing_quote(bytes: &[u8], open: usize) -> Option<usize> {
-    let quote = *bytes.get(open)?;
-    let mut at = open + 1;
-    while let Some(&byte) = bytes.get(at) {
-        if line_break(byte) {
-            return None;
-        }
-        if byte == b'\\' && bytes.get(at + 1).is_some_and(|b| !line_break(*b)) {
-            at += 2;
-            continue;
-        }
-        if byte == quote {
-            return Some(at);
-        }
-        at += 1;
-    }
-    None
-}
-
 /// The start of the `\"` (or `\'`) that closes a value opened by one, on its line.
 fn closing_escaped(bytes: &[u8], from: usize, quote: u8) -> Option<usize> {
     let mut at = from;
@@ -266,102 +290,50 @@ fn closing_escaped(bytes: &[u8], from: usize, quote: u8) -> Option<usize> {
     None
 }
 
-/// The bracket that closes the one at `open`, within [`BRACKET_REACH`] bytes; brackets in
-/// quotes do not count.
-fn closing_bracket(bytes: &[u8], open: usize) -> Option<usize> {
-    let limit = (open + BRACKET_REACH).min(bytes.len());
-    let mut depth = 0usize;
-    let mut at = open;
-    while at < limit {
-        match bytes[at] {
-            b'(' | b'[' | b'{' => depth += 1,
-            b')' | b']' | b'}' => {
-                depth = depth.saturating_sub(1);
-                if depth == 0 {
-                    return Some(at);
-                }
+/// For each quote and opening bracket of a text, the place of what closes it, or 0: a quote on
+/// its line, where one after a backslash does not close; a bracket within [`BRACKET_REACH`]
+/// bytes, where brackets in quotes do not count. Read once, from the end back.
+fn closers(bytes: &[u8]) -> Vec<usize> {
+    let mut closers = vec![0; bytes.len()];
+    // For `"` and `'`: what closes a value read from the next byte, and from the one after it.
+    let (mut next, mut after) = ([0; 2], [0; 2]);
+    // For each place, the first closing bracket from it on with no opening one, or 0.
+    let mut unopened = vec![0; bytes.len() + 1];
+    for (at, &byte) in bytes.iter().enumerate().rev() {
+        let here = match byte {
+            b'\n' | b'\r' => [0; 2],
+            b'\\' if bytes.get(at + 1).is_some_and(|b| !line_break(*b)) => after,
+            b'"' => {
+                closers[at] = next[0];
+                [at, next[1]]
             }
-            b'"' | b'\'' => {
-                if let Some(close) = closing_quote(bytes, at) {
-                    at = close;
-                }
+            b'\'' => {
+                closers[at] = next[1];
+                [next[0], at]
             }
-            _ => {}
+            _ => next,
+        };
+        (next, after) = (here, next);
+        if opens(byte) && unopened[at + 1] < at + BRACKET_REACH {
+            closers[at] = unopened[at + 1];
         }
-        at += 1;
+        unopened[at] = if closes(byte) {
+            at
+        } else if opens(byte) && closers[at] == 0 {
+            0
+        } else {
+            unopened[at.max(closers[at]) + 1]
+        };
     }
-    None
+    closers
 }
 
-/// The end of a value that no quote opens, starting at `from`.
-fn bare_end(bytes: &[u8], from: usize) -> usize {
-    let enclosing = enclosing_opener(bytes, from);
-    let mut at = from;
-    while let Some(&byte) = bytes.get(at) {
-        if byte.is_ascii_whitespace() || byte == b',' || byte == b';' {
-            break;
-        }
-        if byte == b'&' && !(at == from && bytes.get(at + 1).is_some_and(|b| is_quote(*b))) {
-            break;
-        }
-        if is_quote(byte) {
-            let before = bytes.get(from..at).unwrap_or_default();
-            let after_sign = before.last().is_some_and(|b| b"([{#$@&".contains(b));
-            let prefix = !before.is_empty() && before.iter().all(|b| b"bBrRuUfFcClL#".contains(b));
-            match closing_quote(bytes, at).filter(|_| after_sign || prefix) {
-                Some(close) => {
-                    at = close + 1;
-                    continue;
-                }
-                None => break,
-            }
-        }
-        if matches!(byte, b'(' | b'[' | b'{')
-            && let Some(close) = closing_bracket(bytes, at)
-        {
-            at = close + 1;
-            continue;
-        }
-        if enclosing.is_some_and(|open| closes(open, byte)) {
-            break;
-        }
-        at += 1;
-    }
-    at
+fn opens(byte: u8) -> bool {
+    matches!(byte, b'(' | b'[' | b'{')
 }
 
-/// Whether `close` is the closing bracket of `open`.
-fn closes(open: u8, close: u8) -> bool {
-    matches!((open, close), (b'(', b')') | (b'[', b']') | (b'{', b'}'))
-}
-
-/// The innermost bracket opened on the line before `from` that has not closed by then.
-/// A closing bracket ends a value only when it closes that one: `map[auth:[Bearer x]]`
-/// ends at its last `]`, while `password=)hunter2` is masked whole. Brackets in quotes that
-/// close before `from` do not count: `message="(" password=)hunter2` is masked whole too.
-fn enclosing_opener(bytes: &[u8], from: usize) -> Option<u8> {
-    let before = bytes.get(..from).unwrap_or_default();
-    let mut at = before
-        .iter()
-        .rposition(|b| *b == b'\n' || *b == b'\r')
-        .map_or(0, |at| at + 1);
-    let mut open = Vec::new();
-    while let Some(&byte) = before.get(at) {
-        match byte {
-            b'(' | b'[' | b'{' => open.push(byte),
-            b')' | b']' | b'}' if open.last().is_some_and(|top| closes(*top, byte)) => {
-                open.pop();
-            }
-            b'"' | b'\'' => {
-                if let Some(close) = closing_quote(bytes, at).filter(|close| *close < from) {
-                    at = close;
-                }
-            }
-            _ => {}
-        }
-        at += 1;
-    }
-    open.last().copied()
+fn closes(byte: u8) -> bool {
+    matches!(byte, b')' | b']' | b'}')
 }
 
 /// A value found by rule 5.
@@ -371,45 +343,101 @@ struct Value {
     quoted: bool,
 }
 
-/// The value that starts at or after `from`: white space, line breaks and backslashes may
-/// stand before it; a quote that closes on its line opens a value masked whole up to it.
-fn value_at(bytes: &[u8], from: usize) -> Option<Value> {
-    let mut at = from;
-    loop {
-        let skipped = at;
+/// What reads the values of rule 5 in one text.
+struct Reader<'a> {
+    bytes: &'a [u8],
+    closers: Vec<usize>,
+    /// The last value that no quote opened.
+    bare: (usize, usize),
+}
+
+impl Reader<'_> {
+    /// The end of a value that no quote opens, starting at `from`. A value that starts in the
+    /// last one ends with it, so that names in a row do not read the same text again.
+    fn bare_end(&mut self, from: usize) -> usize {
+        let bytes = self.bytes;
+        let mut at = from;
         while bytes
             .get(at)
-            .is_some_and(|b| b.is_ascii_whitespace() || *b == b'\\')
+            .is_some_and(|b| b"bBrRuUfFcClL#$@".contains(b))
         {
             at += 1;
         }
-        let byte = *bytes.get(at)?;
-        if !is_quote(byte) {
-            let end = bare_end(bytes, at);
-            return (end > at).then_some(Value {
-                start: at,
-                end,
-                quoted: false,
-            });
-        }
-        let escaped = at > skipped && bytes[at - 1] == b'\\';
-        let close = if escaped {
-            closing_escaped(bytes, at + 1, byte)
-        } else {
-            closing_quote(bytes, at)
+        at = match bytes.get(at) {
+            Some(b) if at > from && is_quote(*b) && self.closers[at] > 0 => self.closers[at] + 1,
+            _ => from,
         };
-        match close {
-            Some(close) if close > at + 1 => {
-                return Some(Value {
-                    start: at + 1,
-                    end: close,
-                    quoted: true,
+        if (self.bare.0..self.bare.1).contains(&at) {
+            return self.bare.1;
+        }
+        // Closing brackets with no opening one in the value are a part of it, but for those at
+        // its end after a bracket that closed in it: the last of `map[auth:[Bearer x]]`.
+        let (mut group, mut tail) = (false, None);
+        while let Some(&byte) = bytes.get(at) {
+            let quoted = is_quote(byte);
+            let literal =
+                quoted && at > from && self.closers[at] > 0 && b"([{#$@&".contains(&bytes[at - 1]);
+            let reference = at == from && bytes.get(at + 1).is_some_and(|b| is_quote(*b));
+            if byte.is_ascii_whitespace()
+                || matches!(byte, b',' | b';')
+                || (byte == b'&' && !reference)
+                || (quoted && !literal)
+            {
+                break;
+            }
+            if closes(byte) && group {
+                tail = tail.or(Some(at));
+            } else {
+                tail = None;
+            }
+            group |= opens(byte) && self.closers[at] > 0;
+            at = at.max(self.closers[at]) + 1;
+        }
+        self.bare = (from, tail.unwrap_or(at));
+        self.bare.1
+    }
+
+    /// The value that starts at or after `from`: white space, line breaks and backslashes may
+    /// stand before it; a quote that closes on its line opens a value masked whole up to it.
+    fn value_at(&mut self, from: usize) -> Option<Value> {
+        let bytes = self.bytes;
+        let mut at = from;
+        loop {
+            let skipped = at;
+            while bytes
+                .get(at)
+                .is_some_and(|b| b.is_ascii_whitespace() || *b == b'\\')
+            {
+                at += 1;
+            }
+            let byte = *bytes.get(at)?;
+            if !is_quote(byte) {
+                let end = self.bare_end(at);
+                return (end > at).then_some(Value {
+                    start: at,
+                    end,
+                    quoted: false,
                 });
             }
-            // An empty value: the one after it is taken.
-            Some(close) => at = close + if escaped { 2 } else { 1 },
-            // A quote that does not close on its line opens nothing.
-            None => at += 1,
+            let escaped = at > skipped && bytes[at - 1] == b'\\';
+            let close = if escaped {
+                closing_escaped(bytes, at + 1, byte)
+            } else {
+                Some(self.closers[at]).filter(|close| *close > 0)
+            };
+            match close {
+                Some(close) if close > at + 1 => {
+                    return Some(Value {
+                        start: at + 1,
+                        end: close,
+                        quoted: true,
+                    });
+                }
+                // An empty value: the one after it is taken.
+                Some(close) => at = close + if escaped { 2 } else { 1 },
+                // A quote that does not close on its line opens nothing.
+                None => at += 1,
+            }
         }
     }
 }
@@ -417,41 +445,42 @@ fn value_at(bytes: &[u8], from: usize) -> Option<Value> {
 /// Rule 5: the value after `Bearer` and white space, or after a secret name and a sign.
 fn values(text: &str) -> Vec<(usize, usize)> {
     let bytes = text.as_bytes();
+    let mut reader = Reader {
+        bytes,
+        closers: closers(bytes),
+        bare: (0, 0),
+    };
+    let blank = |at: usize| bytes.get(at).is_some_and(u8::is_ascii_whitespace);
     let mut ranges = Vec::new();
     for at in run_starts(bytes) {
         let end = run_end(bytes, at);
-        let word = text.get(at..end).unwrap_or_default();
-        if word == "Bearer" && bytes.get(end).is_some_and(u8::is_ascii_whitespace) {
-            if let Some(value) = value_at(bytes, end) {
+        let name = text.get(at..end).unwrap_or_default();
+        let mut from = if name == "Bearer" && blank(end) {
+            end
+        } else if let Some(sign_end) = sign(bytes, end).filter(|_| secret_name(name)) {
+            sign_end
+        } else {
+            continue;
+        };
+        let auth = name.to_ascii_uppercase().contains("AUTH");
+        // The words of a scheme and the marks of YAML may stand before the value.
+        while let Some(value) = reader.value_at(from) {
+            let word = text.get(value.start..value.end).unwrap_or_default();
+            let scheme = SCHEMES.iter().any(|s| word.eq_ignore_ascii_case(s));
+            let mark = YAML_MARKS.contains(&word);
+            let before = !value.quoted
+                && (scheme || mark)
+                && (blank(value.end) || value.end == bytes.len())
+                && sign(bytes, value.end).is_none();
+            if !(before && (mark || auth || word == "Bearer")) {
                 ranges.push((value.start, value.end));
             }
-        } else if secret_name(word)
-            && let Some(sign_end) = sign(bytes, end)
-            && let Some(value) = value_at(bytes, sign_end)
-        {
-            named_value(text, word, value, &mut ranges);
+            // `Bearer` is a name of its own: the value after it is found there.
+            if !before || word == "Bearer" {
+                break;
+            }
+            from = value.end;
         }
     }
     ranges
-}
-
-/// The ranges of a secret name's value: a scheme's word or a mark of YAML may stand first.
-fn named_value(text: &str, name: &str, value: Value, ranges: &mut Vec<(usize, usize)>) {
-    let bytes = text.as_bytes();
-    let word = text.get(value.start..value.end).unwrap_or_default();
-    let scheme = SCHEMES.iter().any(|s| word.eq_ignore_ascii_case(s));
-    let kept = word == "Bearer" || (scheme && name.to_ascii_uppercase().contains("AUTH"));
-    let yaml = YAML_MARKS.contains(&word);
-    // The word stands alone: white space or the end after it, and no sign.
-    let alone = bytes.get(value.end).is_none_or(|b| b.is_ascii_whitespace());
-    if !value.quoted && (scheme || yaml) && alone && sign(bytes, value.end).is_none() {
-        if !kept && !yaml {
-            ranges.push((value.start, value.end));
-        }
-        if let Some(next) = value_at(bytes, value.end) {
-            ranges.push((next.start, next.end));
-        }
-        return;
-    }
-    ranges.push((value.start, value.end));
 }

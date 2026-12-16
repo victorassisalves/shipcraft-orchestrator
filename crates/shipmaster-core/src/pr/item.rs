@@ -224,6 +224,7 @@ pub(super) fn item_lane(
     );
     rows.start(Phase::Green, green_role, None)
         .map_err(|e| after.tool(e))?;
+    let request = rows.noted(request, progress);
     let end = run.agents.run(&request).map_err(|e| after.tool(e))?;
     rows.session(&end);
     let how = session_how(&end, request.timeout());

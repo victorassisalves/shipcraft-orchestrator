@@ -13,7 +13,9 @@ use shipmaster_adapter_agent::{AgentCli, DraftCli, SESSION_MARKERS};
 use shipmaster_adapter_git::GitCli;
 use shipmaster_adapter_github::GhCli;
 use shipmaster_adapter_item_files::ItemFiles;
-use shipmaster_adapter_journal::{ItemLockFiles, JournalFiles, SlotFiles, SystemClock};
+use shipmaster_adapter_journal::{
+    AnswerFiles, ItemLockFiles, JournalFiles, SlotFiles, SystemClock,
+};
 use shipmaster_adapter_notify::CommandNotifier;
 use shipmaster_adapter_shipcraft::ShipcraftCli;
 use shipmaster_core::{
@@ -301,7 +303,7 @@ impl PreparedRun {
         });
         let clock = RunClock::new(cancel.clone());
         let queue = match (&self.queue, &wired.slots) {
-            (Some(queue), Some(slots)) => Some((&queue.spec, slots)),
+            (Some(queue), Some(slots)) => Some((&queue.spec, slots, queue.project.as_str())),
             _ => None,
         };
         let settings = Settings {
@@ -477,7 +479,8 @@ struct Settings<'a> {
     /// The notify program behind the run's cancel (item 096).
     notifier: Option<&'a dyn Notifier>,
     /// With `--queue`: the queue file and its slots (item 026).
-    queue: Option<(&'a QueueSpec, &'a SlotFiles)>,
+    /// Item 145: and the queue file's name of the project, whose answers the run reads.
+    queue: Option<(&'a QueueSpec, &'a SlotFiles, &'a str)>,
     /// Item 036: the `ORQ_SESSION` value `shipcraft pr` gets, the one `AgentCli` carries.
     session: &'a str,
     /// Item 049: with `--draft`, the draft session's runner.
@@ -532,7 +535,7 @@ fn run_item(
     let git = GitCli::new(path).with_cancel(cancel.clone());
     let gh = GhCli::new(path).with_cancel(cancel.clone());
     let notice: &dyn Fn(&str) = settings.notice;
-    let slot_ports = settings.queue.map(|(spec, slots)| {
+    let slot_ports = settings.queue.map(|(spec, slots, _)| {
         SlotPorts::new(
             slots,
             spec.limits(),
@@ -582,6 +585,10 @@ fn run_item(
     let pr = PrPorts::new(&green, pr_runner, &gh, settings.clock);
     let journaled = JournalPorts::new(&pr, &git, journal, journal, &SystemClock);
     let resume = ResumePorts::new(&journaled, agents);
+    // Item 145: a run with `--queue` carries the answer of its queue file's answers.
+    let answers = settings
+        .queue
+        .map(|(spec, _, project)| (AnswerFiles::new(&spec.folder()), project));
     // Item 037: a GREEN may report a wrong test, and orq runs the repair.
     let mut ports = FixPorts::new(&resume, &shipcraft, &gh, &git)
         .with_github_ci(&shipcraft, &gh)
@@ -592,6 +599,9 @@ fn run_item(
         .with_draft_rows(journal);
     if settings.pack {
         ports = ports.with_packs(&items, journal);
+    }
+    if let Some((store, project)) = &answers {
+        ports = ports.with_answers(store, project);
     }
     if let Some(minutes) = settings.merge_wait {
         ports = ports.with_merge_wait(minutes);

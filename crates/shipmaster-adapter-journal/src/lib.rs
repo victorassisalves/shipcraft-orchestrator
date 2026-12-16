@@ -14,9 +14,10 @@
 
 use serde_json::{Map, Value, json};
 use shipmaster_core::{
-    AttemptEnd, AttemptKey, AttemptResult, AttemptStart, Clock, ClosedRow, ClosedSource, FixReason,
-    ITEM_LOCK_POLL, ITEM_LOCK_TRIES, ItemRun, Journal, JournalRead, JournalRow, MergeRow, Phase,
-    Role, RunHolder, RunLock, SessionEnd, Sha, Timestamp, Tokens, ToolError, WallClock,
+    AnswerRef, AttemptEnd, AttemptKey, AttemptResult, AttemptStart, Clock, ClosedRow, ClosedSource,
+    FixReason, ITEM_LOCK_POLL, ITEM_LOCK_TRIES, ItemRun, Journal, JournalRead, JournalRow,
+    MergeRow, PendingChoice, Phase, Role, RunHolder, RunLock, SessionEnd, Sha, Timestamp, Tokens,
+    ToolError, WallClock,
 };
 use shipmaster_platform::{OpenFlags, links};
 use std::collections::HashSet;
@@ -348,6 +349,17 @@ fn row_json(row: &JournalRow) -> Value {
                 let stash = opt_str(start.stash().as_ref().map(Sha::as_str));
                 object.insert("repair".into(), json!({ "stash": stash }));
             }
+            // Item 145: only the row of a session that carries an answer names it.
+            if let (Some(answer), Value::Object(object)) = (start.answer(), &mut row) {
+                object.insert(
+                    "answer".into(),
+                    json!({
+                        "at": answer.at().to_string(),
+                        "choice": answer.choice().name(),
+                        "note": answer.note(),
+                    }),
+                );
+            }
             row
         }
         JournalRow::End(end) => {
@@ -476,6 +488,17 @@ fn parse_row(object: &Map<String, Value>) -> Option<JournalRow> {
             if let Some(repair) = object.get("repair") {
                 let stash = nullable_sha(repair.as_object()?, "stash")?;
                 start = start.with_repair(stash);
+            }
+            // Item 145: `{"at", "choice", "note"}`; a choice this version does not know is a
+            // row with no answer (choice 11).
+            if let Some(answer) = object.get("answer") {
+                let answer = answer.as_object()?;
+                let at = Timestamp::parse(answer.get("at")?.as_str()?)?;
+                let choice = answer.get("choice")?.as_str()?;
+                let note = answer.get("note")?.as_bool()?;
+                if let Some(choice) = PendingChoice::parse(choice) {
+                    start = start.with_answer(AnswerRef::new(at, choice, note));
+                }
             }
             Some(JournalRow::Start(start))
         }

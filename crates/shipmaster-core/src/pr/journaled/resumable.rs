@@ -62,6 +62,10 @@ fn resumable(
     // 4. The journal and its skipped-line notices.
     let (read, common_dir) = open_journal(journal, progress)?;
 
+    // Item 145: the answer this run carries, from the rows read before it writes any.
+    let carry =
+        fix.and_then(|fix| carried_answer(fix, journal, plan.item().id(), read.rows(), progress));
+
     // 5. The session probe, before anything is written (choice 8).
     match ports.probe.running(git_dir) {
         Ok(None) => {}
@@ -90,6 +94,7 @@ fn resumable(
     }
 
     let mut rows = JournalRows::new(journal, &id, &seen).with_session_dir(git_dir);
+    rows.carry = carry;
     if let Some(fix) = fix {
         let (Checked::Fresh(checkout) | Checked::Resume(checkout)) = &checked;
         rows.fix = Some(FixCtx {
@@ -134,6 +139,34 @@ fn resumable(
         )));
     }
     result
+}
+
+/// Item 145: the answer of "Which answer a run carries", read once with the clock; answers
+/// that cannot be read give one line, and the run goes on without them.
+fn carried_answer(
+    fix: &FixPorts<'_>,
+    journal: &JournalPorts<'_>,
+    item: &str,
+    rows: &[JournalRow],
+    progress: &mut dyn FnMut(&RunEvent),
+) -> Option<PendingAnswer> {
+    let (store, project) = fix.answers?;
+    let answers = match store.answers() {
+        Ok(answers) => answers,
+        Err(e) => {
+            progress(&RunEvent::Line(format!(
+                "shipmaster: the answers cannot be read: {}; this run goes on without them",
+                error_detail(&e)
+                    .chars()
+                    .filter(|c| !c.is_control())
+                    .collect::<String>()
+            )));
+            return None;
+        }
+    };
+    let now = journal.wall.now();
+    let answers: Vec<PendingAnswer> = answers.into_iter().filter(|a| a.at() <= now).collect();
+    pending_carried_answer(&answers, project, item, rows).cloned()
 }
 
 /// Step 5's refusal: a session of an earlier run may still run.

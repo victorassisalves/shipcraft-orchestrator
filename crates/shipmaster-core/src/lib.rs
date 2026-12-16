@@ -1050,6 +1050,8 @@ pub struct SessionRequest {
     timeout: Duration,
     permission: PermissionMode,
     session_dir: Option<PathBuf>,
+    /// Item 145: what follows the prompt on standard input.
+    input: Option<String>,
 }
 impl SessionRequest {
     /// Permission mode `Auto`. The accessors return exactly what was given.
@@ -1069,6 +1071,7 @@ impl SessionRequest {
             timeout,
             permission: PermissionMode::Auto,
             session_dir: None,
+            input: None,
         }
     }
     /// The checkout's git dir, in which the runner records the session's process group while
@@ -1468,6 +1471,15 @@ trait Rows {
     /// Item 050: the draft's end row, once per started row, after its readings are kept.
     /// Failures print a line; nothing without a draft start row.
     fn draft_end(&mut self, _end: DraftEnd, _progress: &mut dyn FnMut(&RunEvent)) {}
+    /// Item 145: right before a session, `request` with the note its start row took, and the
+    /// line that says so. Without a carried note, `request` as it is.
+    fn noted(
+        &mut self,
+        request: SessionRequest,
+        _progress: &mut dyn FnMut(&RunEvent),
+    ) -> SessionRequest {
+        request
+    }
 }
 
 /// Item 037: what the GREEN steps ask of the wrong-test repair.
@@ -2060,6 +2072,7 @@ fn red_session(
     );
     rows.start(Phase::Red, red_role, None)
         .map_err(|e| after.tool(e))?;
+    let request = rows.noted(request, progress);
     let end = ports.agents.run(&request).map_err(|e| after.tool(e))?;
     rows.session(&end);
     let how = session_how(&end, request.timeout());
@@ -2480,6 +2493,7 @@ fn green_loop(
         }
         rows.start(Phase::Green, green_role, Some((&lock, red_commit)))
             .map_err(|e| after.tool(e))?;
+        let request = rows.noted(request, progress);
         let end = run.agents.run(&request).map_err(|e| after.tool(e))?;
         rows.session(&end);
         let how = session_how(&end, request.timeout());
@@ -3048,10 +3062,13 @@ mod actions;
 pub use actions::*;
 
 impl SessionRequest {
-    pub fn with_input(self, _input: &str) -> Self {
+    /// Item 145: what follows the prompt on standard input. `new` leaves it `None`; `prompt()`
+    /// does not change.
+    pub fn with_input(mut self, input: &str) -> Self {
+        self.input = Some(input.to_owned());
         self
     }
     pub fn input(&self) -> Option<&str> {
-        None
+        self.input.as_deref()
     }
 }

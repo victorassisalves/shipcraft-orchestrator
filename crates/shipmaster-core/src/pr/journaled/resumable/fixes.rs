@@ -372,6 +372,7 @@ impl Fixes for JournalRows<'_> {
         };
         let request = SessionRequest::new(&role, Phase::Fix, &root, &prompt, timeout)
             .with_session_dir(&git_dir);
+        let request = self.noted(request, progress);
         let end = green
             .run
             .agents

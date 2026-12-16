@@ -61,7 +61,7 @@ These are the commands `shipmaster` has today. Their lines and exit codes are in
 - `shipmaster pending <file> [--json]` lists what waits for a person, with the evidence to decide. It is read-only.
 - `shipmaster wait [<file>] <project> <id> [--after-merge] [--timeout=<minutes>]` waits until the item is done, ready to merge, needs a person or stopped, and says so with its exit code and two lines. It is read-only.
 - With no `<file>`, inside a project of a listed queue file, `status`, `pending` and `wait` use that file.
-- `shipmaster answer <file> <id> retry|hold [--json]` answers one entry of `shipmaster pending`. With `--json` it prints a `shipmaster-answer` document.
+- `shipmaster answer <file> <id> <choice> [--note] [--json]` answers one entry of `shipmaster pending` with `retry` or `hold`. With `--note`, a `retry` reads a note from standard input for the next session of the item. With `--json` it prints a `shipmaster-answer` document.
 - `shipmaster watch <file> <project> <id> [--json] [--after=<cursor>] [--limit=<n>] [--follow]` shows the events of an item's agent sessions. It is read-only.
 - `shipmaster close <file> <project> <id>... --from-report|--pr=<number>` records old items as delivered, with their evidence. A person runs it, outside every agent session.
 - `shipmaster report <project> [<item>] [--json]` prints attempts, fix rounds, time, tokens and known cost per item.

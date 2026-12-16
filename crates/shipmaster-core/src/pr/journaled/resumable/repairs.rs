@@ -517,6 +517,7 @@ impl JournalRows<'_> {
         if let Some(dir) = &self.session_dir {
             request = request.with_session_dir(dir);
         }
+        let request = self.noted(request, progress);
         let end = green
             .run
             .agents

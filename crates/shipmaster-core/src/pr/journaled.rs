@@ -212,6 +212,11 @@ struct JournalRows<'j> {
     pending: Option<(String, Vec<(String, String)>)>,
     /// Item 050: the draft's attempt, started and not ended yet; kept apart from `open`.
     draft: Option<AttemptKey>,
+    /// Item 145: the answer the next start row takes; read once, before any row is written.
+    carry: Option<PendingAnswer>,
+    /// Item 145: the note block, its size and the phase of the start row that took it, for
+    /// that row's session.
+    input: Option<(String, usize, Phase)>,
 }
 impl<'j> JournalRows<'j> {
     fn new(ports: &JournalPorts<'j>, item: &str, read: &[JournalRow]) -> Self {
@@ -234,6 +239,8 @@ impl<'j> JournalRows<'j> {
             fix: None,
             pending: None,
             draft: None,
+            carry: None,
+            input: None,
         }
     }
 
@@ -290,7 +297,20 @@ impl<'j> JournalRows<'j> {
         if let Some(stash) = repair {
             row = row.with_repair(stash);
         }
+        // Item 145 choice 5: the first start row written takes the answer.
+        self.input = None;
+        let carried = self.carry.take();
+        if let Some(answer) = &carried {
+            row = row.with_answer(AnswerRef::new(
+                answer.at(),
+                answer.choice(),
+                answer.note().is_some(),
+            ));
+        }
         self.append(JournalRow::Start(row))?;
+        if let Some(note) = carried.as_ref().and_then(PendingAnswer::note) {
+            self.input = Some((note.block(), note.text().len(), phase));
+        }
         self.highest.insert(phase, n);
         self.open = Some(Open {
             key,
@@ -337,6 +357,22 @@ impl<'j> JournalRows<'j> {
             row = row.with_session(end);
         }
         self.append(JournalRow::End(row.with_wrong_test(test, report)))
+    }
+
+    /// Item 145: `request` with the note of the start row written last, once, and its line.
+    fn noted(
+        &mut self,
+        request: SessionRequest,
+        progress: &mut dyn FnMut(&RunEvent),
+    ) -> SessionRequest {
+        let Some((block, bytes, phase)) = self.input.take() else {
+            return request;
+        };
+        progress(&RunEvent::Line(format!(
+            "shipmaster: the answer retry goes to this {} session, with a note of {bytes} bytes",
+            phase.name()
+        )));
+        request.with_input(&block)
     }
 
     /// Every session request carries `git_dir` (item 013 choice 8).
@@ -520,6 +556,14 @@ impl Rows for JournalRows<'_> {
         red: Option<(&str, Option<Sha>)>,
     ) -> Result<(), ToolError> {
         self.begin(phase, role, red, None)
+    }
+
+    fn noted(
+        &mut self,
+        request: SessionRequest,
+        progress: &mut dyn FnMut(&RunEvent),
+    ) -> SessionRequest {
+        JournalRows::noted(self, request, progress)
     }
 
     fn session(&mut self, end: &SessionEnd) {

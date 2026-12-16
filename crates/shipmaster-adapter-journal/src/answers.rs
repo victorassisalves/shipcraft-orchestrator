@@ -5,7 +5,8 @@
 
 use serde_json::{Value, json};
 use shipmaster_core::{
-    PENDING_ANSWERS_FILE, PendingAnswer, PendingAnswerStore, PendingChoice, Timestamp, ToolError,
+    PENDING_ANSWERS_FILE, PendingAnswer, PendingAnswerStore, PendingChoice, PendingNote, Timestamp,
+    ToolError,
 };
 use shipmaster_platform::OpenFlags;
 use std::fs::{self, OpenOptions, TryLockError};
@@ -14,6 +15,8 @@ use std::path::{Path, PathBuf};
 
 /// The line's schema version.
 const VERSION: u64 = 1;
+/// Item 145: the version of a line with a note.
+const NOTE_VERSION: u64 = 2;
 
 /// The answers file `<folder>/answers.jsonl` (item 069).
 pub struct AnswerFiles {
@@ -46,7 +49,8 @@ fn answer(line: &[u8]) -> Option<PendingAnswer> {
     let Ok(Value::Object(object)) = serde_json::from_str::<Value>(text) else {
         return None;
     };
-    if object.get("v").and_then(Value::as_u64) != Some(VERSION) {
+    let version = object.get("v").and_then(Value::as_u64)?;
+    if version != VERSION && version != NOTE_VERSION {
         return None;
     }
     let id = object
@@ -66,11 +70,33 @@ fn answer(line: &[u8]) -> Option<PendingAnswer> {
         Value::String(text) => Some(Timestamp::parse(text)?),
         _ => return None,
     };
-    Some(PendingAnswer::new(id, at_row, choice, at))
+    let answer = PendingAnswer::new(id, at_row, choice, at);
+    if version == VERSION {
+        return Some(answer);
+    }
+    // Item 145: a version 2 line has a note, a text or null.
+    match object.get("note")? {
+        Value::Null => Some(answer),
+        Value::String(text) => Some(answer.with_note(PendingNote::new(text).ok()?)),
+        _ => None,
+    }
 }
 
 /// The line of `answer`, ended by `\n`.
 fn line(answer: &PendingAnswer) -> String {
+    if let Some(note) = answer.note() {
+        return format!(
+            "{}\n",
+            json!({
+                "v": NOTE_VERSION,
+                "id": answer.id(),
+                "at_row": answer.at_row().map(|at| at.to_string()),
+                "choice": answer.choice().name(),
+                "at": answer.at().to_string(),
+                "note": note.text(),
+            })
+        );
+    }
     format!(
         "{}\n",
         json!({

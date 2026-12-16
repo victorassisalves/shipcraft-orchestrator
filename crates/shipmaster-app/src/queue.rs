@@ -142,3 +142,33 @@ impl PreparedQueue {
         crate::find::record(&self.spec, home)
     }
 }
+
+/// Item 143: the result of starting a background queue.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Started {
+    Started {
+        file: std::path::PathBuf,
+        pid: u32,
+        log: std::path::PathBuf,
+    },
+    AlreadyRuns {
+        file: std::path::PathBuf,
+        pid: Option<u32>,
+        since: Option<shipmaster_core::Timestamp>,
+    },
+}
+
+/// RED stub for item 143.
+pub fn start(_file: &Path, _program: &Path, _env: &Environment) -> Result<Started, Refusal> {
+    Err(Refusal::new(
+        "shipmaster",
+        "not implemented",
+        "not implemented",
+        "not implemented",
+    ))
+}
+
+/// RED stub for item 143.
+pub fn started_text(_started: &Started) -> String {
+    String::new()
+}

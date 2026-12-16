@@ -14,6 +14,13 @@ const VERSION: u64 = 1;
 /// The longest holder text accepted; one more byte is read to tell a longer one.
 const MAX_TEXT: u64 = 4096;
 
+/// The pid and time named by a queue lock's text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct QueueHolder {
+    pub pid: u32,
+    pub since: Timestamp,
+}
+
 /// The queue lock `<folder>/queue.lock` (item 030).
 pub struct QueueLockFile {
     folder: PathBuf,
@@ -25,6 +32,16 @@ impl QueueLockFile {
         Self {
             folder: folder.into(),
         }
+    }
+
+    /// RED stub for item 143.
+    pub fn probe(&self) -> Result<bool, ToolError> {
+        Ok(false)
+    }
+
+    /// RED stub for item 143.
+    pub fn holder(&self) -> Option<QueueHolder> {
+        None
     }
 
     pub fn folder(&self) -> &Path {

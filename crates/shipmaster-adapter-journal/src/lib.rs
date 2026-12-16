@@ -976,7 +976,7 @@ impl shipmaster_core::RunLockProbe for JournalFiles {
 }
 
 mod queue_lock;
-pub use queue_lock::QueueLockFile;
+pub use queue_lock::{QueueHolder, QueueLockFile};
 mod answers;
 pub use answers::AnswerFiles;
 

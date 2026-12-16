@@ -163,8 +163,9 @@ pub enum Started {
     },
 }
 
-/// How many times `start` looks for the queue's lock, and how far apart (item 143).
-const LOOKS: u32 = 300;
+/// How long `start` looks for the queue's lock, and how far apart (item 143). The wait is
+/// measured by the clock, so a slow look does not stretch it.
+const WAIT_FOR_LOCK: std::time::Duration = std::time::Duration::from_secs(15);
 const LOOK_EVERY: std::time::Duration = std::time::Duration::from_millis(50);
 
 /// `shipmaster start <file>` (item 143): `shipmaster queue`'s checks before its lock, then,
@@ -200,10 +201,17 @@ pub fn start(file: &Path, program: &Path, env: &Environment) -> Result<Started, 
     let pid = children
         .spawn_queue(&file, &log)
         .map_err(|e| refused(&detail(e)))?;
-    for look in 0..LOOKS {
-        if look > 0 {
-            std::thread::sleep(LOOK_EVERY);
+    let deadline = std::time::Instant::now() + WAIT_FOR_LOCK;
+    let mut first = true;
+    loop {
+        if !first {
+            let now = std::time::Instant::now();
+            if now >= deadline {
+                break;
+            }
+            std::thread::sleep(LOOK_EVERY.min(deadline - now));
         }
+        first = false;
         match children.try_wait(pid).map_err(|e| refused(&detail(e)))? {
             Some(ChildExit::Code(0)) => return Ok(Started::Started { file, pid, log }),
             Some(exit) => {

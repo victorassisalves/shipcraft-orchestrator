@@ -178,7 +178,7 @@ On stdout, two lines. In them:
 - `<log>` is `<file>.orq/logs/<project>-<id>.log`, and `<queue log>` is `<file>.orq/queue.log`, which `shipmaster start` writes (item 143). A queue typed by hand prints to its own terminal instead.
 - `<folder>` is the project's path in the view (`ProjectView::path()`), quoted for a shell by `pending_shell_quote`. `shipcraft merge` and `gh pr view` act on the repository of the folder they run in, and `wait` can be typed anywhere.
 - `<again>` is `shipmaster wait`, the view's path when a file was typed (with none typed it is left out), the project, the id, `--after-merge`, and `--timeout=<n>` when it is not 60. It works in `<folder>`, also when a relative path was typed or the folder it was typed in is gone. Only exit 10 gives it, so it always has `--after-merge`.
-- Each command (`<again>`, `shipmaster pending …`, `shipmaster start …`, `shipmaster status …`, `gh pr view …`) is quoted by `PendingCommand::text`. Control characters are dropped from each line.
+- Each command (`<again>`, `shipmaster pending …`, `shipmaster start …`, `shipmaster status …`, `gh pr view …`) is quoted by `PendingCommand::text`. Control characters but a tab are dropped from each line.
 
 | Exit | First line | Second line |
 |---|---|---|

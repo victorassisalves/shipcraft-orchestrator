@@ -77,12 +77,15 @@ impl ActionsAttempt {
         self.conclusion.as_deref()
     }
     /// Item 137: an answer older than `attempt`, the highest one read, counts as that
-    /// attempt with no conclusion yet.
+    /// attempt with no conclusion yet. Its jobs are the older attempt's, so none is kept:
+    /// an old failure or success says nothing about the attempt that runs now.
     pub(crate) fn stale(&self, attempt: u32) -> ActionsAttempt {
         ActionsAttempt {
+            run: self.run,
             attempt,
+            head: self.head,
             conclusion: None,
-            ..self.clone()
+            jobs: Vec::new(),
         }
     }
 }

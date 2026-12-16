@@ -536,3 +536,12 @@ impl shipmaster_core::GithubChecks for GhCli {
         })
     }
 }
+
+impl shipmaster_core::ActionsRuns for GhCli {
+    fn attempt(&self, _run: u64) -> Result<shipmaster_core::ActionsAttempt, ToolError> {
+        Err(ToolError::Failed {
+            what: API.into(),
+            detail: "not implemented".into(),
+        })
+    }
+}

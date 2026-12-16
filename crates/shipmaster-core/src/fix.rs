@@ -481,6 +481,9 @@ pub struct FixPorts<'a> {
     pub(crate) github: Option<(&'a dyn CiConfig, &'a dyn GithubChecks)>,
 }
 impl<'a> FixPorts<'a> {
+    pub fn with_actions_runs(self, _runs: &'a dyn crate::ActionsRuns) -> FixPorts<'a> {
+        self
+    }
     /// Item 050: the draft's rows in the journal, and its readings kept by `store`.
     /// Without it, nothing changes.
     pub fn with_draft_rows(mut self, store: &'a dyn crate::ReadingsStore) -> FixPorts<'a> {

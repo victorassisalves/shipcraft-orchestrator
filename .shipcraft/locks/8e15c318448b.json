@@ -1,6 +1,6 @@
 {
   "format": 5,
-  "state": "open",
+  "state": "closed",
   "files": {
     ".shipcraft.toml": "sha256:13b7c9fbe3319aee442dbd40684aec45754521cc3c97fc50a3eec59f4ac768d7",
     "crates/shipmaster-adapter-agent/tests/agent_cancelled.rs": "sha256:29e2e4940a515ac12108b5fe56746755a8207a22ac1678694884f678f5d52a39",
@@ -2185,5 +2185,5 @@
   "kind": "feature",
   "reported_at": null,
   "fixes_release": null,
-  "seal": "7f7d16890621b31159935e33fa584de541365e7fb8ff457605385407ee724744"
+  "seal": "6ce04f99cf2a98c2c99e6424d3335329dd6dd55aa7fc8cd4aba2ac2dee1ddbd0"
 }

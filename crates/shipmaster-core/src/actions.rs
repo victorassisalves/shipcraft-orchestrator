@@ -76,6 +76,18 @@ impl ActionsAttempt {
     pub fn conclusion(&self) -> Option<&str> {
         self.conclusion.as_deref()
     }
+    /// Item 137: an answer older than `attempt`, the highest one read, counts as that
+    /// attempt with no conclusion yet. Its jobs are the older attempt's, so none is kept:
+    /// an old failure or success says nothing about the attempt that runs now.
+    pub(crate) fn stale(&self, attempt: u32) -> ActionsAttempt {
+        ActionsAttempt {
+            run: self.run,
+            attempt,
+            head: self.head,
+            conclusion: None,
+            jobs: Vec::new(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -155,4 +167,11 @@ pub fn no_runner(attempt: &ActionsAttempt, head: Sha, names: &[&str]) -> RunnerL
 pub trait ActionsRuns {
     /// The run's last attempt, with that attempt's jobs.
     fn attempt(&self, run: u64) -> Result<ActionsAttempt, ToolError>;
+}
+
+/// Port: the one write to GitHub shipmaster makes itself (ADR-009's amendment, item 137).
+/// Never gains a required method.
+pub trait ActionsRerun {
+    /// `gh run rerun <run> --failed`. `Ok` says only that GitHub took the request.
+    fn rerun_failed(&self, run: u64) -> Result<(), ToolError>;
 }

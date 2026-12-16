@@ -481,8 +481,17 @@ pub struct FixPorts<'a> {
     pub(crate) github: Option<(&'a dyn CiConfig, &'a dyn GithubChecks)>,
     /// Item 136: an Actions run's jobs; `None` reads no run.
     pub(crate) actions: Option<&'a dyn crate::ActionsRuns>,
+    /// Item 137: the rerun of a lost run's failed jobs; `None` reruns nothing.
+    pub(crate) rerun: Option<&'a dyn crate::ActionsRerun>,
 }
 impl<'a> FixPorts<'a> {
+    /// Item 137: when every failed check is a job GitHub gave no runner, the failed jobs of
+    /// its run are rerun through `rerun`, at most twice for one run. Without it, none is.
+    pub fn with_actions_rerun(mut self, rerun: &'a dyn crate::ActionsRerun) -> FixPorts<'a> {
+        self.rerun = Some(rerun);
+        self
+    }
+
     /// Item 136: a failed suite check's Actions run is read through `runs`, to tell a job
     /// GitHub gave no runner from a failure of the code. Without it, no run is read.
     pub fn with_actions_runs(mut self, runs: &'a dyn crate::ActionsRuns) -> FixPorts<'a> {
@@ -537,6 +546,7 @@ impl<'a> FixPorts<'a> {
             draft_rows: None,
             github: None,
             actions: None,
+            rerun: None,
         }
     }
     /// Item 118: each judgement reads the base's CI mode through `config`; in recheck mode,

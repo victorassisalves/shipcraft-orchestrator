@@ -100,6 +100,7 @@ fn resumable(
             common_dir,
             timeout: settings.timeout,
             replayed: false,
+            runs: HashMap::new(),
         });
     }
     let result = match checked {

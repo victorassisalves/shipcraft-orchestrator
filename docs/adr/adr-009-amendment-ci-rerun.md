@@ -2,7 +2,7 @@
 
 Date: 2026-12-15. Status: approved by the owner on 2026-12-15.
 
-Implementation at main: not implemented; item 137 builds it. Until then shipmaster names the command and a person runs it (item 136).
+Implementation at main: implemented by item 137.
 
 ## Context
 

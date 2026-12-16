@@ -6,7 +6,7 @@ Tags: spec, v0.2
 
 ### The queue file
 
-- The queue is one TOML file that a person writes and keeps outside every project and outside every `<project>.orq` folder. It names the projects (name and path, with an optional per-project work-in-progress limit), the limits, the run flags the queue passes on, and three ordered lists: Now, Next and Later. Each entry is `<project> <item id>`. shipmaster reads the file and never writes it. shipmaster gives no session its path.
+- The queue is one TOML file that a person writes and keeps outside every project and outside every `<project>.orq` folder. It names the projects (name and path, with an optional per-project work-in-progress limit), the limits, the run flags the queue passes on, and three ordered lists: Now, Next and Later. Each entry is `<project> <item id>`. shipmaster reads the file and never writes it. shipmaster gives no session its path. The path given to a command may be relative, also from inside a project. A path with a name inside a project or its .orq folder is refused, also when it leaves that folder again with ..; item 140 gives the rule and its limits.
 - The limits and their bounds are checked whenever the file is read. A value outside its bound is refused in three lines, so "one or two teams" (BDR-001 BR-1) holds whatever the file says.
   - Work in progress per project: default 2, from 1 to 2.
   - Work in progress overall: default 2, from 1 to 4.

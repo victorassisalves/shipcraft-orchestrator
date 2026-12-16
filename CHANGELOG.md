@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.49.0](https://github.com/victorassisalves/shipmaster/compare/shipmaster-v0.48.0...shipmaster-v0.49.0) (2026-12-16)
+
+
+### Features
+
+* item 136, A job GitHub gave no runner is not a CI failure ([#183](https://github.com/victorassisalves/shipmaster/issues/183)) ([91db7da](https://github.com/victorassisalves/shipmaster/commit/91db7da2df8e5972a28df2c503649df545be8e93))
+* item 137, Shipmaster asks GitHub to rerun a job that got no runner ([#191](https://github.com/victorassisalves/shipmaster/issues/191)) ([31f288c](https://github.com/victorassisalves/shipmaster/commit/31f288cfe4ee98640bc45563d549c995f6abd3d2))
+* item 138, Pending says when a waiting item's PR is already merged ([#189](https://github.com/victorassisalves/shipmaster/issues/189)) ([865b017](https://github.com/victorassisalves/shipmaster/commit/865b0170174577883ab2b5229b9661c9ff4ac21d))
+* item 139, The refusal of an open lock shows what shipcraft check printed ([#194](https://github.com/victorassisalves/shipmaster/issues/194)) ([244d93d](https://github.com/victorassisalves/shipmaster/commit/244d93deb58a669b0e7bd656ef3e64e14735cbc2))
+* item 140, A relative queue file path works from inside a project ([#195](https://github.com/victorassisalves/shipmaster/issues/195)) ([2803542](https://github.com/victorassisalves/shipmaster/commit/28035421cd4037c72b29d6fb1061447ac277774d))
+* item 141, After a hand repair, shipmaster gives the command to go on ([#197](https://github.com/victorassisalves/shipmaster/issues/197)) ([d07954d](https://github.com/victorassisalves/shipmaster/commit/d07954d5510817ea0d2ba2cceaaead8e0f89cea6))
+
 ## [0.48.0](https://github.com/victorassisalves/shipmaster/compare/shipmaster-v0.47.0...shipmaster-v0.48.0) (2026-12-15)
 
 

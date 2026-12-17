@@ -436,6 +436,15 @@ fn entry_boundaries() {
         );
         if retry {
             assert_eq!(entry.accepts().len(), 1, "{mode}");
+        } else if mode == "merge" {
+            assert_eq!(
+                entry
+                    .accepts()
+                    .iter()
+                    .map(|a| (a.choice(), a.note()))
+                    .collect::<Vec<_>>(),
+                [(PendingChoice::Change, PendingNoteRule::Required)]
+            );
         } else {
             assert!(entry.accepts().is_empty(), "{mode}");
         }

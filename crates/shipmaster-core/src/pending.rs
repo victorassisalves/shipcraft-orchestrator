@@ -788,6 +788,7 @@ pub enum PendingChoice {
     Hold,
     TestWrong,
     TestRight,
+    Change,
 }
 impl PendingChoice {
     /// `retry`, `hold`, `test_wrong` or `test_right`, exactly; any other text is `None`.
@@ -806,6 +807,7 @@ impl PendingChoice {
             PendingChoice::Hold => "hold",
             PendingChoice::TestWrong => "test_wrong",
             PendingChoice::TestRight => "test_right",
+            PendingChoice::Change => "change",
         }
     }
     /// Item 146: `test_wrong` or `test_right`.
@@ -896,7 +898,7 @@ fn takes(action: &str, choice: PendingChoice) -> bool {
     match choice {
         PendingChoice::Retry => matches!(action, "rerun" | "pr_stage"),
         PendingChoice::Hold => matches!(action, "rerun" | "pr_stage" | "judge_test"),
-        PendingChoice::TestWrong | PendingChoice::TestRight => false,
+        PendingChoice::TestWrong | PendingChoice::TestRight | PendingChoice::Change => false,
     }
 }
 
@@ -1008,6 +1010,7 @@ pub fn pending_answered_text(answer: &PendingAnswer) -> String {
 fn answered_choice_text(answer: &PendingAnswer) -> String {
     let id = answer.id();
     match answer.choice() {
+        PendingChoice::Change => String::new(),
         PendingChoice::TestWrong => format!(
             "shipmaster: answered {id} with test_wrong; shipmaster queue starts the item once: a new RED session repairs the test, then a new GREEN session goes on"
         ),
@@ -1765,4 +1768,9 @@ impl PendingView {
         });
         self
     }
+}
+
+/// RED stub for item 147; GREEN supplies the answered text.
+pub fn pending_change_text(_entry: &PendingEntry, _answer: &PendingAnswer) -> String {
+    String::new()
 }

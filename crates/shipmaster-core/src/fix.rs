@@ -10,6 +10,7 @@ use std::path::Path;
 pub enum FixReason {
     Ci,
     Review,
+    Change,
 }
 impl FixReason {
     /// "ci" or "review".
@@ -17,6 +18,7 @@ impl FixReason {
         match self {
             Self::Ci => "ci",
             Self::Review => "review",
+            Self::Change => "change",
         }
     }
     /// The inverse of `name`; any other text is `None`.
@@ -186,6 +188,16 @@ pub struct FixEvidence {
     evidence: Evidence,
 }
 impl FixEvidence {
+    /// RED stub for item 147; GREEN supplies the change evidence.
+    pub fn change(head: Sha, _number: u64) -> FixEvidence {
+        Self::review(
+            head,
+            &CommitStatus::new("shipcraft/review", StatusState::Success, ""),
+            "",
+            "",
+        )
+    }
+
     pub fn ci(head: Sha, status: &CommitStatus, record: &CiRecord) -> FixEvidence {
         Self {
             head,

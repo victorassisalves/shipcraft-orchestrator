@@ -219,6 +219,9 @@ pub trait WrongTestStore {
 
 /// Port: git's stash for the repair. Never gains a required method.
 pub trait VcsStash {
+    fn unstage_report(&self) -> Result<(), ToolError> {
+        Ok(())
+    }
     /// `git stash list`, newest first: each entry's commit id and subject.
     fn stash_entries(&self) -> Result<Vec<(Sha, String)>, ToolError>;
     /// `git stash push --include-untracked -m <message>`.
@@ -513,4 +516,8 @@ pub fn repaired_reports_since_red(rows: &[JournalRow], item: &str) -> u32 {
         }
     }
     u32::try_from(greens.len() + orphans).unwrap_or(u32::MAX)
+}
+
+pub fn judged_right(_rows: &[JournalRow], _item: &str) -> bool {
+    false
 }

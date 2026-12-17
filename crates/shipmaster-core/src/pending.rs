@@ -782,6 +782,8 @@ pub const PENDING_ANSWERS_FILE: &str = "answers.jsonl";
 pub enum PendingChoice {
     Retry,
     Hold,
+    TestWrong,
+    TestRight,
 }
 impl PendingChoice {
     /// `retry` or `hold`, exactly; any other text is `None`.
@@ -796,6 +798,8 @@ impl PendingChoice {
         match self {
             PendingChoice::Retry => "retry",
             PendingChoice::Hold => "hold",
+            PendingChoice::TestWrong => "test_wrong",
+            PendingChoice::TestRight => "test_right",
         }
     }
 }
@@ -809,6 +813,7 @@ pub struct PendingAnswer {
     at: Timestamp,
     /// Item 145: the note a `retry` carries.
     note: Option<PendingNote>,
+    judged: Option<String>,
 }
 impl PendingAnswer {
     pub fn new(
@@ -823,6 +828,7 @@ impl PendingAnswer {
             choice,
             at,
             note: None,
+            judged: None,
         }
     }
     pub fn id(&self) -> &str {
@@ -879,6 +885,7 @@ fn takes(action: &str, choice: PendingChoice) -> bool {
     match choice {
         PendingChoice::Retry => matches!(action, "rerun" | "pr_stage"),
         PendingChoice::Hold => matches!(action, "rerun" | "pr_stage" | "judge_test"),
+        PendingChoice::TestWrong | PendingChoice::TestRight => false,
     }
 }
 
@@ -968,6 +975,7 @@ pub fn pending_answered_text(answer: &PendingAnswer) -> String {
 fn answered_choice_text(answer: &PendingAnswer) -> String {
     let id = answer.id();
     match answer.choice() {
+        PendingChoice::TestWrong | PendingChoice::TestRight => String::new(),
         PendingChoice::Retry => format!(
             "shipmaster: answered {id} with retry; shipmaster queue starts it once, within its limits and areas, and shipmaster status names the answer"
         ),
@@ -1539,4 +1547,48 @@ pub fn pending_checkout_dirty_refusal(id: &str, folder: &Path, paths: &[String])
     .with_kind(crate::RefusalCode::AnswerCheckoutDirty)
     .with_arg(crate::refusal_arg::ID, id)
     .with_arg(crate::refusal_arg::PATH, &raw)
+}
+
+// Item 146: RED interface stubs. The GREEN implements the behavior behind them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JudgeRead {
+    branch: String,
+    head: crate::Sha,
+    kept: Option<(PathBuf, crate::WrongTestReport)>,
+}
+impl JudgeRead {
+    pub fn new(
+        branch: &str,
+        head: crate::Sha,
+        kept: Option<(&Path, &crate::WrongTestReport)>,
+    ) -> Self {
+        Self {
+            branch: branch.into(),
+            head,
+            kept: kept.map(|(p, r)| (p.into(), r.clone())),
+        }
+    }
+}
+pub fn judged_report(_green: u32, _red: crate::Sha, _report: &crate::WrongTestReport) -> String {
+    String::new()
+}
+impl PendingAnswer {
+    pub fn with_judged(mut self, judged: Option<&str>) -> Self {
+        self.judged = match self.choice {
+            PendingChoice::TestWrong | PendingChoice::TestRight => judged.map(str::to_owned),
+            _ => None,
+        };
+        self
+    }
+    pub fn judged(&self) -> Option<&str> {
+        self.judged.as_deref()
+    }
+}
+impl PendingView {
+    pub fn judge_checkouts(&self, _status: &StatusView) -> Vec<(String, PathBuf, u32)> {
+        vec![]
+    }
+    pub fn with_judge(self, _status: &StatusView, _id: &str, _read: &JudgeRead) -> Self {
+        self
+    }
 }

@@ -851,3 +851,9 @@ impl StartedHere {
         self
     }
 }
+
+impl ItemFacts {
+    pub fn with_verdict(self, _at: Timestamp) -> Self {
+        self
+    }
+}

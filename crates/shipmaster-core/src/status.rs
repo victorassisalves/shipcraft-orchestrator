@@ -786,6 +786,61 @@ pub fn gather_unlisted(name: &str, ids: &[&str], locks: &dyn ItemLocks) -> Proje
     }
 }
 
+/// Item 149: the state of the last message (RED interface stub).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PendingMessageState {
+    Queued,
+    Working,
+    Done,
+    NotDelivered,
+}
+impl PendingMessageState {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Queued => "queued",
+            Self::Working => "working",
+            Self::Done => "done",
+            Self::NotDelivered => "not_delivered",
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingMessage {
+    answer: PendingAnswer,
+}
+impl PendingMessage {
+    pub fn answer(&self) -> &PendingAnswer {
+        &self.answer
+    }
+    pub fn state(&self) -> PendingMessageState {
+        PendingMessageState::Queued
+    }
+    pub fn attempt(&self) -> Option<(Phase, u32)> {
+        None
+    }
+    pub fn result(&self) -> Option<AttemptResult> {
+        None
+    }
+}
+impl StatusView {
+    pub fn message(
+        &self,
+        _project: &str,
+        _item: &str,
+        _answers: &[PendingAnswer],
+    ) -> Option<PendingMessage> {
+        None
+    }
+    pub fn with_messages(self, _answers: &[PendingAnswer]) -> StatusView {
+        self
+    }
+}
+impl StatusEntry {
+    pub fn message(&self) -> Option<&PendingMessage> {
+        None
+    }
+}
+
 /// One queue entry as the view shows it (item 028).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StatusEntry {

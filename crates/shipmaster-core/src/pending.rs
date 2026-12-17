@@ -1553,7 +1553,7 @@ impl NoteBar {
     pub(crate) fn of(item: &ItemStatus) -> Option<NoteBar> {
         if item.old_layout() {
             Some(NoteBar::OldLayout)
-        } else if !item.branches().is_empty() && item.worktree().is_none() {
+        } else if !item.branches().is_empty() && !item.worktree_usable() {
             Some(NoteBar::NoWorktree)
         } else {
             None

@@ -176,6 +176,8 @@ pub struct ItemStatus {
     areas: Areas,
     item_file_error: Option<String>,
     worktree: Option<PathBuf>,
+    /// Item 151: git lists its worktree as prunable (its folder is gone).
+    worktree_prunable: bool,
     old_layout: bool,
     /// Item 134: one of its `item/<id>-` branches is checked out in a worktree git lists,
     /// wherever that worktree is.
@@ -204,6 +206,10 @@ pub struct ItemStatus {
     journal: bool,
 }
 impl ItemStatus {
+    /// Item 151: its worktree exists and git does not list it as prunable.
+    pub(crate) fn worktree_usable(&self) -> bool {
+        self.worktree.is_some() && !self.worktree_prunable
+    }
     pub fn merged(&self) -> bool {
         self.merged
     }
@@ -228,6 +234,7 @@ impl ItemStatus {
             areas: Areas::whole(),
             item_file_error: None,
             worktree: None,
+            worktree_prunable: false,
             old_layout: false,
             checked_out: false,
             branches: Vec::new(),
@@ -638,6 +645,7 @@ fn read_project(
                 Err(e) => item.item_file_error = Some(item_file_error(id, &e)),
             }
             item.worktree = found.map(|(_, _, built)| built.clone());
+            item.worktree_prunable = record.is_some_and(|record| record.prunable());
             item.old_layout = old_layout.as_deref() == Some(id.as_str());
             item.checked_out = records
                 .iter()

@@ -51,9 +51,10 @@ fn fix_next(head: Sha, branch: &str, n: u64) -> String {
 }
 
 /// The newest fix attempt of `item`, when it judged `head` and ended `refused` or `failed`
-/// (choice 13): its number and result.
+/// (choice 13): its number and result. Item 150: a noted attempt that ended `interrupted`, or
+/// has no end, is skipped for the one before it.
 fn ended_at(rows: &[JournalRow], item: &str, head: Sha) -> Option<(u32, AttemptResult)> {
-    let start = rows
+    let mut starts: Vec<&AttemptStart> = rows
         .iter()
         .filter_map(|row| match row {
             JournalRow::Start(start)
@@ -63,15 +64,23 @@ fn ended_at(rows: &[JournalRow], item: &str, head: Sha) -> Option<(u32, AttemptR
             }
             _ => None,
         })
-        .max_by_key(|start| start.key().attempt())?;
+        .collect();
+    starts.sort_by_key(|start| std::cmp::Reverse(start.key().attempt()));
+    let end_of = |start: &AttemptStart| {
+        rows.iter().rev().find_map(|row| match row {
+            JournalRow::End(end) if end.key() == start.key() => Some(end.result()),
+            _ => None,
+        })
+    };
+    let start = starts.into_iter().find(|start| {
+        let noted = start.answer().is_some_and(|answer| answer.note());
+        !(noted && matches!(end_of(start), None | Some(AttemptResult::Interrupted)))
+    })?;
     let (_, judged) = start.fix()?;
     if judged != head {
         return None;
     }
-    let result = rows.iter().rev().find_map(|row| match row {
-        JournalRow::End(end) if end.key() == start.key() => Some(end.result()),
-        _ => None,
-    })?;
+    let result = end_of(start)?;
     matches!(result, AttemptResult::Refused | AttemptResult::Failed)
         .then_some((start.key().attempt(), result))
 }
@@ -85,6 +94,7 @@ impl Fixes for JournalRows<'_> {
             return tracked.rounds();
         }
         fix.replayed = true;
+        let uncapped = fix.uncapped || self.noted_answer();
         let item = self.item.as_str();
         let ours = |key: &AttemptKey, phase| key.item() == item && key.phase() == phase;
         let from = self
@@ -92,10 +102,14 @@ impl Fixes for JournalRows<'_> {
             .iter()
             .rposition(|row| matches!(row, JournalRow::Start(s) if ours(s.key(), Phase::Green)))
             .map_or(0, |green| green + 1);
-        let rows: Vec<(FixReason, Sha)> = self.history[from..]
+        // Item 150: each row's reason, judged head and whether its answer had a note.
+        let rows: Vec<(FixReason, Sha, bool)> = self.history[from..]
             .iter()
             .filter_map(|row| match row {
-                JournalRow::Start(start) if ours(start.key(), Phase::Fix) => start.fix(),
+                JournalRow::Start(start) if ours(start.key(), Phase::Fix) => {
+                    let noted = start.answer().is_some_and(|answer| answer.note());
+                    start.fix().map(|(reason, judged)| (reason, judged, noted))
+                }
                 _ => None,
             })
             .collect();
@@ -114,38 +128,99 @@ impl Fixes for JournalRows<'_> {
             }),
         };
         let mut peaks = tracked.rounds();
-        let mut report = |report: Report| {
-            tracked.report(report);
-            twin.report(report);
+        let mut report = |report: Option<Report>, tracked: &mut Item| {
+            for item in [&mut *tracked, &mut twin] {
+                match report {
+                    Some(report) => {
+                        item.report(report);
+                    }
+                    // Item 150: a noted review says CI passed at its head; a cap reached
+                    // before it stands.
+                    None => {
+                        if let (Some(tracking), false) =
+                            (item.tracking.as_mut(), item.state == State::Waiting)
+                        {
+                            tracking.rounds.ci_failures = 0;
+                        }
+                    }
+                }
+            }
             let counts = twin.rounds();
             peaks.ci_failures = peaks.ci_failures.max(counts.ci_failures);
             peaks.review = peaks.review.max(counts.review);
         };
-        for (i, &(reason, judged)) in rows.iter().enumerate() {
-            // Item 016 choice 1: only the newest row of each head counts.
-            if judged == head || rows[i + 1..].iter().any(|&(_, later)| later == judged) {
+        let plain_after = |i: usize, judged: Sha| {
+            rows[i + 1..]
+                .iter()
+                .any(|&(_, later, noted)| !noted && later == judged)
+        };
+        // Item 150: a noted review with no later row of its head with no note.
+        let resets = |i: usize, judged: Sha| {
+            rows[i + 1..]
+                .iter()
+                .enumerate()
+                .any(|(j, &(reason, later, noted))| {
+                    noted
+                        && reason == FixReason::Review
+                        && later == judged
+                        && !plain_after(i + 1 + j, judged)
+                })
+        };
+        for (i, &(reason, judged, noted)) in rows.iter().enumerate() {
+            if judged == head {
                 continue;
             }
-            report(Report::Head(judged));
+            if noted {
+                // Item 150: a noted row's failure is not counted.
+                if reason == FixReason::Review && !plain_after(i, judged) {
+                    report(None, tracked);
+                }
+                continue;
+            }
+            // Item 016 choice 1: only the newest row of each head counts (item 150: of the
+            // rows with no note); a CI row a noted review of its head overrides is not counted.
+            if plain_after(i, judged) || (reason == FixReason::Ci && resets(i, judged)) {
+                continue;
+            }
+            report(Some(Report::Head(judged)), tracked);
             match reason {
                 // A review is judged only after CI passed.
                 FixReason::Review => {
-                    report(Report::Ci {
-                        sha: judged,
-                        passed: true,
-                    });
-                    report(Report::Review {
-                        sha: judged,
-                        approved: false,
-                    });
+                    report(
+                        Some(Report::Ci {
+                            sha: judged,
+                            passed: true,
+                        }),
+                        tracked,
+                    );
+                    report(
+                        Some(Report::Review {
+                            sha: judged,
+                            approved: false,
+                        }),
+                        tracked,
+                    );
                 }
                 _ => {
-                    report(Report::Ci {
-                        sha: judged,
-                        passed: false,
-                    });
+                    report(
+                        Some(Report::Ci {
+                            sha: judged,
+                            passed: false,
+                        }),
+                        tracked,
+                    );
                 }
             }
+        }
+        // Item 150: with a note, or after the note's round in this run, the twin's state and
+        // counts, under this run's caps.
+        if uncapped {
+            if let (Some(ours), Some(theirs)) = (tracked.tracking.as_mut(), twin.tracking.as_ref())
+            {
+                ours.rounds = theirs.rounds;
+                ours.head = theirs.head;
+            }
+            tracked.state = twin.state;
         }
         peaks
     }
@@ -195,6 +270,17 @@ impl Fixes for JournalRows<'_> {
         Some(rerun.rerun_failed(run))
     }
 
+    fn noted(&self) -> bool {
+        self.noted_answer()
+    }
+
+    fn replay_again(&mut self) {
+        if let Some(fix) = self.fix.as_mut() {
+            fix.replayed = false;
+            fix.uncapped = true;
+        }
+    }
+
     fn round(
         &mut self,
         round: &Round,
@@ -220,8 +306,11 @@ impl Fixes for JournalRows<'_> {
         let (plan, root, git_dir) = (fix.plan.clone(), fix.root.clone(), fix.git_dir.clone());
         let (common_dir, timeout) = (fix.common_dir.clone(), fix.timeout);
 
-        // Choice 13: no second session for the same failure at the same head.
-        if let Some((attempt, result)) = ended_at(&self.history, &id, head) {
+        // Choice 13: no second session for the same failure at the same head; item 150: a
+        // note passes it once.
+        if let Some((attempt, result)) = ended_at(&self.history, &id, head)
+            && !self.noted_answer()
+        {
             return Err(Refusal::new(
                 "shipmaster",
                 &format!(

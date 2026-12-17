@@ -188,8 +188,10 @@ struct FixCtx<'j> {
     git_dir: PathBuf,
     common_dir: PathBuf,
     timeout: Duration,
-    /// Choice 13: the replay runs once per run.
+    /// Choice 13: the replay runs once per run, and once more after a noted round (item 150).
     replayed: bool,
+    /// Item 150: after the note's round, the replay gives the counts with no cap.
+    uncapped: bool,
     /// Item 137: the highest attempt read of each Actions run, for the whole process.
     runs: HashMap<u64, u32>,
 }
@@ -373,6 +375,13 @@ impl<'j> JournalRows<'j> {
             phase.name()
         )));
         request.with_input(&block)
+    }
+
+    /// Item 150: the answer this run carries has a note no session took yet.
+    fn noted_answer(&self) -> bool {
+        self.carry
+            .as_ref()
+            .is_some_and(|answer| answer.note().is_some())
     }
 
     /// Every session request carries `git_dir` (item 013 choice 8).

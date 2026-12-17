@@ -15,7 +15,7 @@ What changes:
 
 Order and release: after items 145, 149, 150 and 146. Not at the same time as 146, which changes the same files. No mechanical pre-item is needed. The release text says to restart each running `shipmaster queue`, and each run that already waits for a merge (L1, L2).
 
-Status: draft by Claude, 2026-12-16. The pre-RED gate ran the same day, in a scratch clone with the prototypes of items 145, 149, 150 and 146 over main at 4982a29, since none of them was on main: the RED, then the GREEN, with every case as below. 17 of the 18 new cases failed at RED, with case 2 the control, and so did 19 and 21; at GREEN the whole workspace passed (1,728 tests). After a review of the gate, the same was run again with the Next of a stop, the rule on the item's own file, and the last rows of cases 7 and 12 as they are here. "Run" below means that gate, the probe before it, or main's binary 0.49.0, with fake agents and tools.
+Status: draft by Claude, 2026-12-16. The pre-RED gate ran the same day, in a scratch clone with prototypes of items 145, 149, 150 and 146 over main at 4982a29. After a review of the gate, the same was run again with the Next of a stop, the rule on the item's own file, and the last rows of cases 7 and 12 as they are here. On 2026-12-17 its cases and its GREEN ran again in a scratch clone with the tree of main at b59cd68, which has items 145, 146, 149 and 150 as merged: 17 of the 18 new cases failed at RED, with case 2 the control, and so did 19 and 21, while 20, 22 and 23 passed; at GREEN the whole workspace passed (1,787 tests). "Run" below means the gate of 2026-12-16, the probe before it, or main's binary 0.49.0, with fake agents and tools.
 
 Decided by the owner on 2026-12-16:
 - choice 1: a change round may add behavior that the item file asks for and no test covers. The PR's review is the judge, and the commit message says so. Behavior the item file does not ask for needs a new item.
@@ -56,10 +56,10 @@ Sources: items 015, 016, 018, 020, 062, 066, 079, 098, 133, 138, 144, 145, 146, 
   - taking a message back, and more than one message at a time;
   - a merge by shipmaster.
 - Process:
-  - The gate ran before items 145, 149, 150 and 146 were on main. If what is merged differs from their prototypes in `pending_carried_answer`, `accepts`, `Fixes::round` or the replay, run the new cases again on it before the RED.
+  - The names of items 145, 146, 149 and 150 in this file are those of main at b59cd68, where the cases ran again (Status).
   - A probe ran before the gate, on main with a stand-in for item 145: facts 1 to 5 and 8 come from it.
   - RED stubs: the types and functions of Frozen interface. `PendingChoice::parse` and `FixReason::parse` do not know `change`, `FixEvidence::change` gives a review evidence with an empty comment, and `pending_change_text` gives an empty text. The refusal code exists.
-  - The GREEN makes one commit and stops above 694 added product lines, the RED's stubs included (Expected size).
+  - The GREEN makes one commit and stops above 1,000 added product lines, the RED's stubs included (Expected size).
 
 ## Measured for this item
 
@@ -173,7 +173,7 @@ A later run uses this table when the last good fix is a change whose commit is H
 ### Docs (the GREEN's edits)
 
 - `docs/specs/spec-01-item-pipeline.md`: the fix session rule and its acceptance criterion gain the change round, its exception (choice 1), and that a round that left nothing does not stop the item.
-- `docs/specs/spec-04-cli.md`: `change` in the `answer` bullet, `accepts` of a merge entry, and the order of choice 2 in the `--merge-wait` bullet. Item 144's section does not say that a run never goes back from its merge wait, so it stays; L14 says what `wait` does not know.
+- `docs/specs/spec-04-cli.md`: `change` in the `answer` bullet, `accepts` of a merge entry, and the order of choice 2 in the `--merge-wait` bullet. Three sentences of the `answer` bullet gain it too: "`<choice>` is `retry`, `hold`, `test_wrong` or `test_right`", "Only a `retry`, a `test_wrong` or a `test_right` takes a note" and "changes in the item's worktree refuse a `retry` with a note". Item 144's section does not say that a run never goes back from its merge wait, so it stays; L14 says what `wait` does not know.
 - `docs/adr/adr-009.md`: a short note that a person can ask for a change before the merge, and that the run never merges.
 
 ## Frozen interface
@@ -195,6 +195,7 @@ pub fn pending_change_text(entry: &PendingEntry, answer: &PendingAnswer) -> Stri
 
 - `accepts()` of the action `merge` is one element: `change`, `PendingNoteRule::Required`. In JSON: `[{"choice":"change","note":"required","to":"agent"}]`.
 - `FixPrompt::new`, `Pack::with_fix` and `RunEvent::FixStarted` keep their shape. For a change their `cap` is 0 and is never shown. A round over 255 shows 255.
+- `pending_answer` and `pending_answer_with_note` (item 145) keep their signatures. For a `change` that the entry takes, the first gives the refusal `answer_note_missing` below, and the second the answer with its note.
 - No JSON key is added. `change` is a new value of `choice` and of a fix row's `reason`, in the journal, `shipmaster-status`, `shipmaster-answer` and `shipmaster-report`.
 
 The prompt of the round is the fix prompt with three differences. `<n>` is the PR.
@@ -213,11 +214,11 @@ After a good change on the behavior lane, the body that `shipcraft pr` gets is t
 
 `A person asked for a change after this PR was green. It may add behavior that the item file asks for and no test covers; this review judges that behavior against the item file.`
 
-Lines of the run. `<folder>` and `<detail>` have every control character but tab dropped:
+Lines of the run. `<folder>` is the root of the checkout. `<folder>` and `<detail>` have every control character but tab dropped, and neither goes through `pending_shell_quote`:
 
 - `shipmaster: fix started: <role> (change round <k>) at <H>`
 - `shipmaster: the change asked for waits: <folder> has changes`, or `… waits: <folder> is not on <branch> at <H>`, or `… waits: <folder> cannot be read: <detail>`
-- Item 145's line, with the choice: `shipmaster: the answer <change|retry> goes to this fix session, with a note of <n> bytes`
+- Item 145's line, with the choice, right before the session: `shipmaster: the answer <change|retry> goes to this fix session, with a note of <n> bytes`
 - When the round left nothing, the refusal as lines of the run: today's `shipmaster refused: …` and `Why: …`, then `Next: shipmaster waits for your merge of PR #<n> again; ask again in other words, or merge it; a changed test needs a new RED, and behavior the item file does not ask for needs a new item`
 
 The answered text: `shipmaster: answered <id> with change, for PR #<n> at <H>; the shipmaster run that waits for the merge starts a fix session with it; do not merge until it waits again`, then item 145's text about the note.
@@ -230,7 +231,7 @@ Why: the note is the change you ask for
 Next: give it on standard input with --note, then run shipmaster answer again
 ```
 
-`answer_choice_not_taken` for a `change` has the text item 146 gives to a verdict: Why `shipmaster pending <file> --json lists in accepts what an entry takes, and this one does not list change now`. `answer_checkout_dirty` is item 145's.
+`answer_choice_not_taken` for a `change` has the text item 146 gives to a verdict: Why `shipmaster pending <file> --json lists in accepts what an entry takes, and this one does not list change now`. There `<file>` goes through `pending_shell_quote` in the Why, and stands as it is in the Next. `answer_checkout_dirty` is item 145's, where the folder goes through `pending_shell_quote`.
 
 Refusals of `run`, exit 1:
 
@@ -247,11 +248,31 @@ Today's texts that the cases compare, where a name is not enough:
 
 - Case 5, What / Why: `the fix session changed nothing (claude, exit 0)` / `no commit on <branch> after <H> and no change in the working tree`; `the fix session did not end cleanly (claude, exit 1)`, or `(claude, timed out after 3 s)`, / `shipmaster judges a fix only after a session that exited 0 within its time`; `claude is not installed or not on PATH` / `shipmaster run starts claude and could not find it`. The final message is `shipmaster: fix final message:`, then `shipmaster: > <line>` for each line. Order: `fix ended` (not for a missing agent), the final message, the refusal, the end row, the waiting line.
 - Case 7: each What and Why is the literal of `FixFacts::check` (`resumable/fixes.rs`) for that state, with the agent `claude`; the two stops before the session are `no GREEN brief for the fix session` and `the context pack for fix is too large to pass as an argument`, with their own Next. Case 2 and the limit of cases 3 and 8 compare the literals of `Wait::wait` (`pr.rs`).
-- Case 13, with a commit on H: on the behavior lane the refusal `after_close` of `resume_contract.rs`; on the mechanical one `PR #13 head <H> is not HEAD <c> of <branch>` / `shipmaster reads CI and review only for the commit whose lock closed`.
+- Case 13, with a commit on H: on the behavior lane the refusal `after_close` of `fixtures/resume_contract.rs`; on the mechanical one `PR #13 head <H> is not HEAD <c> of <branch>` / `shipmaster reads CI and review only for the commit whose lock closed`.
 - Cases 9 and 10, closed at F1: `PR #13 for <branch> is closed, not open` / `shipmaster waits for the merge only on an open PR whose CI and review it read`.
 - Case 18, the queue that starts nothing: `shipmaster queue: done (--once): every child this shipmaster queue started has ended`, and no other line.
 
-What the fakes need: a fake answers store whose answers appear only after a given read; a PR that is read by its number in the wait and after a commit, and by its branch after `shipcraft pr`. Case 17 waits for two real polls of 30 s (fact 15): about 60 s in all, in the commit hook too. Give each step that waits for a poll a deadline of 60 s. A queue that gets a signal leaves its run alive, so case 17 also ends the run, by the pid in the item lock, when it fails half way.
+The tests may call anything that the base exports. What the gate's cases call, and it is there today:
+
+- `run_with_fixes(project, item, base, timeout, poll, &ports, &mut progress)`, with `FixPorts::new(&resume, shipcraft, notes, range)` and its `with_answers(store, project)`, `with_caps`, `with_merge_wait(minutes)`, `with_notifier`, `with_packs(files, store)`, `with_github_ci(config, checks)`, `with_actions_runs` and `with_actions_rerun`;
+- `PendingAnswer::new(id, at_row, choice, at)`, `with_note` and `note`; `PendingNote::new`, `text` and `block`; `AnswerRef::new(at, choice, note)`, where `note` is a `bool`; `AttemptStart::with_fix(reason, head)`, `with_lock`, `with_answer`, `fix` and `answer`; `AttemptEnd::with_fix_commit`; `SessionRequest::input`;
+- `PendingEntry::accepts`, with `PendingAccept::choice` and `note`; `pending_current_answer(answers, project, item, last_row, lock_since)`; `pending_log_facts(text)`, with `pr`, `refusal` and `merge_wait`; `RunState::apply`, `fix_round` and `step`;
+- `FixPrompt::new(item, path, &evidence, round, cap)` and `with_brief`; `Pack::new(kind, item, path)` and `with_fix(&evidence, round, cap)`; `Numbers::of(&read, None)`;
+- `JournalFiles` and `AnswerFiles::new(folder)` of the journal adapter. The cases of the command line run the built program.
+
+What the tests' fakes need:
+
+- A fake answers store whose answers appear only after a given read. It is read at the run's start, before the waiting line and at each read of the PR that gives it open at H, so no fake or assertion may hold it to one read (case 23).
+- A PR that is read by its number in the wait and after a commit, and by its branch after `shipcraft pr`.
+- The run reads the branch and HEAD before a session, then the tree, and all three again after a session that gave no good commit, besides the reads of a fix round. The queues of `fixtures/repair_gaps_support.rs` panic on a read they do not have, so a case with such a fake gives these reads too (case 21).
+- The statuses fail only at the heads the row names, and the Actions run fails only before its rerun. One answer for every head or every attempt would start a fix at H, or judge the rerun as lost again.
+- A helper that says "no session" or "no new row" does not fit a run that enters the wait with a note it can give: that run starts a change round (cases 20 and 21).
+- The journal keeps the first row of each kind and key. Each change attempt in the rows has its own number, after every earlier fix of the item, of any reason.
+- The item's own file is compared by its exact path in the project, which is the same on macOS and on Linux. No case changes only the letters' case of its name, which the two file systems do not treat alike.
+- A file that a fake program writes while the test polls it is written under another name and then moved. A plain `>` empties the file first, and case 17 once read that empty head of the PR.
+- Item 145's line for answers that cannot be read is `shipmaster: the answers cannot be read: <detail>; this run goes on without them`. Its `<detail>` loses every control character, the tab included, while the `waits` line keeps a tab (cases 4 and 8).
+- The fake programs of case 17 are `/bin/sh` scripts. They use only options that macOS and Linux share, and the fake `shipcraft pr` gets `--title <title> --body <file>`.
+- Case 17 waits for two real polls of 30 s (fact 15): about 60 s in all, in the commit hook too. Give each step that waits for a poll a deadline of 60 s. A queue that gets a signal leaves its run alive, so case 17 also ends the run, by the pid in the item lock, when it fails half way.
 
 Unchanged: the prompts, lines, commits and rows of a CI or review round, the caps, the waiting line, the notices, the usage, `shipmaster close`, every exit code, and a run with no `--queue`.
 
@@ -310,19 +331,19 @@ In `crates/shipmaster-cli/tests/change_request.rs` (new), with real git, a fake 
 
 ### Locked cases changed in place
 
-The names are those of the prototypes of items 145 and 150, and the lines below are what the gate changed. Nothing else changes in these cases.
+The names are those of main, and the lines below are what the run on main at b59cd68 changed, all in `crates/shipmaster-core/tests/`. Nothing else changes in these cases.
 
-19. `an_entry_says_which_notes_it_takes` (case 4 of item 145, `answer_note.rs`): the action `merge` leaves the loop that expects nothing, and its `accepts` is compared with `[(Change, Required)]`. `pull` and both `answer_choices` stay. Fails at RED.
-20. `a_run_that_starts_no_session_keeps_the_answer` (case 9 of item 145, `run_note.rs`): its row for a green PR with a note goes away, since case 11 says the opposite, so every row left ends with `is_err()`. Control: passes at RED.
-21. `a_note_passes_a_cap_the_journal_alone_reached` (case 5 of item 150, `run_note_rounds.rs`): in the two points where F1 is green, the noted row gives one session, `change 1 ff note`, and 2 new rows, where it gave none; the plain rows stay. Two helpers of the file change with it: `fixes()` looks for `on the checked-out branch, at <H>: change round <k>.` when the reason is `change`, and `Run::fake()` gives more reads of the branch, the tree and HEAD at the last head. Fails at RED.
+19. `an_entry_says_which_notes_it_takes` (case 4 of item 145, `answer_note.rs`): in its helper `entry_boundaries()`, the mode `merge` leaves the branch that expects an empty `accepts`, and its `accepts` is compared with `[(Change, Required)]`. The other modes and every `answer_choices` stay. Fails at RED.
+20. `a_run_that_starts_no_session_keeps_the_answer` (case 9 of item 145, `run_note.rs`): the loop `for closed in [false, true]` becomes the closed PR alone, and its result is compared with `is_err()`. The open PR, green with a note, goes away, since case 11 says the opposite. Control: passes at RED.
+21. `a_note_passes_a_cap_the_journal_alone_reached` (case 5 of item 150, `run_note_rounds.rs`): in the two points where F1 is green (`status` is `None`), the row with `Delivery::Note` gives one session, `change round 1` at F1 with the note, and 2 new rows, where it gave none; the plain rows stay. Two helpers of the file change with it: `Seen::session()` looks for `change round <k>` with no cap, and for no line of a failure, when the reason is `change`; and `Plan::run()` gives 4 more reads of HEAD at the last head. Fails at RED.
 22. `every_kind_has_its_frozen_name` (`refusal_kinds.rs`): the new code after `ANSWER_CHECKOUT_DIRTY`, and 22 in the count. It passes at RED, since the stubs have the code.
-23. `the_first_session_takes_the_answer` (case 5 of item 145, `run_note.rs`): its helper `first_session_takes` said `store.reads.get() == 1`; it says `> 0`, since the wait reads the answers again. Control: passes at RED.
-24. `answers_that_cannot_be_read_do_not_stop_a_run` (case 8 of item 145, `run_note.rs`): the same one line. Control: passes at RED. That the unread line comes once stays locked there.
+23. `the_first_session_takes_the_answer` (case 5 of item 145, `run_note.rs`): it said `assert_eq!(answers.reads.get(), 1)`; it says `assert!(answers.reads.get() > 0)`, since the wait reads the answers again. Control: passes at RED.
 
 ### Locked cases the change could affect
 
-- Run: the whole workspace with the prototype. The only older cases that fail there are 19 to 24, each as it was before the change that this file gives; 22 fails on its list and count, at RED already.
-- `the_merge_wait_tells_a_note_from_a_plain_retry` (item 149) stays: a run no longer reaches the waiting line with a note it can give, and the rule still says what it says.
+- Run on main at b59cd68: the only older cases that fail at GREEN are 19 to 23, each as it was before the change that this file gives; 22 fails on its list and count, at RED already.
+- `answers_that_cannot_be_read_do_not_stop_a_run` (case 8 of item 145, `run_note.rs`) stays as it is: it counts no reads, and it locks that the unread line comes once.
+- `the_merge_wait_tells_a_note_from_a_plain_retry` (item 149, `pending_message.rs`) stays: a run no longer reaches the waiting line with a note it can give, and the rule still says what it says.
 
 | Boundary | Cases |
 |---|---|
@@ -361,11 +382,11 @@ The names are those of the prototypes of items 145 and 150, and the lines below 
 
 ## Expected size
 
-24 cases: 18 new, 1 of them a control (2), and 6 changed in place, 4 of which pass at RED (20, 22, 23 and 24). The cap is 24, so there is no room for one more.
+23 cases: 18 new, 1 of them a control (2), and 5 changed in place, 3 of which pass at RED (20, 22 and 23). The cap is 24.
 
-Measured on the prototype, without tests and docs: 687 product lines added and 166 removed (core 679, app 8), of which the RED's stubs are part. The largest file is `fixes.rs` of the resumed run, with 234; the PR table and its refusals are a new file of 140. The limit is 694 added, so there is almost no room. The tests are about 2,640 added lines, of which `run_change.rs` has 1,923.
+Measured on main at b59cd68, without tests and docs: 698 product lines added and 170 removed (core 689, app 9), of which the RED's stubs are part. The largest file is `fixes.rs` of the resumed run, with 230; the PR table and its refusals are a new file of 143. The tests are about 2,640 added lines, of which `run_change.rs` has 1,923. The limit for the GREEN is 1,000 added, the size above which an item is split. The GREENs of items 145, 146, 149 and 150 were at most 1.33 times their measure, which gives 928 here.
 
-If the GREEN passes 694, it stops, and the item is split and starts again with a new RED, the reader first: the reason `change` in the journal, the report, the log rule, the run state, the prompt and the pack, with nothing that writes such a row (cases 14, 15 and 16). The run, `accepts` and `answer` come second. That order also means that programs of the first release can already read the rows of the second.
+If the GREEN passes 1,000, it stops, and the item is split and starts again with a new RED, the reader first: the reason `change` in the journal, the report, the log rule, the run state, the prompt and the pack, with nothing that writes such a row (cases 14, 15 and 16). The run, `accepts` and `answer` come second. That order also means that programs of the first release can already read the rows of the second.
 
 ## For the desktop app
 

@@ -324,10 +324,13 @@ impl ItemStatus {
         if self.merged || self.closure.is_some() {
             facts = facts.with_merged();
         }
-        if let Some(answer) = &self.answer
-            && answer.choice() == PendingChoice::Retry
-        {
-            facts = facts.with_retry(answer.at());
+        if let Some(answer) = &self.answer {
+            match answer.choice() {
+                PendingChoice::Retry => facts = facts.with_retry(answer.at()),
+                // Item 146: a verdict that holds.
+                choice if choice.is_verdict() => facts = facts.with_verdict(answer.at()),
+                _ => {}
+            }
         }
         facts
     }

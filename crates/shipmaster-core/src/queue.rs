@@ -186,6 +186,8 @@ pub struct ItemFacts {
     merged: bool,
     /// Item 069: the time of the item's current, unspent `retry` answer.
     retry: Option<Timestamp>,
+    /// Item 146: that answer is a verdict, which also passes a `wrong_test` end.
+    verdict: bool,
 }
 impl ItemFacts {
     /// Item 065: the journal's merge row comes after every other non-draft row of the item.
@@ -208,6 +210,7 @@ impl ItemFacts {
             card: None,
             merged: false,
             retry: None,
+            verdict: false,
         }
     }
     pub fn id(&self) -> &str {
@@ -437,6 +440,7 @@ fn merge_item(into: &mut ItemFacts, other: &ItemFacts) {
         into.rows = other.rows.clone();
         into.merged = other.merged;
         into.retry = other.retry;
+        into.verdict = other.verdict;
     }
     // Item 052: a recorded card wins over none; among them, the first incomplete one.
     into.card = match (into.card.take(), &other.card) {
@@ -709,7 +713,7 @@ fn decide(
     let retry = item.retry;
     // 4. An ended row that needs a person; a `retry` passes a `refused` or `failed` end.
     if let Some(reason) = last.and_then(ended_reason)
-        && (retry.is_none() || matches!(reason, PersonReason::WrongTest(_)))
+        && (retry.is_none() || (matches!(reason, PersonReason::WrongTest(_)) && !item.verdict))
     {
         return EntryState::WaitsForPerson(reason);
     }
@@ -848,6 +852,15 @@ impl StartedHere {
     /// Item 069: this process started it at `at`.
     pub fn with_at(mut self, at: Timestamp) -> Self {
         self.at = Some(at);
+        self
+    }
+}
+
+impl ItemFacts {
+    /// Item 146: as `with_retry`, and a `wrong_test` end does not hold the item.
+    pub fn with_verdict(mut self, at: Timestamp) -> Self {
+        self.retry = Some(at);
+        self.verdict = true;
         self
     }
 }

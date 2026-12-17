@@ -247,6 +247,8 @@ pub struct PendingEntry {
     merged: Option<PendingMerge>,
     /// Item 145 choice 12: why its item takes no note.
     note_bar: Option<NoteBar>,
+    /// Item 146: the report a verdict on this entry judges, when it is offered.
+    judge: Option<Judge>,
 }
 impl PendingEntry {
     /// Item 082: the choices `orq answer` takes for this entry, in the order Retry, Hold.
@@ -296,6 +298,7 @@ impl PendingEntry {
             at_row: None,
             merged: None,
             note_bar: None,
+            judge: None,
         }
     }
     pub fn id(&self) -> &str {
@@ -590,6 +593,7 @@ pub fn pending_view(
             at_row: last.map(row_at),
             merged: None,
             note_bar: is.and_then(NoteBar::of),
+            judge: None,
         });
     }
     for pv in view.projects() {
@@ -782,13 +786,17 @@ pub const PENDING_ANSWERS_FILE: &str = "answers.jsonl";
 pub enum PendingChoice {
     Retry,
     Hold,
+    TestWrong,
+    TestRight,
 }
 impl PendingChoice {
-    /// `retry` or `hold`, exactly; any other text is `None`.
+    /// `retry`, `hold`, `test_wrong` or `test_right`, exactly; any other text is `None`.
     pub fn parse(text: &str) -> Option<PendingChoice> {
         match text {
             "retry" => Some(PendingChoice::Retry),
             "hold" => Some(PendingChoice::Hold),
+            "test_wrong" => Some(PendingChoice::TestWrong),
+            "test_right" => Some(PendingChoice::TestRight),
             _ => None,
         }
     }
@@ -796,7 +804,13 @@ impl PendingChoice {
         match self {
             PendingChoice::Retry => "retry",
             PendingChoice::Hold => "hold",
+            PendingChoice::TestWrong => "test_wrong",
+            PendingChoice::TestRight => "test_right",
         }
+    }
+    /// Item 146: `test_wrong` or `test_right`.
+    pub fn is_verdict(self) -> bool {
+        matches!(self, PendingChoice::TestWrong | PendingChoice::TestRight)
     }
 }
 
@@ -809,6 +823,8 @@ pub struct PendingAnswer {
     at: Timestamp,
     /// Item 145: the note a `retry` carries.
     note: Option<PendingNote>,
+    /// Item 146: what a verdict judges, as `judged_report` gave it.
+    judged: Option<String>,
 }
 impl PendingAnswer {
     pub fn new(
@@ -823,6 +839,7 @@ impl PendingAnswer {
             choice,
             at,
             note: None,
+            judged: None,
         }
     }
     pub fn id(&self) -> &str {
@@ -852,7 +869,7 @@ impl PendingAnswer {
 }
 
 /// Item 069: the answer that holds for an item: the last one for its item and last row, unless
-/// it is a `retry` an item lock taken at or after it spent.
+/// it is a `retry` or a verdict (item 146) an item lock taken at or after it spent.
 pub fn pending_current_answer<'a>(
     answers: &'a [PendingAnswer],
     project: &str,
@@ -863,7 +880,7 @@ pub fn pending_current_answer<'a>(
     let candidate = answers.iter().rev().find(|answer| {
         answer.project() == project && answer.item() == item && answer.at_row() == last_row
     })?;
-    let spent = candidate.choice() == PendingChoice::Retry
+    let spent = candidate.choice() != PendingChoice::Hold
         && lock_since.is_some_and(|since| since >= candidate.at());
     (!spent).then_some(candidate)
 }
@@ -879,6 +896,7 @@ fn takes(action: &str, choice: PendingChoice) -> bool {
     match choice {
         PendingChoice::Retry => matches!(action, "rerun" | "pr_stage"),
         PendingChoice::Hold => matches!(action, "rerun" | "pr_stage" | "judge_test"),
+        PendingChoice::TestWrong | PendingChoice::TestRight => false,
     }
 }
 
@@ -903,6 +921,28 @@ pub fn pending_answer(
         .with_arg(crate::refusal_arg::ID, id)
         .with_arg(crate::refusal_arg::FILE, &file));
     };
+    if choice.is_verdict() {
+        let Some(judge) = entry.judge.as_ref() else {
+            return Err(Refusal::new(
+                "shipmaster",
+                &format!("{id} takes no answer {}", choice.name()),
+                &format!(
+                    "shipmaster pending {} --json lists in accepts what an entry takes, and this one does not list {} now",
+                    pending_shell_quote(&file),
+                    choice.name()
+                ),
+                &format!("do what its next line in shipmaster pending {file} says"),
+            )
+            .with_kind(crate::RefusalCode::AnswerChoiceNotTaken)
+            .with_arg(crate::refusal_arg::ID, id)
+            .with_arg(crate::refusal_arg::CHOICE, choice.name())
+            .with_arg(crate::refusal_arg::ACTION, entry.action())
+            .with_arg(crate::refusal_arg::FILE, &file));
+        };
+        return Ok(
+            PendingAnswer::new(id, entry.at_row(), choice, at).with_judged(Some(&judge.judged))
+        );
+    }
     if !entry.answer_choices().contains(&choice) {
         return Err(Refusal::new(
             "shipmaster",
@@ -968,6 +1008,12 @@ pub fn pending_answered_text(answer: &PendingAnswer) -> String {
 fn answered_choice_text(answer: &PendingAnswer) -> String {
     let id = answer.id();
     match answer.choice() {
+        PendingChoice::TestWrong => format!(
+            "shipmaster: answered {id} with test_wrong; shipmaster queue starts the item once: a new RED session repairs the test, then a new GREEN session goes on"
+        ),
+        PendingChoice::TestRight => format!(
+            "shipmaster: answered {id} with test_right; shipmaster queue starts the item once: a new GREEN session goes on with the test as it is"
+        ),
         PendingChoice::Retry => format!(
             "shipmaster: answered {id} with retry; shipmaster queue starts it once, within its limits and areas, and shipmaster status names the answer"
         ),
@@ -1398,6 +1444,16 @@ impl PendingEntry {
     /// `retry` with `Optional` for the actions `rerun` and `pr_stage`, but not for an item in
     /// the old layout or with a branch and no worktree; nothing for any other.
     pub fn accepts(&self) -> Vec<PendingAccept> {
+        // Item 146: an offered entry takes the two verdicts and nothing else.
+        if self.judge.is_some() {
+            return [PendingChoice::TestWrong, PendingChoice::TestRight]
+                .into_iter()
+                .map(|choice| PendingAccept {
+                    choice,
+                    note: PendingNoteRule::Optional,
+                })
+                .collect();
+        }
         if self.note_bar.is_some() || !takes(self.action, PendingChoice::Retry) {
             return Vec::new();
         }
@@ -1440,7 +1496,7 @@ pub fn pending_carried_answer<'a>(
         if let Some(answer) = answers.iter().rev().find(|answer| {
             answer.project() == project && answer.item() == item && keys.contains(&answer.at_row())
         }) {
-            return (answer.choice() == PendingChoice::Retry).then_some(answer);
+            return (answer.choice() != PendingChoice::Hold).then_some(answer);
         }
         // 3. An attempt that carried an answer and was stopped or killed gives it back.
         let open = matches!(last, Some(JournalRow::Start(_)));
@@ -1493,6 +1549,17 @@ pub fn pending_answer_with_note(
             "run shipmaster answer again without --note",
         ));
     }
+    // Item 146: a retry on an offered entry starts no session.
+    let offered = view
+        .entries()
+        .iter()
+        .any(|entry| entry.id() == id && entry.judge.is_some());
+    if choice == PendingChoice::Retry && offered {
+        return Err(not_taken(
+            "the item stopped in a wrong-test repair, and a retry does not go on with it, so no session would read the note",
+            "give the note with the answer test_wrong or test_right",
+        ));
+    }
     let bar = view
         .entries()
         .iter()
@@ -1539,4 +1606,163 @@ pub fn pending_checkout_dirty_refusal(id: &str, folder: &Path, paths: &[String])
     .with_kind(crate::RefusalCode::AnswerCheckoutDirty)
     .with_arg(crate::refusal_arg::ID, id)
     .with_arg(crate::refusal_arg::PATH, &raw)
+}
+
+// Item 146: a person judges a reported test.
+
+/// What a verdict on an offered entry judges.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Judge {
+    judged: String,
+}
+
+/// What was read in the worktree of one entry that may take a verdict.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JudgeRead {
+    branch: String,
+    head: Sha,
+    kept: Option<(PathBuf, WrongTestReport)>,
+}
+impl JudgeRead {
+    /// `kept`: the report of the reporting GREEN and where it is kept, when it can be read.
+    pub fn new(branch: &str, head: Sha, kept: Option<(&Path, &WrongTestReport)>) -> JudgeRead {
+        Self {
+            branch: branch.into(),
+            head,
+            kept: kept.map(|(path, report)| (path.to_path_buf(), report.clone())),
+        }
+    }
+}
+
+/// What a verdict judges: the SHA-256, as 64 lowercase hex digits, of the UTF-8 text
+/// `<green>\n<red>\n<test>\n<reason>`.
+pub fn judged_report(green: u32, red: Sha, report: &WrongTestReport) -> String {
+    let text = format!(
+        "{green}\n{}\n{}\n{}",
+        red.as_str(),
+        report.test(),
+        report.reason()
+    );
+    crate::pack::sha256(text.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+impl PendingAnswer {
+    /// The same answer, for the report `judged_report` gave `judged` for; a `retry` or a
+    /// `hold` names none.
+    pub fn with_judged(mut self, judged: Option<&str>) -> PendingAnswer {
+        self.judged = if self.choice.is_verdict() {
+            judged.map(str::to_owned)
+        } else {
+            None
+        };
+        self
+    }
+    /// `None` for `retry` and `hold`.
+    pub fn judged(&self) -> Option<&str> {
+        self.judged.as_deref()
+    }
+}
+
+/// The rows of an entry allow a verdict: its item, its worktree and its repair.
+fn judge_lookup<'v>(
+    entry: &PendingEntry,
+    status: &'v StatusView,
+) -> Option<(&'v ItemStatus, PathBuf, PendingRepair)> {
+    if !matches!(entry.reason.as_str(), "wrong_test" | "refused" | "failed")
+        || entry.item_file.is_none()
+        || entry.merged.is_some()
+    {
+        return None;
+    }
+    let item = entry.item.as_deref()?;
+    let is = status
+        .projects()
+        .iter()
+        .find(|pv| pv.name() == entry.project)?
+        .items()
+        .iter()
+        .find(|is| is.id() == item)?;
+    let worktree = is.worktree()?.to_path_buf();
+    let pending = pending_repair(is.rows(), item)?;
+    pending.red_commit()?;
+    let JournalRow::End(last) = is.rows().last()? else {
+        return None;
+    };
+    let fits = match (last.key().phase(), last.result()) {
+        (Phase::Green, AttemptResult::WrongTest) => true,
+        (Phase::Red, result @ (AttemptResult::Refused | AttemptResult::Failed)) => {
+            pending.set_aside()
+                && pending.repair_end() == Some(result)
+                && pending.repair_had_session()
+                && pending.repaired().is_none()
+                && last.red_commit().is_none()
+        }
+        _ => false,
+    };
+    fits.then_some((is, worktree, pending))
+}
+
+impl PendingView {
+    /// The id, the item's worktree and the reporting GREEN's attempt, for each entry whose rows
+    /// allow a verdict, in the order of the entries.
+    pub fn judge_checkouts(&self, status: &StatusView) -> Vec<(String, PathBuf, u32)> {
+        self.entries
+            .iter()
+            .filter_map(|entry| {
+                judge_lookup(entry, status).map(|(_, worktree, pending)| {
+                    (entry.id.clone(), worktree, pending.green_attempt())
+                })
+            })
+            .collect()
+    }
+    /// The entry accepts both verdicts when every rule of "When a verdict is offered" holds;
+    /// else the view is unchanged.
+    pub fn with_judge(mut self, status: &StatusView, id: &str, read: &JudgeRead) -> PendingView {
+        let file = pending_shell_quote(&self.file.display().to_string());
+        let Some(entry) = self.entries.iter_mut().find(|e| e.id == id) else {
+            return self;
+        };
+        let Some((is, _, pending)) = judge_lookup(entry, status) else {
+            return self;
+        };
+        let item = is.id();
+        let made = entry
+            .item_file
+            .as_deref()
+            .and_then(Path::file_name)
+            .and_then(|name| name.to_str())
+            .and_then(|name| crate::slug(name, item))
+            .map(|slug| format!("item/{item}-{slug}"));
+        let Some(red) = pending.red_commit() else {
+            return self;
+        };
+        let Some((path, report)) = &read.kept else {
+            return self;
+        };
+        if made.as_deref() != Some(read.branch.as_str())
+            || read.head != red
+            || pending.test().is_some_and(|test| test != report.test())
+        {
+            return self;
+        }
+        let test = match pending.test() {
+            Some(test) => format!("test {test}"),
+            None => "the reported test".to_owned(),
+        };
+        let quoted = pending_shell_quote(&entry.id);
+        entry.next = format!(
+            "decide whether {test} is wrong; the report says why the GREEN thinks so; then run shipmaster answer {file} {quoted} test_wrong, and a new RED session repairs the test, or shipmaster answer {file} {quoted} test_right, and a new GREEN session keeps it; both take a note with --note; the repair by hand that AGENTS.md describes also works"
+        );
+        if entry.reason != "wrong_test" {
+            entry.wrong_test = pending.test().map(str::to_owned);
+            entry.wrong_test_report = Some(path.clone());
+        }
+        entry.judge = Some(Judge {
+            judged: judged_report(pending.green_attempt(), red, report),
+        });
+        self
+    }
 }

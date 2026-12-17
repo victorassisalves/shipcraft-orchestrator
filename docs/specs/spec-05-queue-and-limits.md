@@ -36,7 +36,7 @@ Tags: spec, v0.2
 - The queue never starts an item whose branch exists but which has no worktree. That covers a merged item and a branch left by a failed add. The status view names the reason.
 - An item whose `merged` row (item 065), or `closed` row (item 133), comes after every other non-draft row of it, and which has no worktree and is not in the old layout, is done whether or not its branch exists and whatever its last attempt row's result (items 065 and 133). A counting `merged` row wins over a counting `closed` row, and among `closed` rows the last that counts is used. Done does not depend on the queue file: an item a person takes out of the file keeps its state (item 135).
 - An item the journal knows that the queue file does not name (unlisted, item 135) never starts. The journal alone gives it no work-in-progress slot and no area; its worktree, held lock, running child or the old layout counts as for any item, listed or not.
-- An item waits for a person when its last journal row is a `refused`, `failed` or `wrong test` end. A `retry` answer that holds (item 069) lets the queue start it once more after a `refused` or `failed` end, never after a `wrong test` end. That includes a fresh item whose refused run left no branch.
+- An item waits for a person when its last journal row is a `refused`, `failed` or `wrong test` end. A `retry` answer that holds (item 069) lets the queue start it once more after a `refused` or `failed` end, never after a `wrong test` end; only a verdict (item 146) does that. That includes a fresh item whose refused run left no branch.
 - An item that keeps its worktree, whose run lock and item lock are both free, and which is in Now, is resumed by starting a child only when:
   - its last journal row is a start with no end, or an `interrupted` end, and that phase's two most recent ends are not both `interrupted`; or
   - its last row is an `ok` end of `red`.
@@ -108,7 +108,7 @@ All criteria use fake `shipcraft`, `gh`, `git` remotes, `codex` and `claude`, as
 6. An item whose branch is checked out in the project checkout: it counts toward work in progress and holds the whole project, so 0 other items of that project start.
 7. An item started with `Area: a`, whose `Area:` line a person then edits to `b`: an item with area `a` still does not start while the first is in progress.
 8. An item whose branch exists and has no worktree: 0 starts, and `shipmaster status` names the reason.
-9. An item whose last row is `refused`, `failed` or `wrong test`: 0 starts over 10 ticks and over 2 new queue processes, and `shipmaster status` lists it as waiting for a person.
+9. An item whose last row is `refused`, `failed` or `wrong test`, with no answer that passes it: 0 starts over 10 ticks and over 2 new queue processes, and `shipmaster status` lists it as waiting for a person.
 10. A worktree whose last row is `interrupted` and whose locks are free: exactly 1 child resumes it. After two `interrupted` ends of that phase in a row: 0 children start.
 11. A worktree whose last row is an `ok` end of `green` or `fix` and whose locks are free: 0 starts, and it waits for a person.
 12. A child spawned that has not made its worktree yet: it counts toward the limits and its areas. With limit 2 and 3 Now items, still exactly 2 children.

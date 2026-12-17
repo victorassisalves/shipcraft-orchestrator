@@ -217,8 +217,20 @@ struct JournalRows<'j> {
     /// Item 145: the answer the next start row takes; read once, before any row is written.
     carry: Option<PendingAnswer>,
     /// Item 145: the note block, its size and the phase of the start row that took it, for
-    /// that row's session.
-    input: Option<(String, usize, Phase)>,
+    /// that row's session; item 146: also a verdict's line and decision block.
+    input: Option<Noted>,
+    /// Item 146: the decision block the GREEN that carries `test_right` gets.
+    decision: Option<String>,
+}
+
+/// Item 145: what the session of the start row that took the answer gets, and its line.
+struct Noted {
+    choice: PendingChoice,
+    phase: Phase,
+    /// The input: the decision block, the note block, or both.
+    text: Option<String>,
+    /// The size of the note's text in bytes.
+    bytes: Option<usize>,
 }
 impl<'j> JournalRows<'j> {
     fn new(ports: &JournalPorts<'j>, item: &str, read: &[JournalRow]) -> Self {
@@ -243,6 +255,7 @@ impl<'j> JournalRows<'j> {
             draft: None,
             carry: None,
             input: None,
+            decision: None,
         }
     }
 
@@ -310,8 +323,26 @@ impl<'j> JournalRows<'j> {
             ));
         }
         self.append(JournalRow::Start(row))?;
-        if let Some(note) = carried.as_ref().and_then(PendingAnswer::note) {
-            self.input = Some((note.block(), note.text().len(), phase));
+        let decision = self.decision.take();
+        if let Some(answer) = &carried {
+            let choice = answer.choice();
+            let note = answer.note();
+            // Item 146: the GREEN of a `test_right` gets the decision block, before the note.
+            let decision = decision.filter(|_| choice == PendingChoice::TestRight);
+            let text = match (decision, note) {
+                (Some(decision), Some(note)) => Some(format!("{decision}\n{}", note.block())),
+                (Some(decision), None) => Some(decision),
+                (None, Some(note)) => Some(note.block()),
+                (None, None) => None,
+            };
+            if text.is_some() || choice.is_verdict() {
+                self.input = Some(Noted {
+                    choice,
+                    phase,
+                    text,
+                    bytes: note.map(|note| note.text().len()),
+                });
+            }
         }
         self.highest.insert(phase, n);
         self.open = Some(Open {
@@ -367,14 +398,22 @@ impl<'j> JournalRows<'j> {
         request: SessionRequest,
         progress: &mut dyn FnMut(&RunEvent),
     ) -> SessionRequest {
-        let Some((block, bytes, phase)) = self.input.take() else {
+        let Some(noted) = self.input.take() else {
             return request;
         };
+        let with = match noted.bytes {
+            Some(bytes) => format!(", with a note of {bytes} bytes"),
+            None => String::new(),
+        };
         progress(&RunEvent::Line(format!(
-            "shipmaster: the answer retry goes to this {} session, with a note of {bytes} bytes",
-            phase.name()
+            "shipmaster: the answer {} goes to this {} session{with}",
+            noted.choice.name(),
+            noted.phase.name()
         )));
-        request.with_input(&block)
+        match &noted.text {
+            Some(text) => request.with_input(text),
+            None => request,
+        }
     }
 
     /// Item 150: the answer this run carries has a note no session took yet.

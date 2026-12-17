@@ -5,6 +5,10 @@
 
 use super::*;
 
+// Item 146: a person's verdict on a reported test.
+mod verdict;
+pub(super) use verdict::{judged_steps, verdict, verdict_fresh};
+
 /// Where the GREEN's work and report are, for the `<kept>` part of a Next line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kept {
@@ -225,6 +229,49 @@ impl Stop<'_> {
         refusal
     }
 
+    /// Step 1's push and the list read after it: the entry is orq's by its subject and an id
+    /// that `before` does not list. A failed push still names an entry git stored (item 146
+    /// shares this with a `test_wrong` verdict).
+    fn set_aside(
+        &mut self,
+        repairs: RepairPorts<'_>,
+        message: &str,
+        unstage: &[String],
+        before: &[(Sha, String)],
+        progress: &mut dyn FnMut(&RunEvent),
+    ) -> Result<(), Refusal> {
+        let pushed = repairs.stash.stash_push_unstaging(message, unstage);
+        let after = repairs.stash.stash_entries();
+        let sub = self.recovery.sub.clone();
+        let own = |after: &[(Sha, String)]| {
+            after
+                .iter()
+                .find(|(id, subject)| *subject == sub && !before.iter().any(|(old, _)| old == id))
+                .map(|(id, _)| *id)
+        };
+        match (pushed, after) {
+            (Ok(()), Ok(after)) => {
+                self.recovery.stash = own(&after);
+                self.recovery.kept = match self.recovery.stash {
+                    Some(_) => Kept::Listed,
+                    None => Kept::Unrecorded,
+                };
+                Ok(())
+            }
+            (Ok(()), Err(e)) => {
+                self.recovery.kept = Kept::Unrecorded;
+                Err(self.port(e, progress))
+            }
+            (Err(e), after) => {
+                if let Some(found) = after.ok().as_deref().and_then(own) {
+                    self.recovery.stash = Some(found);
+                    self.recovery.kept = Kept::Listed;
+                }
+                Err(self.port(e, progress))
+            }
+        }
+    }
+
     /// W9, with its Why.
     fn no_redo(&self, lock: &str, why: &str, progress: &mut dyn FnMut(&RunEvent)) -> Refusal {
         let what = format!(
@@ -352,6 +399,19 @@ impl Repairs for JournalRows<'_> {
                 progress,
             ));
         }
+        // Item 146: after a person judged a test right, no repair starts by itself.
+        if judged_right(&self.history, &id) {
+            return Err(stop.refuse(
+                &format!(
+                    "the green session reported a wrong test after a person judged it right: {test}"
+                ),
+                "a person answered test_right since the last RED, so shipmaster starts no repair by itself",
+                &format!(
+                    "read the report in {p}, then answer the item's new entry in shipmaster pending, or repair the test by hand as AGENTS.md says"
+                ),
+                progress,
+            ));
+        }
         let n = repaired_reports_since_red(&self.history, &id);
         if n >= 1 {
             let base = at.base;
@@ -372,35 +432,7 @@ impl Repairs for JournalRows<'_> {
             .stash
             .stash_entries()
             .map_err(|e| stop.port(e, progress))?;
-        let pushed = repairs.stash.stash_push_unstaging(&message, &unstage);
-        let after = repairs.stash.stash_entries();
-        let sub = stop.recovery.sub.clone();
-        let own = |after: &[(Sha, String)]| {
-            after
-                .iter()
-                .find(|(id, subject)| *subject == sub && !before.iter().any(|(old, _)| old == id))
-                .map(|(id, _)| *id)
-        };
-        match (pushed, after) {
-            (Ok(()), Ok(after)) => {
-                stop.recovery.stash = own(&after);
-                stop.recovery.kept = match stop.recovery.stash {
-                    Some(_) => Kept::Listed,
-                    None => Kept::Unrecorded,
-                };
-            }
-            (Ok(()), Err(e)) => {
-                stop.recovery.kept = Kept::Unrecorded;
-                return Err(stop.port(e, progress));
-            }
-            (Err(e), after) => {
-                if let Some(found) = after.ok().as_deref().and_then(own) {
-                    stop.recovery.stash = Some(found);
-                    stop.recovery.kept = Kept::Listed;
-                }
-                return Err(stop.port(e, progress));
-            }
-        }
+        stop.set_aside(repairs, &message, &unstage, &before, progress)?;
         // 2. The line.
         set_aside_line(stop.recovery.stash, p, progress);
 

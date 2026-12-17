@@ -311,6 +311,9 @@ pub struct PendingEntry {
     judge: Option<Judge>,
     /// Item 147: the head the queue log's last `pr` line names.
     pr_head: Option<String>,
+    /// Item 151: its branch has a worktree git lists as prunable (its folder is gone), so a
+    /// merge wait takes no change.
+    worktree_pruned: bool,
 }
 impl PendingEntry {
     /// Item 082: the choices `orq answer` takes for this entry, in the order Retry, Hold.
@@ -362,6 +365,7 @@ impl PendingEntry {
             note_bar: None,
             judge: None,
             pr_head: None,
+            worktree_pruned: false,
         }
     }
     pub fn id(&self) -> &str {
@@ -673,6 +677,9 @@ pub fn pending_view(
             note_bar: is.and_then(NoteBar::of),
             judge: None,
             pr_head: facts.head.clone(),
+            worktree_pruned: is.is_some_and(|item| {
+                !item.branches().is_empty() && item.worktree().is_some() && !item.worktree_usable()
+            }),
         });
     }
     for pv in view.projects() {
@@ -1553,7 +1560,7 @@ impl NoteBar {
     pub(crate) fn of(item: &ItemStatus) -> Option<NoteBar> {
         if item.old_layout() {
             Some(NoteBar::OldLayout)
-        } else if !item.branches().is_empty() && !item.worktree_usable() {
+        } else if !item.branches().is_empty() && item.worktree().is_none() {
             Some(NoteBar::NoWorktree)
         } else {
             None
@@ -1580,6 +1587,9 @@ impl PendingEntry {
         }
         // Item 147: a merge wait takes a change, with a note.
         if takes(self.action, PendingChoice::Change) {
+            if self.worktree_pruned {
+                return Vec::new();
+            }
             return vec![PendingAccept {
                 choice: PendingChoice::Change,
                 note: PendingNoteRule::Required,

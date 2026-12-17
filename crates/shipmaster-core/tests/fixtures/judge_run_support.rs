@@ -1,7 +1,11 @@
 include!("repair_gaps_support.rs");
 use PendingChoice::{TestRight, TestWrong};
 use std::cell::Cell;
+use std::collections::BTreeMap;
 const KEPT2: &str = "/work/project/.git/orq/items/002/wrong-test/green-2.json";
+fn kept_path(k: u32) -> PathBuf {
+    PathBuf::from(format!("{COMMON}/orq/items/002/wrong-test/green-{k}.json"))
+}
 fn initial(second: bool) -> Vec<JournalRow> {
     let mut rows = prior(None);
     rows.pop();
@@ -101,7 +105,7 @@ struct World {
     answers: RefCell<Vec<PendingAnswer>>,
     clock: Cell<u64>,
     saved: RefCell<Vec<(Sha, String)>>,
-    kept: RefCell<Option<WrongTestReport>>,
+    kept: RefCell<BTreeMap<PathBuf, WrongTestReport>>,
     report: RefCell<Option<WrongTestReport>>,
     requests: RefCell<Vec<SessionRequest>>,
     snapshots: RefCell<Vec<(String, Vec<String>)>>,
@@ -130,7 +134,11 @@ impl World {
             answers: RefCell::new(vec![]),
             clock: Cell::new(100),
             saved: RefCell::new(vec![]),
-            kept: RefCell::new(Some(rep())),
+            kept: RefCell::new(
+                (1..=if second { 2 } else { 1 })
+                    .map(|k| (kept_path(k), rep()))
+                    .collect(),
+            ),
             report: RefCell::new(None),
             requests: RefCell::new(vec![]),
             snapshots: RefCell::new(vec![]),
@@ -406,25 +414,23 @@ impl WrongTestFiles for World {
     }
     fn read_kept(&self, p: &Path) -> Result<Option<WrongTestReport>, ToolError> {
         self.f.call(&format!("report:read-kept:{}", p.display()));
-        Ok(self.kept.borrow().clone())
+        Ok(self.kept.borrow().get(p).cloned())
     }
 }
 impl WrongTestStore for World {
     fn kept_report(&self, _: &Path, _: &str, k: u32) -> Result<Option<PathBuf>, ToolError> {
         self.f.call("report:kept");
-        Ok(self
-            .kept
-            .borrow()
-            .as_ref()
-            .map(|_| PathBuf::from(format!("{COMMON}/orq/items/002/wrong-test/green-{k}.json"))))
+        let path = kept_path(k);
+        Ok(self.kept.borrow().contains_key(&path).then_some(path))
     }
     fn keep_report(&self, _: &Path, _: &Path, _: &str, k: u32) -> Result<PathBuf, ToolError> {
         self.f.call("report:keep");
-        *self.kept.borrow_mut() = self.report.borrow_mut().take();
+        let path = kept_path(k);
+        if let Some(report) = self.report.borrow_mut().take() {
+            self.kept.borrow_mut().insert(path.clone(), report);
+        }
         self.dirty.borrow_mut().retain(|p| p != WRONG_TEST_FILE);
-        Ok(PathBuf::from(format!(
-            "{COMMON}/orq/items/002/wrong-test/green-{k}.json"
-        )))
+        Ok(path)
     }
 }
 impl VcsStash for World {

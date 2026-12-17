@@ -298,7 +298,7 @@
     "crates/shipmaster-cli/tests/json_errors.rs": "sha256:888ab8ca024585bba8a4732e4cdc6d0f57c1f552d4414462fdc8f99fdc6ad409",
     "crates/shipmaster-cli/tests/json_names.rs": "sha256:0561f34d8ca81627105af65e621a245c7c86916bb30e85378819c18796d78972",
     "crates/shipmaster-cli/tests/json_snapshots.rs": "sha256:e9fa54b971e7e34f6d9d291ea0693a8f2e195204983170fa10ba97f404317143",
-    "crates/shipmaster-cli/tests/judge_test.rs": "sha256:97101818847554e464b9efa596c08602fd638a4d87decddd71004f3d9a7de3a1",
+    "crates/shipmaster-cli/tests/judge_test.rs": "sha256:27fa91a759d384368c97c5ef24e1d4dcf394a68baaf2ae958235b8c8c8e9f805",
     "crates/shipmaster-cli/tests/message_state.rs": "sha256:342554249560d4ccc72a1c29927eac18760aead05c9acda60dd47f9969642b5b",
     "crates/shipmaster-cli/tests/pending.rs": "sha256:05e925f5c33d22c67d0d5d950408e96ad223a999172bdfa576db8ce9c3cf03f1",
     "crates/shipmaster-cli/tests/pending_evidence.rs": "sha256:97f6d5be6f0109fc11ab100cf390f78911f656bcad95a715090d7380a9c56598",
@@ -412,7 +412,7 @@
     "crates/shipmaster-core/tests/fix_types.rs": "sha256:78811b3f48436f78f19131ff51bc2df8652561c16bfddbda61f1388c02df65a3",
     "crates/shipmaster-core/tests/fixtures/brief-green.md": "sha256:620a1b74df7bb1d371a2126c73b03a1b24db8f3b3baf67254454823120eb3968",
     "crates/shipmaster-core/tests/fixtures/brief-red.md": "sha256:7e0a553c7d805c1537ec0f222780a6ecdaeb38d44c7a4c2ac52bae992d952269",
-    "crates/shipmaster-core/tests/fixtures/judge_run_support.rs": "sha256:e41b2a65cd1937e7f2935bcd80411bb319da32ed20d9ecb964d5ac8f663f494f",
+    "crates/shipmaster-core/tests/fixtures/judge_run_support.rs": "sha256:627d8137ecfe8a812b2d12043068c784f040c906c84a08d8dbe393d8c82cfd90",
     "crates/shipmaster-core/tests/fixtures/pending_repaired_support.rs": "sha256:95aedc315f798db6c079a3097347a4569d65cd7f98538f3c9857b7238fea090d",
     "crates/shipmaster-core/tests/fixtures/refusal.txt": "sha256:5124a6d521d6eddfaaabc2cad7790370ed9220dc961dbcb45e1c884e66219ae9",
     "crates/shipmaster-core/tests/fixtures/repair_gaps_support.rs": "sha256:c93765a56d382c059dba418f7219b8e529c83e28933f6756bb8e6f586e010231",
@@ -489,7 +489,7 @@
     "crates/shipmaster-core/tests/run_in_worktree_symlink.rs": "sha256:112e057e779ca9ee21a9628ee17c7f4dadc7a7caf699e950d988c8f5a1816554",
     "crates/shipmaster-core/tests/run_item.rs": "sha256:a58687000011db98eebd64538ebc265e64ea6e98ce09f9fda00eb002c32e311e",
     "crates/shipmaster-core/tests/run_journaled.rs": "sha256:7bea2f17f697b4881eebce4b913e7a9fd36433f3dec8f2a63d4b365366065f8c",
-    "crates/shipmaster-core/tests/run_judge.rs": "sha256:25f6db76676026a1b455b33d93a580702961fa2bcc912c260b077ea9b1056540",
+    "crates/shipmaster-core/tests/run_judge.rs": "sha256:e1cff7a352bf8cc74aed043a347a6801266e14ca06368e9de4d81eccd7b78cf7",
     "crates/shipmaster-core/tests/run_merge_row.rs": "sha256:c26545a00d2f690ba387fdc2628de702c6eed52bd76c08e68d347686aad3adff",
     "crates/shipmaster-core/tests/run_no_runner.rs": "sha256:f47094f3645af5886c6c4a96125c46f1971367fdc73db4c4b7dae34a7cac2512",
     "crates/shipmaster-core/tests/run_note.rs": "sha256:8f089137cef0d17e9516308710d62be23e5aac575c6e49a357f4222cb7b51fe5",
@@ -2324,5 +2324,5 @@
   "kind": "feature",
   "reported_at": null,
   "fixes_release": null,
-  "seal": "d08db9d25bf853737c786bd96509d950a3b9df2288f9598d405bfab04047fb52"
+  "seal": "c961e624013faf11dfaf5932873bb773a4b2c9b282911dcda0ef2f8dc6515edb"
 }

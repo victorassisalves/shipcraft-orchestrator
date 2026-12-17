@@ -159,7 +159,7 @@ fn a_verdict_is_refused_where_it_is_not_offered() {
                     assert_eq!(v["what"], format!("{id} takes no answer {choice}"));
                 } else {
                     assert!(text(&out.stderr).contains(&format!("{id} takes no answer {choice}")));
-                    assert!(text(&out.stderr).contains(&format!("shipmaster pending {} --json lists in accepts what an entry takes, and this one does not list {choice} now",quote(&f.q))));
+                    assert!(text(&out.stderr).contains(&format!("shipmaster pending {} --json lists in accepts what an entry takes, and this one does not list {choice} now",shipmaster_core::pending_shell_quote(f.q.to_str().unwrap()))));
                 }
                 assert_eq!(f.saved(), before);
             }

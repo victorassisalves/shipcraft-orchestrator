@@ -56,7 +56,10 @@ fn test_wrong_sets_the_work_aside_first() {
         r.unwrap_err().what(),
         "git stash push failed during the wrong-test repair"
     );
-    assert_no_action(&w);
+    assert!(w.requests.borrow().is_empty());
+    assert!(w.appended.borrow().is_empty());
+    assert!(!w.calls().contains(&"stash:restore".into()));
+    assert_eq!(w.calls().iter().filter(|s| *s == "stash:push").count(), 1);
 }
 #[test]
 fn test_wrong_with_nothing_saved() {
@@ -517,14 +520,18 @@ fn a_verdict_the_branch_no_longer_fits_is_not_used() {
                 w.answer(choice, true);
                 match change {
                     "test" | "row-and-test" => {
-                        *w.kept.borrow_mut() =
-                            Some(WrongTestReport::new("other::test", "The item says 4.").unwrap());
+                        w.kept.borrow_mut().insert(
+                            KEPT2.into(),
+                            WrongTestReport::new("other::test", "The item says 4.").unwrap(),
+                        );
                         if change == "row-and-test"
                             && let Some(JournalRow::End(e))=w.rows.borrow_mut().iter_mut().rev().find(|r|matches!(r,JournalRow::End(e) if e.result()==AttemptResult::WrongTest)){*e=e.clone().with_wrong_test("other::test",KEPT2);}
                     }
                     "reason" => {
-                        *w.kept.borrow_mut() =
-                            Some(WrongTestReport::new("t::b", "Another reason.").unwrap())
+                        w.kept.borrow_mut().insert(
+                            KEPT2.into(),
+                            WrongTestReport::new("t::b", "Another reason.").unwrap(),
+                        );
                     }
                     "no-digest" => {
                         let a = w.answers.borrow()[0].clone().with_judged(None);
@@ -569,7 +576,7 @@ fn a_verdict_the_branch_no_longer_fits_is_not_used() {
         for dirty in [false, true] {
             let w = World::new(true, dirty);
             w.answer(choice, true);
-            *w.kept.borrow_mut() = None;
+            w.kept.borrow_mut().remove(Path::new(KEPT2));
             let (_, lines) = w.run(false);
             let line = format!(
                 "shipmaster: the answer {} is not used: {B} is not at {F1}, or its report is not kept; this run goes on without it",
@@ -672,9 +679,10 @@ fn a_killed_session_gets_the_verdict_again() {
             w.rows.borrow_mut().push(JournalRow::Start(s));
             match mode {
                 "changed-report" => {
-                    *w.kept.borrow_mut() = Some(
+                    w.kept.borrow_mut().insert(
+                        KEPT2.into(),
                         WrongTestReport::new("t::b", "changed after the killed attempt").unwrap(),
-                    )
+                    );
                 }
                 "committed" => {
                     *w.head.borrow_mut() = if choice == TestWrong { F2 } else { H }.into();
@@ -696,7 +704,7 @@ fn a_killed_session_gets_the_verdict_again() {
                     assert_no_action(&w);
                     assert!(!w.calls().contains(&"stash:list".into()));
                     w.finish_run();
-                    *w.kept.borrow_mut() = Some(rep());
+                    w.kept.borrow_mut().insert(KEPT2.into(), rep());
                     let (r, _) = w.run(false);
                     assert!(r.is_ok(), "{r:?}");
                     assert_eq!(

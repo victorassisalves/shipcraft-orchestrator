@@ -53,6 +53,11 @@ fn test_right_from_answer_to_green() {
     for name in ["orq-wrong-test.json", "ORQ-WRONG-TEST.JSON"] {
         for unchanged in [false, true] {
             let f = JudgeFixture::new("right", unchanged);
+            // Shipmaster opens the lowercase report name; the uppercase variant
+            // exercises that same report only on a case-insensitive filesystem.
+            if name == "ORQ-WRONG-TEST.JSON" && !f.has_case_insensitive_filenames() {
+                continue;
+            }
             let script = f.c.root.join("bin/green-fake");
             let body = fs::read_to_string(&script)
                 .unwrap()

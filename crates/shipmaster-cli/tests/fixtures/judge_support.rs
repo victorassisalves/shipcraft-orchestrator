@@ -54,6 +54,22 @@ impl JudgeFixture {
         f.tools(red_unchanged);
         f
     }
+    fn has_case_insensitive_filenames(&self) -> bool {
+        use std::os::unix::fs::MetadataExt;
+        let lower = self.c.root.join("case-probe");
+        let upper = self.c.root.join("CASE-PROBE");
+        fs::write(&lower, "case probe").unwrap();
+        let original = fs::metadata(&lower).unwrap();
+        let alternate = fs::metadata(&upper);
+        fs::remove_file(lower).unwrap();
+        match alternate {
+            Ok(metadata) => {
+                metadata.dev() == original.dev() && metadata.ino() == original.ino()
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+            Err(error) => panic!("read case probe by uppercase name: {error}"),
+        }
+    }
     fn tools(&self, red_unchanged: bool) {
         self.script(
             "gh",

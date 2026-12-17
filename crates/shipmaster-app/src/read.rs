@@ -18,8 +18,9 @@ use shipmaster_core::{
     RepairRead, Sha, ShipcraftReport, SlotKind, SlotProbe, SlotState, StatusPorts, StatusView,
     Timestamp, VcsDirs, VcsHistory, VcsRead, WallClock, WrongTestFiles, WrongTestStore,
     gather_project, gather_unlisted, is_lock_path, pending_answer, pending_answer_store_refusal,
-    pending_answer_with_note, pending_answered_text, pending_checkout_dirty_refusal,
-    pending_note_refusal, pending_view, status_view, status_view_locks_unlisted,
+    pending_answer_with_note, pending_answered_text, pending_change_text,
+    pending_checkout_dirty_refusal, pending_note_refusal, pending_view, status_view,
+    status_view_locks_unlisted,
 };
 use std::path::Path;
 use std::sync::Arc;
@@ -425,7 +426,12 @@ pub fn answer_with_note(
     if let Err(e) = store.append(&answer) {
         return Err(pending_answer_store_refusal(spec.file(), &e));
     }
-    let text = pending_answered_text(&answer);
+    // Item 147: a change names the PR and the head it is for.
+    let entry = pending.entries().iter().find(|entry| entry.id() == id);
+    let text = match entry {
+        Some(entry) if choice == PendingChoice::Change => pending_change_text(entry, &answer),
+        _ => pending_answered_text(&answer),
+    };
     Ok(Answered {
         view: pending,
         answer,

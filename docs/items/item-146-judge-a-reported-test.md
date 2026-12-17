@@ -14,7 +14,7 @@ What changes:
 
 Order and release: after items 141, 145, 149 and 150. It needs nothing of item 150, but the gate ran on top of it: a verdict is used at the item's first session, so the fix rounds of item 150 never see one. Not at the same time as item 147, which changes the same files. No mechanical pre-item is needed.
 
-Status: draft by Claude, 2026-12-16. The pre-RED gate ran on 0.49.0 with the prototypes of items 145, 149 and 150 under it, in a scratch clone: 20 cases failed at RED and the controls 2, 15 and 22 passed; at GREEN the whole workspace passed (1,708 tests), and no older case changed at either commit. "Measured" below means run with 0.48.0 in scratch projects with real git and fake agents, but for facts 14 and 15, run with the prototype.
+Status: draft by Claude, 2026-12-16. The pre-RED gate ran on 0.49.0 with prototypes of items 145, 149 and 150 under it. On 2026-12-17 its cases and its GREEN ran again in a scratch clone of main at 290a0b8, which has these items as merged: 20 cases failed at RED and the controls 2, 15 and 22 passed; at GREEN the whole workspace passed (1,768 tests), and no older case changed at either commit. "Measured" below means run with 0.48.0 in scratch projects with real git and fake agents, but for facts 14 and 15, run with the prototype.
 - choice 1: the permission comes only from the answers file of the run's own `--queue` (item 145). No journal row and no file of the project lets a run judge a test. The line of a verdict also says which report it is for: a SHA-256 of the report's test and reason, its attempt and `R`. A run whose kept report is another one refuses, since any session of the project can write that file and the journal. In a run, a journal row can only stop something: an answer already used, or a test already judged right.
 - choice 2: a verdict is offered only where a run can use it: the item's own worktree, at the commit the reporting GREEN started from, with the report kept. Where a GREEN committed before it reported, the repair stays by hand.
 - choice 3: a repair RED that stopped with a session gives the same choice again. It may have stopped because it found the test right.
@@ -52,9 +52,9 @@ Sources: items 013, 037, 038, 039, 043, 053, 054, 069, 082, 138, 141, 145 and 14
   - a change of a test after the lock closed;
   - the read-only product manager (item 148). `accepts[].to` is `agent` here.
 - Process:
-  - The gate ran before items 145, 149 and 150 were on main. If what is merged differs from their prototypes in `pending_carried_answer`, `accepts` or the input of a session, run the new cases again on it before the RED.
+  - The names of items 145, 149 and 150 in this file are those of main at 290a0b8, where the new cases ran again (Status).
   - RED stubs: the types and functions of Frozen interface. `PendingChoice::parse` does not know the two words yet, `with_verdict` gives the facts back, `judged_report` gives an empty text (`with_judged` and `judged` are complete), `judge_checkouts` gives an empty list, `with_judge` gives the view back, `judged_right` gives `false`, and `pending_answered_text` gives an empty text for a verdict.
-  - The GREEN makes one commit and stops above 694 added product lines.
+  - The GREEN makes one commit and stops above 1,000 added product lines (Expected size).
 
 ## Measured for this item
 
@@ -180,7 +180,7 @@ A `wrong_test` end followed by a repair RED whose start row names an answer (`At
 
 ### Docs (the GREEN's edits)
 
-- `docs/specs/spec-04-cli.md`: the `shipmaster pending` and `shipmaster answer` bullets: the two answers, when they are offered, what the RED gets, and that a verdict holds only for the report it names. For a right test, the sentence of item 141 ("there is no command") becomes: answer `test_right`, and where it is not offered, the way by hand.
+- `docs/specs/spec-04-cli.md`: the `shipmaster pending` and `shipmaster answer` bullets: the two answers, when they are offered, what the RED gets, and that a verdict holds only for the report it names. For a right test, the sentence of item 141 ("no command is given") becomes: answer `test_right`, and where it is not offered, the way by hand. Two sentences of item 145 gain the two answers: "`<choice>` is `retry` or `hold`" and "Only a `retry` takes a note".
 - `docs/specs/spec-04-cli.md`, the `shipmaster report` bullet: the wait for a person's `test_wrong` counts, and shipmaster's own repair starts none.
 - `docs/specs/spec-05-queue-and-limits.md`: "never after a `wrong test` end" gains "only a verdict (item 146) does that", and criterion 9 gains "with no answer that passes it".
 
@@ -244,7 +244,16 @@ The `answer` key of a start row, the note block and the way a session gets them 
 
 `<green>` is decimal, and no line end follows the reason. For attempt 1, forty `a` as `red`, the test `demo::says_four` and the reason `The item says 4.`, `judged_report` is `ef0a02d292132c107bf5dd96b8417e57a412aea4130406dcaf784e864bf88b02`.
 
-`pending_answer` and `pending_noted_answer` (item 145) give the verdict with its `judged`.
+`pending_answer` and `pending_answer_with_note` (item 145) keep their signatures and give the verdict with its `judged`.
+
+The tests may call anything that main exports. Of item 145, that is:
+
+- `pending_answer(view, id, choice, at)` and `pending_answer_with_note(view, id, choice, at, &note)`, both `Result<PendingAnswer, Refusal>`; `pending_answered_text(&answer)`; `pending_carried_answer(answers, project, item, rows)`;
+- `PendingNote::new`, `text` and `block`; `PendingAnswer::with_note` and `note`; `PendingEntry::accepts`, with `PendingAccept::choice` and `note`, and `PendingNoteRule::name`;
+- `AnswerRef::new(at, choice, note)`, where `note` is a `bool`; `AttemptStart::with_answer` and `answer`; `SessionRequest::input`;
+- `FixPorts::with_answers(store, project)`, with a fake `PendingAnswerStore`, and `FixPorts::with_repairs(files, store, stash, redo)`, for `run_with_fixes`; `StatusPorts::with_answers(answers)`, for `gather_project`.
+
+In `shipmaster_app::read`, `answer` and `answer_with_note` keep their signatures. The cases of the command line run the built program.
 
 The texts. `<test>` in `next` and in the refusal is cleaned as today, and in the decision block it is the kept report's. `<file>`, `<id>` and `<folder>` go through `pending_shell_quote`; `<folder>` is the item's worktree, cleaned as item 141 does. `<s>` is a full stash id. `<n>` is a count, and `<path>` is where the report is kept.
 
@@ -338,7 +347,7 @@ In `crates/shipmaster-core/tests/judge_waits.rs` (new), with the numbers of a jo
 
 ### Locked cases the change could affect
 
-None changed: the gate ran them all.
+None changed: the run on main at 290a0b8 had them all.
 
 - `without_a_repair_at_the_head_nothing_changes` (item 141, `pending_repaired.rs`), the row at shipmaster's own repair commit: the entry is listed by `judge_checkouts`, but the fixture keeps no report, so it is not offered.
 - `an_entry_says_which_notes_it_takes` (item 145, case 4, `answer_note.rs`): its `judge_test` row keeps empty `accepts`, since that view makes no read of item 146.
@@ -347,7 +356,7 @@ None changed: the gate ran them all.
 - `retry_never_passes_a_wrong_test_a_kept_branch_or_the_later_waits` (`queue_plan_answers.rs`): `with_retry` does not change.
 - `restart_keeps_r1_when_report_stash_session_or_red_facts_do_not_prove_resume` (`repair_resume.rs`) and the cases of `run_repair.rs`: no answer is carried there.
 - `waits_union_actions_and_sessions` (`outside_waits.rs`): its repair RED names no answer, so that wait stays hidden.
-- `choices_answers_and_the_answer_that_holds` (`pending_answer_parts.rs`): it names neither new word. Item 145's cases must not use `test_wrong` or `test_right` as their example of an unknown choice.
+- `choices_answers_and_the_answer_that_holds` (`pending_answer_parts.rs`): it names neither new word. No case of item 145 uses `test_wrong` or `test_right` as its example of an unknown choice.
 
 | Boundary | Cases |
 |---|---|
@@ -384,7 +393,7 @@ None changed: the gate ran them all.
 
 23 cases, all new; 3 of them controls (2, 15 and 22). The cap is 24.
 
-Measured on the prototype, without tests and docs: 689 product lines added and 75 removed (core 632, app 43, git adapter 6, journal adapter 8), of which the RED's stubs are part. The largest file is `repairs.rs` of the resumed run, with 301. The tests are 2,981 lines. The limit is 694 added, so there is almost no room. If the GREEN passes it, the offer and the planner (cases 1 to 3 and 21) stay together with `test_right`, and `test_wrong` becomes an item of its own.
+Measured on main at 290a0b8, without tests and docs: 702 product lines added and 103 removed (core 636, app 42, git adapter 6, journal adapter 18), of which the RED's stubs are part. The largest file is `repairs.rs` of the resumed run, with 301. The tests are 2,981 lines. The limit for the GREEN is 1,000 added, the size above which an item is split. The GREENs of items 145, 149 and 150 were at most 1.33 times their measure, which gives 934 here. If the GREEN passes 1,000, it stops: the offer and the planner (cases 1 to 3 and 21) stay together with `test_right`, and `test_wrong` becomes an item of its own.
 
 ## For the desktop app
 

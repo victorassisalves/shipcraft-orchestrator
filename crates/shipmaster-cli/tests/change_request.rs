@@ -45,7 +45,7 @@ impl Fixture {
         );
         c.write(
             ".shipcraft.toml",
-            "[roles]\ngreen = { agent = \"codex\" }\n",
+            "test_globs = [\"tests/**\"]\n\n[roles]\ngreen = { agent = \"codex\" }\n",
         );
         c.git(&["add", "--all"]);
         c.git(&["commit", "-m", "baseline"]);

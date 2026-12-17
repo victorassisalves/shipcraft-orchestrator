@@ -565,7 +565,7 @@ fn what_a_round_must_not_leave_ends_the_run() {
                 "rewritten" => (format!("the fix session rewrote {B}"), format!("{H}, the PR head CI and review judged, is no longer an ancestor of HEAD {F1}; shipmaster judges only commits on top of it")),
                 "partial" => ("the fix session left a partial fix (claude, exit 0)".into(), format!("it committed after {H} and left 1 changed path(s) uncommitted, and shipmaster cannot tell which belong with its commits")),
                 "empty-commit" => (format!("the fix session's commits change nothing against {H}"), "its commits undo each other, so CI and review would judge the same tree again".into()),
-                _ => ("git".into(), "cannot read checkout".into()),
+                _ => ("git symbolic-ref failed".into(), "cannot read checkout".into()),
             };
                 assert_eq!(e.what(), what);
                 assert_eq!(e.why(), why);
@@ -798,7 +798,7 @@ fn a_change_not_pushed_goes_on_in_the_next_run() {
             Err(if own {
                 refused()
             } else {
-                fail("gh pr view failed", "offline")
+                fail("gh pr view", "offline")
             }),
         ]
         .into();

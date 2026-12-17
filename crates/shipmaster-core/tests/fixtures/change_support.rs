@@ -397,7 +397,7 @@ impl AgentRunner for ChangeRun {
         *self.diff.borrow_mut() = s.diff;
         self.ancestor.set(s.ancestor);
         if s.git_error {
-            c.error = Some(fail("git", "cannot read checkout"));
+            c.error = Some(fail("git symbolic-ref", "cannot read checkout"));
         }
         s.end
     }

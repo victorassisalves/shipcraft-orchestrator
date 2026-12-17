@@ -162,7 +162,9 @@ fn check_case(name: &str) {
         assert!(facts.merge_wait());
         assert_eq!(facts.refusal(), None);
         log += &format!("shipmaster: fix started: claude (ci round 1 of 2) at {H}\n");
-        assert!(!pending_log_facts(&log).merge_wait());
+        let facts = pending_log_facts(&log);
+        assert!(facts.merge_wait());
+        assert_eq!(facts.refusal(), None);
     }
 }
 #[test]

@@ -77,6 +77,11 @@ pub trait Worktrees {
     fn resolve(&self, path: &Path) -> PathBuf {
         path.to_path_buf()
     }
+    /// Item 151: whether the folder `path` is there. Git never lists a locked record as
+    /// prunable, even when its folder is gone. Never fails and runs no git. The default is `true`.
+    fn present(&self, _path: &Path) -> bool {
+        true
+    }
 }
 /// What `ItemCheckout::run` runs: built by `run_in_worktree` only.
 #[derive(Debug, Clone, PartialEq, Eq)]

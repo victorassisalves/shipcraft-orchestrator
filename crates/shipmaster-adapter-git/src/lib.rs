@@ -814,6 +814,11 @@ impl shipmaster_core::Worktrees for GitCli {
         })
     }
 
+    /// Item 151: the folder is there.
+    fn present(&self, path: &Path) -> bool {
+        path.is_dir()
+    }
+
     /// Item 060: the parent canonicalized, joined with the last part, which is never followed;
     /// `path` unchanged when either is missing or the parent cannot be canonicalized.
     fn resolve(&self, path: &Path) -> PathBuf {

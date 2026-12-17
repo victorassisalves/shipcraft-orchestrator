@@ -327,7 +327,6 @@ pub(crate) enum Changed {
 /// Item 147: the sentence the PR body gets after a good change on the behavior lane.
 const CHANGE_BODY: &str = "A person asked for a change after this PR was green. It may add behavior that the item file asks for and no test covers; this review judges that behavior against the item file.";
 
-/// Item 147: a port's error as What and Why, with `next`; a tool's own refusal as it is.
 /// Item 147: the refusal when the PR does not take the change `c` that a run made from `h`.
 fn change_moved(id: &str, branch: &str, pr: &PullRequest, h: Sha, c: Sha) -> Option<Refusal> {
     let (n, x, c) = (pr.number(), pr.head(), c.as_str());

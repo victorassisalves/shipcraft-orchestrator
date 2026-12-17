@@ -415,7 +415,7 @@
     "crates/shipmaster-core/tests/fix_types.rs": "sha256:78811b3f48436f78f19131ff51bc2df8652561c16bfddbda61f1388c02df65a3",
     "crates/shipmaster-core/tests/fixtures/brief-green.md": "sha256:620a1b74df7bb1d371a2126c73b03a1b24db8f3b3baf67254454823120eb3968",
     "crates/shipmaster-core/tests/fixtures/brief-red.md": "sha256:7e0a553c7d805c1537ec0f222780a6ecdaeb38d44c7a4c2ac52bae992d952269",
-    "crates/shipmaster-core/tests/fixtures/change_support.rs": "sha256:9adfe20d0c9c989dc0ff79ba23abc68b3b1c6787685d269991773a49ab725afb",
+    "crates/shipmaster-core/tests/fixtures/change_support.rs": "sha256:0083f07961bfcde6ec875a2fd9edfb14d40845a51245e52ccd9001fddc19c17a",
     "crates/shipmaster-core/tests/fixtures/judge_run_support.rs": "sha256:627d8137ecfe8a812b2d12043068c784f040c906c84a08d8dbe393d8c82cfd90",
     "crates/shipmaster-core/tests/fixtures/pending_repaired_support.rs": "sha256:95aedc315f798db6c079a3097347a4569d65cd7f98538f3c9857b7238fea090d",
     "crates/shipmaster-core/tests/fixtures/refusal.txt": "sha256:5124a6d521d6eddfaaabc2cad7790370ed9220dc961dbcb45e1c884e66219ae9",
@@ -2350,5 +2350,5 @@
   "kind": "feature",
   "reported_at": null,
   "fixes_release": null,
-  "seal": "3f27b3d4da165777518127683562a29d425d3019975bd6af95c64d41f2d44360"
+  "seal": "0a31c9bc6309eec4554ace50b9d048d3f1736bf92082de1cc3c31ffaedf43b7b"
 }

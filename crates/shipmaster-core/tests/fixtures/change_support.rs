@@ -672,7 +672,7 @@ impl ActionsRuns for ChangeRun {
         };
         Ok(ActionsAttempt::new(
             run,
-            if self.reran.get() { 4 } else { 3 },
+            if self.reran.get() { 3 } else { 2 },
             sha(H),
             Some(if self.reran.get() {
                 "success"

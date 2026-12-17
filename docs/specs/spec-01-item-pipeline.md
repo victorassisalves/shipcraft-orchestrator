@@ -23,7 +23,7 @@ One command takes one item of one project from spec to merge.
 - A mechanical item reaches main without RED.
 - With CI failing twice in a row and a cap of 2, the item stops and asks for a person.
 - A fix session that changes nothing, or changes a protected path (a test file, a file the test command or check names, `.shipcraft.toml` or anything under `.shipcraft/`), stops the item with a refusal that names the next step; shipmaster commits no such change and starts no RED itself. A change round that left nothing is the exception: the run waits for the merge again (item 147).
-- A change a person asks for during the merge wait gives a new commit on the same PR, judged by CI and the review, or its reason and the same wait; it never changes a test, and shipmaster never merges (item 147).
+- A change a person asks for during the merge wait gives a new commit on the same PR, judged by CI and the review, or its reason and the same wait; it never changes a test, and shipmaster never merges (item 147). When the run stops after the change's commit and before it read the change on the PR, `shipmaster pending` says not to merge that PR yet (item 151).
 - A review result for an outdated SHA does not move the item.
 - No state change happens without its fact, even if the session says it finished.
 

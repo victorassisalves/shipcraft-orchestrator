@@ -81,6 +81,9 @@ pub struct PendingLogFacts {
     merge_wait: bool,
     /// Item 147: the head the last `pr` line names.
     head: Option<String>,
+    /// Item 151: the commits the whole log shows on the PR: the head of a `pr` line in any
+    /// run, or a `fix committed` commit that a waiting line follows.
+    read: Vec<String>,
 }
 impl PendingLogFacts {
     pub fn pr(&self) -> Option<(u64, &str)> {
@@ -91,6 +94,10 @@ impl PendingLogFacts {
     }
     pub fn merge_wait(&self) -> bool {
         self.merge_wait
+    }
+    /// Item 151: whether the log shows the commit `change` on the PR.
+    fn shows(&self, change: &Sha) -> bool {
+        self.read.iter().any(|head| head == change.as_str())
     }
 }
 /// `<by> refused: <what>`, `<by>` not empty and with no white space (`Refusal::verbatim`).
@@ -174,7 +181,43 @@ pub fn pending_log_facts(text: &str) -> PendingLogFacts {
         refusal,
         merge_wait,
         head,
+        read: read_changes(&lines),
     }
+}
+
+/// Item 151: the commits `lines` (every run of the log) show on the PR.
+fn read_changes(lines: &[&str]) -> Vec<String> {
+    let mut read = Vec::new();
+    let mut committed = Vec::new();
+    for line in lines {
+        if let Some((_, _, head)) = pr_line(line) {
+            read.push(head);
+        } else if let Some(head) = own(line, ": fix committed at ") {
+            committed.push(head.to_owned());
+        } else if own(line, ": waiting for your merge of PR #").is_some() {
+            read.append(&mut committed);
+        }
+    }
+    read
+}
+
+/// Item 151: the commit of the change the item's last row ended, when its start row has the
+/// reason `change` and the log does not show it on the PR.
+fn unread_change(rows: &[JournalRow], facts: &PendingLogFacts) -> Option<Sha> {
+    let Some(JournalRow::End(end)) = rows.last() else {
+        return None;
+    };
+    let change = end.fix_commit()?;
+    let started = rows.iter().any(|row| {
+        matches!(row, JournalRow::Start(start)
+            if start.key() == end.key()
+                && start.fix().is_some_and(|(reason, _)| reason == FixReason::Change))
+    });
+    (end.key().phase() == Phase::Fix
+        && end.result() == AttemptResult::Ok
+        && started
+        && !facts.shows(&change))
+    .then_some(change)
 }
 
 /// Port: the read-only file facts `orq pending` lists as evidence (item 053).
@@ -420,6 +463,8 @@ struct EntryFacts<'a> {
     rerun: PendingCommand,
     status: PendingCommand,
     pr: Option<u64>,
+    /// Item 151: a change the log does not show on the PR.
+    change: Option<Sha>,
 }
 
 fn item_action(facts: &EntryFacts<'_>) -> Action {
@@ -440,13 +485,25 @@ fn item_action(facts: &EntryFacts<'_>) -> Action {
             Action::new("judge_test", next, None)
         }
         "ok_end" => {
-            let next = match facts.pr {
-                Some(n) => format!(
-                    "the PR stage stopped; merge PR #{n} yourself once its checks pass (shipcraft merge {n}; shipmaster never merges), {OK_END_RERUN}"
-                ),
-                None => format!(
-                    "the PR stage stopped and no queue log names its PR; merge the item's PR yourself once its checks pass (shipmaster never merges), {OK_END_RERUN}"
-                ),
+            let next = match (facts.pr, facts.change) {
+                (pr, Some(change)) => {
+                    let c = change.as_str();
+                    let (on, merge) = match pr {
+                        Some(n) => (format!("PR #{n}"), format!("PR #{n}")),
+                        None => ("the item's PR".into(), "that PR".into()),
+                    };
+                    format!(
+                        "the PR stage stopped after the change {c}, and no queue log shows that change on {on}; do not merge {merge} yet: its checks can pass without the change; when the refusal below names the change, do what its Next says; else run the command: it reads the PR, pushes the change if it is not there and waits for your merge, or it refuses and says what to do (it can start a paid fix or review)"
+                    )
+                }
+                (pr, None) => match pr {
+                    Some(n) => format!(
+                        "the PR stage stopped; merge PR #{n} yourself once its checks pass (shipcraft merge {n}; shipmaster never merges), {OK_END_RERUN}"
+                    ),
+                    None => format!(
+                        "the PR stage stopped and no queue log names its PR; merge the item's PR yourself once its checks pass (shipmaster never merges), {OK_END_RERUN}"
+                    ),
+                },
             };
             Action::new("pr_stage", next, Some(facts.rerun.clone()))
         }
@@ -584,6 +641,7 @@ pub fn pending_view(
                     rerun: PendingCommand::new(&rerun),
                     status: status.clone(),
                     pr: facts.pr().map(|(n, _)| n),
+                    change: is.and_then(|is| unread_change(is.rows(), &facts)),
                 }),
             ),
         };
@@ -1515,6 +1573,10 @@ impl PendingEntry {
                     note: PendingNoteRule::Optional,
                 })
                 .collect();
+        }
+        // Item 151: an item in the old layout, or with a branch and no worktree, takes nothing.
+        if self.note_bar.is_some() {
+            return Vec::new();
         }
         // Item 147: a merge wait takes a change, with a note.
         if takes(self.action, PendingChoice::Change) {

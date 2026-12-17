@@ -1580,7 +1580,9 @@ impl PrStage<'_> {
             if let Some(done) = self.change(&wait, message, tracked, rows, progress)? {
                 return done;
             }
-            open = true;
+            // Item 151: after a round that left nothing, the waiting line and a read come
+            // before the next message.
+            open = false;
         };
         progress(&RunEvent::Line(format!(
             "shipmaster: merged {}",
@@ -1947,12 +1949,24 @@ pub use item::*;
 mod journaled;
 pub use journaled::*;
 
-/// The refusal after a change committed and before its PR was read. Pure.
+/// The refusal of a signal after the change `change` was committed and before shipmaster
+/// read it on PR `pr` (its number and url). Pure (item 151).
 pub fn interrupted_change_refusal(
-    _signal: &str,
-    _branch: &str,
-    _pr: (u64, &str),
-    _change: &Sha,
+    signal: &str,
+    branch: &str,
+    pr: (u64, &str),
+    change: &Sha,
 ) -> Refusal {
-    Refusal::new("shipmaster", "stub", "stub", "stub")
+    let (n, url) = pr;
+    let c = change.as_str();
+    Refusal::new(
+        "shipmaster",
+        "shipmaster run was interrupted",
+        &format!(
+            "shipmaster got {signal} after the change {c} was committed and before shipmaster read it on PR #{n}, so that PR may not hold the change"
+        ),
+        &format!(
+            "do not merge PR #{n} yet: its checks can pass without the change ({url}); run shipmaster run again: it reads PR #{n} again, and pushes the change {c} only when that PR can still take it; do not run shipcraft pr on {branch} before that: it can open a second PR"
+        ),
+    )
 }

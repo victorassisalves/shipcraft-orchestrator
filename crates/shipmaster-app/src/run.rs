@@ -22,8 +22,9 @@ use shipmaster_core::{
     AgentRunner, Caps, CheckoutRun, DraftRunner, FixPorts, GreenPorts, ItemCheckout, ItemLockGuard,
     ItemRun, ItemSource, JournalPorts, Notice, Notifier, Phase, Plan, PrPorts, QueueSpec, Refusal,
     ResumePorts, RunEvent, RunPorts, RunState, ShipcraftPr, SlotPorts, SlottedAgents, SlottedDraft,
-    SlottedPr, ToolError, WallClock, WorktreePorts, interrupted_fix_refusal,
-    interrupted_pr_refusal, interrupted_refusal, interrupted_repair_refusal,
+    SlottedPr, ToolError, WallClock, WorktreePorts, interrupted_change_refusal,
+    interrupted_fix_refusal, interrupted_pr_refusal, interrupted_refusal,
+    interrupted_repair_refusal,
 };
 use shipmaster_platform::{Cancel, Outcome, until_cancelled};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -428,6 +429,10 @@ pub fn interrupt_refusal(
     match (state.pr_stage(), branch, state.fix_round()) {
         (Some(Some(pr)), Some(branch), Some(head)) => {
             interrupted_fix_refusal(signal, branch, pr, &head, session)
+        }
+        // Item 151: a change committed and not read on its PR yet.
+        (Some(Some(pr)), Some(branch), None) if let Some(change) = state.unread_change() => {
+            interrupted_change_refusal(signal, branch, pr, &change)
         }
         (Some(pr), Some(branch), _) => interrupted_pr_refusal(signal, branch, pr),
         _ => interrupted_refusal(signal, session, branch, BASE),

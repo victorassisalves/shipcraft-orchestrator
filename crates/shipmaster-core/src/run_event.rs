@@ -215,6 +215,10 @@ pub struct RunState {
     branch: Option<String>,
     pr_stage: Option<Option<(u64, String)>>,
     fix_round: Option<Sha>,
+    /// Item 151: whether the fix round that runs is a change round.
+    fix_change: bool,
+    /// Item 151: the commit of a change round, until the PR is read with it.
+    unread_change: Option<Sha>,
     repair: Option<RepairState>,
     worktree: Option<(String, String)>,
     step: Option<RunStep>,
@@ -251,8 +255,11 @@ impl RunState {
             RunEvent::RedStarted { .. }
             | RunEvent::RepairRedStarted { .. }
             | RunEvent::DraftWait => {}
-            // Item 147: a wait ends the fix round of the run state.
-            RunEvent::MergeWait { .. } => self.fix_round = None,
+            // Item 147: a wait ends the fix round of the run state; item 151: and a change.
+            RunEvent::MergeWait { .. } => {
+                self.fix_round = None;
+                self.unread_change = None;
+            }
             RunEvent::WorktreeCreated {
                 worktree, branch, ..
             }
@@ -295,9 +302,18 @@ impl RunState {
             }
             RunEvent::PrRead { number, url, .. } => {
                 self.pr_stage = Some(Some((*number, url.clone())));
+                self.unread_change = None;
             }
-            RunEvent::FixStarted { head, .. } => self.fix_round = Some(*head),
-            RunEvent::FixCommitted { .. } => self.fix_round = None,
+            RunEvent::FixStarted { head, reason, .. } => {
+                self.fix_round = Some(*head);
+                self.fix_change = *reason == FixReason::Change;
+            }
+            // Item 151: a change round's commit is kept; a CI or a review fix ends it.
+            RunEvent::FixCommitted { head } => {
+                self.fix_round = None;
+                self.unread_change = self.fix_change.then_some(*head);
+                self.fix_change = false;
+            }
             RunEvent::WorktreeLeft { .. } | RunEvent::Line(_) => {}
         }
     }
@@ -313,7 +329,7 @@ impl RunState {
     }
     /// The commit of a change this run has not read on its PR yet.
     pub fn unread_change(&self) -> Option<Sha> {
-        None
+        self.unread_change
     }
     /// The head a fix round started at, until the fix commits.
     pub fn fix_round(&self) -> Option<Sha> {

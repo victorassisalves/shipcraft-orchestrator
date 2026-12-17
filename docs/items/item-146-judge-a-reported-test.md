@@ -2,7 +2,7 @@
 
 Lane: behavior
 Area: app, pending, queue, report, run
-Branch: item/146-judge-a-reported-test
+Branch: item/146-judge-a-reported-test-2
 
 This is a new behavior, with no line that names a release it fixes. The RED runs `shipcraft red` without `--fix`.
 
@@ -306,6 +306,7 @@ What the tests' repositories and fakes need:
 - A stop after one report has these rows: `start` and `end` (`ok`) of the RED, `start` of the GREEN with `lock` and `red_commit`, and its `end` `wrong_test` with the test and the report. A stop after shipmaster's repair has four rows more: the repair RED's `start` with `"repair": {"stash": <id or null>}`, its `end` `ok`, and a second GREEN whose `red_commit` is the repair commit.
 - The kept report is `orq/items/<id>/wrong-test/green-<k>.json` in the git common dir: one JSON object with `test` and `reason`. The fixture of item 141 writes none, so its entries are not offered.
 - The fake `shipcraft` says in `status` that the lock is open when the lock file in its folder is. For `red --redo` it rewrites that file and prints the `RED redone at <lock>: …` line. A commit that closes the lock is made by a hook of the test's repository, or the case ends at today's refusal for a lock still open.
+- A GREEN's report is the file that `orq-wrong-test.json` opens (items 037 and 043). Where the file system tells case apart, as on Linux, a file named `ORQ-WRONG-TEST.JSON` is no report, so a case uses another spelling only after it has seen that both names open the same file.
 - The fake agents record their argv, their standard input and `git status --porcelain` at their start.
 
 ## Acceptance criteria (countable)

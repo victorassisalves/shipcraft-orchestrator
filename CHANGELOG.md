@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.51.0](https://github.com/victorassisalves/shipmaster/compare/shipmaster-v0.50.0...shipmaster-v0.51.0) (2026-12-17)
+
+
+### Features
+
+* item 145, A retry carries a note to the next session ([#206](https://github.com/victorassisalves/shipmaster/issues/206)) ([69ec4e7](https://github.com/victorassisalves/shipmaster/commit/69ec4e77de8a2e193a1416c7574e35f7214ea1e3))
+* item 146, A person judges a reported test from the queue ([#214](https://github.com/victorassisalves/shipmaster/issues/214)) ([b59cd68](https://github.com/victorassisalves/shipmaster/commit/b59cd68907f8607a3897a8b345de88d2b0175eb1))
+* item 147, The run that waits for the merge makes a change a person asks for ([#216](https://github.com/victorassisalves/shipmaster/issues/216)) ([21a3e16](https://github.com/victorassisalves/shipmaster/commit/21a3e16168de293785898ba07f29d5c7657ca856))
+* item 149, Status says what became of a message ([#209](https://github.com/victorassisalves/shipmaster/issues/209)) ([9f9fa89](https://github.com/victorassisalves/shipmaster/commit/9f9fa89d563f2156fab4374dfaa661b61cc303dd))
+* item 150, A noted retry opens one more fix session ([#210](https://github.com/victorassisalves/shipmaster/issues/210)) ([290a0b8](https://github.com/victorassisalves/shipmaster/commit/290a0b8539122890dafcbe16177a06aa4ca761d9))
+* item 151, A change that is not on the PR yet is never called ready to merge ([#218](https://github.com/victorassisalves/shipmaster/issues/218)) ([1b23c13](https://github.com/victorassisalves/shipmaster/commit/1b23c13402ca9162993f0c3309acb99b95b71333))
+
 ## [0.50.0](https://github.com/victorassisalves/shipmaster/compare/shipmaster-v0.49.0...shipmaster-v0.50.0) (2026-12-16)
 
 

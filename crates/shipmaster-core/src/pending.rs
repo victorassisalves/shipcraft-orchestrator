@@ -812,7 +812,7 @@ pub enum PendingChoice {
     Change,
 }
 impl PendingChoice {
-    /// `retry`, `hold`, `test_wrong` or `test_right`, exactly; any other text is `None`.
+    /// `retry`, `hold`, `test_wrong`, `test_right` or `change`, exactly; any other text is `None`.
     pub fn parse(text: &str) -> Option<PendingChoice> {
         match text {
             "retry" => Some(PendingChoice::Retry),

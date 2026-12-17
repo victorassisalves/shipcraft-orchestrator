@@ -386,6 +386,8 @@ fn what_a_run_cannot_use_is_not_offered() {
         let item = if mode == "no-file" { "905" } else { "901" };
         let row_mode = if ["no-session", "repaired", "interrupted"].contains(&mode) {
             mode
+        } else if mode == "merged" {
+            "refused"
         } else {
             "first"
         };

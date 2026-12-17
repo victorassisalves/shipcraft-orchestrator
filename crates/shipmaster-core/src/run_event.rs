@@ -311,6 +311,10 @@ impl RunState {
             .as_ref()
             .map(|pr| pr.as_ref().map(|(n, url)| (*n, url.as_str())))
     }
+    /// The commit of a change this run has not read on its PR yet.
+    pub fn unread_change(&self) -> Option<Sha> {
+        None
+    }
     /// The head a fix round started at, until the fix commits.
     pub fn fix_round(&self) -> Option<Sha> {
         self.fix_round

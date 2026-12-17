@@ -1946,3 +1946,13 @@ pub use item::*;
 // Item 012: `run_item` with the run lock and the attempt journal.
 mod journaled;
 pub use journaled::*;
+
+/// The refusal after a change committed and before its PR was read. Pure.
+pub fn interrupted_change_refusal(
+    _signal: &str,
+    _branch: &str,
+    _pr: (u64, &str),
+    _change: &Sha,
+) -> Refusal {
+    Refusal::new("shipmaster", "stub", "stub", "stub")
+}

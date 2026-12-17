@@ -243,7 +243,10 @@ fn item_waits(item: &ItemNumbers, joined: &ItemDelivery) -> Option<OutsideWaits>
                 next = Some(start);
             }
         }
-        if result == AttemptResult::WrongTest && next.is_some_and(AttemptStart::is_repair) {
+        // Item 146: a repair RED that a person's answer started ends a wait like any rerun.
+        if result == AttemptResult::WrongTest
+            && next.is_some_and(|start| start.is_repair() && start.answer().is_none())
+        {
             continue;
         }
         let merge = merge_times.iter().copied().filter(|t| *t >= from).min();

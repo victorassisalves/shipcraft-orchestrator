@@ -159,7 +159,8 @@ Enforced by: item 056 (E2).
 
 Rule:
 - In item 020's replay cap refusal, `<k>` is the journal's count: the peak streak of that reason over an uncapped replay of the journal.
-- The trigger does not change: the refusal still fires at the first cap hit.
+- `<k>` does not count the failure of a fix row whose answer has a note, and a noted review row ends the CI failures in a row before it, unless a later fix row with no note has the same head (item 150).
+- The trigger does not change: the refusal still fires at the first cap hit, but not in a run that has a note: that run reads the statuses (item 150).
 - So the Next line's promise holds: `shipmaster run` again with `--ci-cap` (or `--review-cap`) above `<k>` reads the statuses instead of refusing again.
 - Item 020's Behavior step 1, which defines `<k>` as the state machine's `rounds()` count, is amended to match its choice 3 and its Why text.
 

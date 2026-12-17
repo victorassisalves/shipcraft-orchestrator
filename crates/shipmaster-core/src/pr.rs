@@ -278,6 +278,10 @@ pub(crate) trait Fixes {
     fn attempt(&mut self, run: u64) -> Option<Result<ActionsAttempt, ToolError>>;
     /// Item 137: `gh run rerun <run> --failed`; `None` without the rerun port.
     fn rerun(&mut self, run: u64) -> Option<Result<(), ToolError>>;
+    /// Item 150: the answer this run carries has a note no session took yet.
+    fn noted(&self) -> bool;
+    /// Item 150: after the note's round, the replay runs once more, with no cap.
+    fn replay_again(&mut self);
     /// A round in state fix: the same-head check, the evidence, the session and its facts.
     /// `Ok` is HEAD after a good fix, whose `ok` row is written.
     fn round(
@@ -1266,7 +1270,7 @@ impl PrStage<'_> {
     fn round(
         &self,
         round: &Round,
-        tracked: &Item,
+        tracked: &mut Item,
         rows: &mut dyn Rows,
         progress: &mut dyn FnMut(&RunEvent),
     ) -> Result<Sha, Refusal> {
@@ -1285,10 +1289,12 @@ impl PrStage<'_> {
             "shipmaster: {line} at {}: {description} (round {r} of {cap})",
             round.head.as_str()
         )));
-        if tracked.state() == State::Waiting {
+        // Item 150: a note passes the cap once, for one session.
+        let noted = rows.fixes().is_some_and(|fixes| fixes.noted());
+        if tracked.state() == State::Waiting && !noted {
             let (n, url) = (round.number, &round.url);
             notify(&*rows, kind, self.id, n, url, round.head, progress);
-            return Err(self.cap(round, &description, cap));
+            return Err(self.cap(round, &description, r));
         }
         let Some(fixes) = rows.fixes() else {
             return Err(self.cap(round, &description, cap));
@@ -1299,10 +1305,16 @@ impl PrStage<'_> {
             lock: self.lock,
             round: r,
         };
-        fixes.round(round, &at, progress)
+        let new = fixes.round(round, &at, progress)?;
+        if noted {
+            // Item 150: the counts come from the journal again, the note's row included.
+            fixes.replay_again();
+            tracked.restart_pr();
+        }
+        Ok(new)
     }
 
-    /// The cap refusal (item 015): the item waits for a person.
+    /// The cap refusal (item 015): the item waits for a person. `cap`: the count it names.
     fn cap(&self, round: &Round, description: &str, cap: u8) -> Refusal {
         let (id, branch, n, url) = (self.id, self.branch, round.number, &round.url);
         let h = round.head.as_str();

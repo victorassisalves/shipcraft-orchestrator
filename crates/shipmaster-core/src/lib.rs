@@ -222,6 +222,19 @@ impl Item {
         Outcome::Moved { from, to }
     }
 
+    /// Item 150: back in state pr with no head and no counts, for the replay after a noted
+    /// round.
+    pub(crate) fn restart_pr(&mut self) {
+        if let Some(tracking) = self.tracking.as_mut() {
+            tracking.head = None;
+            tracking.rounds = Rounds {
+                ci_failures: 0,
+                review: 0,
+            };
+            self.state = State::Pr;
+        }
+    }
+
     pub fn head(&self) -> Option<Sha> {
         self.tracking.as_ref().and_then(|tracking| tracking.head)
     }

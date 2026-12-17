@@ -105,6 +105,7 @@ fn resumable(
             common_dir,
             timeout: settings.timeout,
             replayed: false,
+            uncapped: false,
             runs: HashMap::new(),
         });
     }

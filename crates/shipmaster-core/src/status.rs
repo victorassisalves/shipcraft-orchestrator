@@ -786,7 +786,7 @@ pub fn gather_unlisted(name: &str, ids: &[&str], locks: &dyn ItemLocks) -> Proje
     }
 }
 
-/// Item 149: the state of the last message (RED interface stub).
+/// Item 149: what became of the last message a person sent to an item.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PendingMessageState {
     Queued,
@@ -795,6 +795,7 @@ pub enum PendingMessageState {
     NotDelivered,
 }
 impl PendingMessageState {
+    /// "queued", "working", "done", "not_delivered".
     pub fn name(self) -> &'static str {
         match self {
             Self::Queued => "queued",
@@ -804,40 +805,209 @@ impl PendingMessageState {
         }
     }
 }
+
+/// Item 149: the last answer of an item that is not a `hold`, and its state.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingMessage {
     answer: PendingAnswer,
+    state: PendingMessageState,
+    attempt: Option<(Phase, u32)>,
+    result: Option<AttemptResult>,
 }
 impl PendingMessage {
     pub fn answer(&self) -> &PendingAnswer {
         &self.answer
     }
     pub fn state(&self) -> PendingMessageState {
-        PendingMessageState::Queued
+        self.state
     }
     pub fn attempt(&self) -> Option<(Phase, u32)> {
-        None
+        self.attempt
     }
     pub fn result(&self) -> Option<AttemptResult> {
-        None
+        self.result
+    }
+    fn plain(answer: &PendingAnswer, state: PendingMessageState) -> Self {
+        Self {
+            answer: answer.clone(),
+            state,
+            attempt: None,
+            result: None,
+        }
     }
 }
+
+fn row_at(row: &JournalRow) -> Timestamp {
+    match row {
+        JournalRow::Start(start) => start.at(),
+        JournalRow::End(end) => end.at(),
+    }
+}
+
+/// Item 149: whether `message`, the answer at index `index` of `answers`, is in time for
+/// `item`'s rows.
+fn message_in_time(
+    answers: &[PendingAnswer],
+    index: usize,
+    project: &str,
+    item: &ItemStatus,
+) -> bool {
+    let message = &answers[index];
+    let rows = &item.rows;
+    let answered = match message.at_row() {
+        None => {
+            if !rows.is_empty() {
+                return false;
+            }
+            None
+        }
+        Some(at) => match rows.iter().rposition(|row| row_at(row) == at) {
+            Some(position) => Some(position),
+            None => return false,
+        },
+    };
+    let after = answered.map_or(&rows[..], |position| &rows[position + 1..]);
+    let only_interrupted = after.iter().all(
+        |row| matches!(row, JournalRow::End(end) if end.result() == AttemptResult::Interrupted),
+    );
+    if !only_interrupted {
+        return false;
+    }
+    let interrupted_ats: Vec<Timestamp> = after.iter().map(row_at).collect();
+    !answers[index + 1..].iter().any(|later| {
+        later.choice() == PendingChoice::Hold
+            && later.project() == project
+            && later.item() == item.id
+            && (later.at_row() == message.at_row()
+                || later
+                    .at_row()
+                    .is_some_and(|at| interrupted_ats.contains(&at)))
+    })
+}
+
+/// Item 149: the rules of the state of a message.
+fn message_of(
+    answers: &[PendingAnswer],
+    project: &str,
+    item: &ItemStatus,
+    entry_done: bool,
+) -> Option<PendingMessage> {
+    let index = answers.iter().rposition(|answer| {
+        answer.project() == project
+            && answer.item() == item.id
+            && answer.choice() != PendingChoice::Hold
+    })?;
+    let message = &answers[index];
+    let holds = item.item_lock_counts();
+    // Its attempt: the last start row that names the message.
+    let start = item.rows.iter().rposition(|row| {
+        matches!(row, JournalRow::Start(start)
+            if start.answer().is_some_and(|answer| answer.at() == message.at()))
+    });
+    if let Some(position) = start {
+        let key = item.rows[position].key();
+        let attempt = Some((key.phase(), key.attempt()));
+        let end = item.rows[position + 1..].iter().find_map(|row| match row {
+            JournalRow::End(end) if end.key() == key => Some(end.result()),
+            _ => None,
+        });
+        // Rules 1 and 2.
+        let (state, result) = match end {
+            Some(result) => (PendingMessageState::Done, Some(result)),
+            None if holds => (PendingMessageState::Working, None),
+            None => (PendingMessageState::Done, Some(AttemptResult::Interrupted)),
+        };
+        return Some(PendingMessage {
+            answer: message.clone(),
+            state,
+            attempt,
+            result,
+        });
+    }
+    let plain = |state| Some(PendingMessage::plain(message, state));
+    if holds {
+        // Rule 3.
+        if !message_in_time(answers, index, project, item) {
+            return plain(PendingMessageState::NotDelivered);
+        }
+        // Rule 4.
+        let holder = item
+            .item_lock
+            .as_ref()
+            .filter(|lock| lock.held())
+            .and_then(ItemLockState::holder);
+        if let Some(holder) = holder
+            && holder.since() >= message.at()
+            && item.step == Some(crate::RunStep::MergeWait)
+        {
+            return plain(if message.note().is_some() {
+                PendingMessageState::NotDelivered
+            } else {
+                PendingMessageState::Done
+            });
+        }
+        // Rule 5.
+        return plain(PendingMessageState::Queued);
+    }
+    // Rule 6.
+    let lock_since = item
+        .item_lock
+        .as_ref()
+        .and_then(ItemLockState::holder)
+        .map(ItemHolder::since);
+    let current = pending_current_answer(
+        answers,
+        project,
+        &item.id,
+        item.rows.last().map(row_at),
+        lock_since,
+    );
+    if !entry_done && current == Some(message) {
+        return plain(PendingMessageState::Queued);
+    }
+    // Rules 7 and 8.
+    if item.merged && message.note().is_none() {
+        plain(PendingMessageState::Done)
+    } else {
+        plain(PendingMessageState::NotDelivered)
+    }
+}
+
 impl StatusView {
+    /// The message of one item. `answers`: in file order, without those dated after the clock.
     pub fn message(
         &self,
-        _project: &str,
-        _item: &str,
-        _answers: &[PendingAnswer],
+        project: &str,
+        item: &str,
+        answers: &[PendingAnswer],
     ) -> Option<PendingMessage> {
-        None
+        let view = self.project(project)?;
+        if view.problem.is_some() {
+            return None;
+        }
+        let status = view.item(item)?;
+        let entry_done = self.entries.iter().any(|entry| {
+            entry.entry.project() == project && entry.entry.item() == item && entry.word == "done"
+        });
+        message_of(answers, project, status, entry_done)
     }
-    pub fn with_messages(self, _answers: &[PendingAnswer]) -> StatusView {
+    /// The view with each entry's `message`, from the same list.
+    pub fn with_messages(mut self, answers: &[PendingAnswer]) -> StatusView {
+        let messages: Vec<Option<PendingMessage>> = self
+            .entries
+            .iter()
+            .map(|entry| self.message(entry.entry.project(), entry.entry.item(), answers))
+            .collect();
+        for (entry, message) in self.entries.iter_mut().zip(messages) {
+            entry.message = message;
+        }
         self
     }
 }
 impl StatusEntry {
+    /// `None` until `with_messages`.
     pub fn message(&self) -> Option<&PendingMessage> {
-        None
+        self.message.as_ref()
     }
 }
 
@@ -856,6 +1026,8 @@ pub struct StatusEntry {
     answer: Option<PendingChoice>,
     /// Item 133: its item's closing; only on a done entry.
     closure: Option<ClosedRow>,
+    /// Item 149: its item's message, once `with_messages` gave it.
+    message: Option<PendingMessage>,
 }
 impl StatusEntry {
     /// Item 133: `Some` only when `word()` is "done" and its item's closing counts.
@@ -875,6 +1047,7 @@ impl StatusEntry {
             text,
             answer: None,
             closure: None,
+            message: None,
         }
     }
     fn waits(entry: &QueueEntry, reason: &'static str, text: String) -> Self {

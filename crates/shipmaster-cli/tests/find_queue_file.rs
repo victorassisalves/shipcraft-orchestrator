@@ -224,7 +224,7 @@ fn usage(command: &str) -> String {
         "status" => "status <file> [--json]",
         "pending" => "pending <file> [--json]",
         "queue" => "queue <file> [--once]",
-        "answer" => "answer <file> <id> retry|hold [--json]",
+        "answer" => "answer <file> <id> <choice> [--note] [--json]",
         "close" => "close <file> <project> <id>... --from-report|--pr=<number>",
         "watch" => {
             "watch <file> <project> <id> [--json] [--after=<cursor>] [--limit=<n>] [--follow]"

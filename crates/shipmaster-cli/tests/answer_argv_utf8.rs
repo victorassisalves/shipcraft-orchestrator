@@ -15,7 +15,7 @@ const ANSWER_USAGE: &str = concat!(
     me!(),
     ": usage: ",
     me!(),
-    " answer <file> <id> retry|hold [--json]\n"
+    " answer <file> <id> <choice> [--note] [--json]\n"
 );
 
 struct Temp {

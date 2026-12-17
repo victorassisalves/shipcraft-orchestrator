@@ -501,7 +501,11 @@ impl AgentCli {
             .current_dir(&dir)
             .env_clear()
             .envs(environment.iter().map(|(name, value)| (name, value)))
-            .stdin(Stdio::null())
+            .stdin(if request.input().is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         // An error here takes the spawn's error path, as a failed spawn does.
@@ -543,6 +547,16 @@ impl AgentCli {
                 ));
             }
         };
+        // Item 145: with an input, a thread of its own writes the prompt, an empty line and the
+        // input, then closes the pipe; nothing waits for it, so a child that never reads is
+        // judged by its exit or its timeout.
+        if let (Some(input), Some(mut stdin)) = (request.input(), child.stdin.take()) {
+            let text = format!("{}\n\n{input}", request.prompt());
+            std::thread::spawn(move || {
+                use std::io::Write as _;
+                let _ = stdin.write_all(text.as_bytes());
+            });
+        }
         let pgid = child.id();
         let recorded = session_file.map(|file| file.record(pgid, request.phase()));
         state.running = Some(Running {
@@ -866,7 +880,12 @@ fn arguments(
             }
         }
     }
-    push(request.prompt().as_ref());
+    // Item 145: with an input, the whole prompt goes by standard input; codex reads it for `-`.
+    match (request.input(), agent) {
+        (None, _) => push(request.prompt().as_ref()),
+        (Some(_), Agent::Codex) => push("-".as_ref()),
+        (Some(_), Agent::Claude) => {}
+    }
     args
 }
 

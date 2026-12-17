@@ -319,6 +319,9 @@ pub mod refusal_code {
     pub const ANSWERS_UNUSABLE: &str = "answers_unusable";
     pub const ANSWER_ID_UNKNOWN: &str = "answer_id_unknown";
     pub const ANSWER_CHOICE_NOT_TAKEN: &str = "answer_choice_not_taken";
+    pub const ANSWER_NOTE_INVALID: &str = "answer_note_invalid";
+    pub const ANSWER_NOTE_NOT_TAKEN: &str = "answer_note_not_taken";
+    pub const ANSWER_CHECKOUT_DIRTY: &str = "answer_checkout_dirty";
     pub const COMMAND_DEADLINE: &str = "command_deadline";
     /// Item 117: `orq watch` names a project its queue file does not name.
     pub const WATCH_PROJECT_UNKNOWN: &str = "watch_project_unknown";
@@ -346,6 +349,9 @@ pub enum RefusalCode {
     AnswersUnusable,
     AnswerIdUnknown,
     AnswerChoiceNotTaken,
+    AnswerNoteInvalid,
+    AnswerNoteNotTaken,
+    AnswerCheckoutDirty,
     CommandDeadline,
     WatchProjectUnknown,
     EventsUnreadable,
@@ -368,6 +374,9 @@ impl RefusalCode {
         Self::AnswersUnusable,
         Self::AnswerIdUnknown,
         Self::AnswerChoiceNotTaken,
+        Self::AnswerNoteInvalid,
+        Self::AnswerNoteNotTaken,
+        Self::AnswerCheckoutDirty,
         Self::CommandDeadline,
         Self::WatchProjectUnknown,
         Self::EventsUnreadable,
@@ -390,6 +399,9 @@ impl RefusalCode {
             Self::AnswersUnusable => refusal_code::ANSWERS_UNUSABLE,
             Self::AnswerIdUnknown => refusal_code::ANSWER_ID_UNKNOWN,
             Self::AnswerChoiceNotTaken => refusal_code::ANSWER_CHOICE_NOT_TAKEN,
+            Self::AnswerNoteInvalid => refusal_code::ANSWER_NOTE_INVALID,
+            Self::AnswerNoteNotTaken => refusal_code::ANSWER_NOTE_NOT_TAKEN,
+            Self::AnswerCheckoutDirty => refusal_code::ANSWER_CHECKOUT_DIRTY,
             Self::CommandDeadline => refusal_code::COMMAND_DEADLINE,
             Self::WatchProjectUnknown => refusal_code::WATCH_PROJECT_UNKNOWN,
             Self::EventsUnreadable => refusal_code::EVENTS_UNREADABLE,
@@ -408,6 +420,7 @@ impl std::fmt::Display for RefusalCode {
 
 /// Item 082: the keys of a refusal's `args`; a key's meaning never changes.
 pub mod refusal_arg {
+    pub const PATH: &str = "path";
     /// Item 117: a project's name in the queue file.
     pub const PROJECT: &str = "project";
     pub const ARGUMENT: &str = "argument";
@@ -1037,6 +1050,8 @@ pub struct SessionRequest {
     timeout: Duration,
     permission: PermissionMode,
     session_dir: Option<PathBuf>,
+    /// Item 145: what follows the prompt on standard input.
+    input: Option<String>,
 }
 impl SessionRequest {
     /// Permission mode `Auto`. The accessors return exactly what was given.
@@ -1056,6 +1071,7 @@ impl SessionRequest {
             timeout,
             permission: PermissionMode::Auto,
             session_dir: None,
+            input: None,
         }
     }
     /// The checkout's git dir, in which the runner records the session's process group while
@@ -1455,6 +1471,15 @@ trait Rows {
     /// Item 050: the draft's end row, once per started row, after its readings are kept.
     /// Failures print a line; nothing without a draft start row.
     fn draft_end(&mut self, _end: DraftEnd, _progress: &mut dyn FnMut(&RunEvent)) {}
+    /// Item 145: right before a session, `request` with the note its start row took, and the
+    /// line that says so. Without a carried note, `request` as it is.
+    fn noted(
+        &mut self,
+        request: SessionRequest,
+        _progress: &mut dyn FnMut(&RunEvent),
+    ) -> SessionRequest {
+        request
+    }
 }
 
 /// Item 037: what the GREEN steps ask of the wrong-test repair.
@@ -2047,6 +2072,7 @@ fn red_session(
     );
     rows.start(Phase::Red, red_role, None)
         .map_err(|e| after.tool(e))?;
+    let request = rows.noted(request, progress);
     let end = ports.agents.run(&request).map_err(|e| after.tool(e))?;
     rows.session(&end);
     let how = session_how(&end, request.timeout());
@@ -2467,6 +2493,7 @@ fn green_loop(
         }
         rows.start(Phase::Green, green_role, Some((&lock, red_commit)))
             .map_err(|e| after.tool(e))?;
+        let request = rows.noted(request, progress);
         let end = run.agents.run(&request).map_err(|e| after.tool(e))?;
         rows.session(&end);
         let how = session_how(&end, request.timeout());
@@ -3033,3 +3060,15 @@ pub use close::*;
 
 mod actions;
 pub use actions::*;
+
+impl SessionRequest {
+    /// Item 145: what follows the prompt on standard input. `new` leaves it `None`; `prompt()`
+    /// does not change.
+    pub fn with_input(mut self, input: &str) -> Self {
+        self.input = Some(input.to_owned());
+        self
+    }
+    pub fn input(&self) -> Option<&str> {
+        self.input.as_deref()
+    }
+}

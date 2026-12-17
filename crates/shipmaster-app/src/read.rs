@@ -12,12 +12,14 @@ use shipmaster_adapter_journal::{
 };
 use shipmaster_adapter_shipcraft::ShipcraftCli;
 use shipmaster_core::{
-    BASE_BRANCH, BranchFacts, BranchFiles, ItemLockList, Lane, Numbers, PendingAnswer,
-    PendingAnswerStore, PendingChoice, PendingView, ProjectView, QueueEntry, QueueSource,
-    QueueSpec, Refusal, RepairRead, Sha, ShipcraftReport, SlotKind, SlotProbe, SlotState,
-    StatusPorts, StatusView, Timestamp, VcsHistory, VcsRead, WallClock, gather_project,
-    gather_unlisted, is_lock_path, pending_answer, pending_answer_store_refusal,
-    pending_answered_text, pending_view, status_view, status_view_locks_unlisted,
+    BASE_BRANCH, BranchFacts, BranchFiles, ItemLockList, Lane, Numbers, PENDING_NOTE_BYTES,
+    PendingAnswer, PendingAnswerStore, PendingChoice, PendingNote, PendingNoteProblem, PendingView,
+    ProjectView, QueueEntry, QueueSource, QueueSpec, Refusal, RepairRead, Sha, ShipcraftReport,
+    SlotKind, SlotProbe, SlotState, StatusPorts, StatusView, Timestamp, VcsHistory, VcsRead,
+    WallClock, gather_project, gather_unlisted, is_lock_path, pending_answer,
+    pending_answer_store_refusal, pending_answer_with_note, pending_answered_text,
+    pending_checkout_dirty_refusal, pending_note_refusal, pending_view, status_view,
+    status_view_locks_unlisted,
 };
 use std::path::Path;
 use std::sync::Arc;
@@ -290,4 +292,86 @@ pub(crate) fn gather_projects(spec: &QueueSpec, extra: &[(&str, &str)]) -> Vec<P
         views.push(gather_unlisted(project, &items, &item_locks));
     }
     views
+}
+
+/// Item 145: `answer`, with a note read from `note` after the refusal inside a session: at
+/// most one byte over `PENDING_NOTE_BYTES`, then checked before the queue file is read. With
+/// a worktree, its changes refuse the note, and the clock and the entry are read once more.
+pub fn answer_with_note(
+    file: &Path,
+    id: &str,
+    choice: PendingChoice,
+    note: &mut dyn std::io::Read,
+    program: &Path,
+    env: &Environment,
+) -> Result<Answered, Refusal> {
+    if let Some(refusal) = session_refusal(SessionCommand::Answer, env) {
+        return Err(refusal);
+    }
+    let note = read_note(id, note)?;
+    let spec = read_queue(file)?;
+    let store = AnswerFiles::new(&spec.folder());
+    if let Err(e) = store.answers() {
+        return Err(pending_answer_store_refusal(spec.file(), &e));
+    }
+    let at = SystemClock.now();
+    let view = queue_view(&spec);
+    let mut pending = pending_view(&spec, &view, &EvidenceFiles, program);
+    let mut answer = pending_answer_with_note(&pending, id, choice, at, &note)?;
+    let worktree = pending
+        .entries()
+        .iter()
+        .find(|entry| entry.id() == id)
+        .and_then(|entry| entry.worktree())
+        .map(Path::to_path_buf);
+    if let Some(worktree) = worktree {
+        // A read that fails (the folder is gone) takes the answer.
+        if let Ok(paths) = GitCli::new(&worktree).changed_paths()
+            && !paths.is_empty()
+        {
+            return Err(pending_checkout_dirty_refusal(id, &worktree, &paths));
+        }
+        // A run may have gone on during that read: the answer is made from a second read.
+        let at = SystemClock.now();
+        let view = queue_view(&spec);
+        pending = pending_view(&spec, &view, &EvidenceFiles, program);
+        answer = pending_answer_with_note(&pending, id, choice, at, &note)?;
+    }
+    if let Err(e) = store.append(&answer) {
+        return Err(pending_answer_store_refusal(spec.file(), &e));
+    }
+    let text = pending_answered_text(&answer);
+    Ok(Answered {
+        view: pending,
+        answer,
+        text,
+    })
+}
+
+/// Item 145: the note on `input`, read up to one byte over the limit.
+fn read_note(id: &str, input: &mut dyn std::io::Read) -> Result<PendingNote, Refusal> {
+    use std::io::Read as _;
+    let mut bytes = Vec::new();
+    let limit = PENDING_NOTE_BYTES as u64 + 1;
+    if let Err(e) = input.take(limit).read_to_end(&mut bytes) {
+        return Err(pending_note_refusal(
+            id,
+            &format!("standard input cannot be read: {e}"),
+        ));
+    }
+    if bytes.len() > PENDING_NOTE_BYTES {
+        return Err(pending_note_refusal(id, "it is over 8192 bytes"));
+    }
+    let Ok(text) = String::from_utf8(bytes) else {
+        return Err(pending_note_refusal(id, "it is not UTF-8"));
+    };
+    PendingNote::new(&text).map_err(|problem| {
+        pending_note_refusal(
+            id,
+            match problem {
+                PendingNoteProblem::Empty => "it is empty",
+                PendingNoteProblem::TooLong => "it is over 8192 bytes",
+            },
+        )
+    })
 }

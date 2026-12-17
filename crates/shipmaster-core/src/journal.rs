@@ -211,6 +211,8 @@ pub struct AttemptStart {
     fix: Option<(FixReason, Sha)>,
     guides: Option<Vec<(String, String)>>,
     repair: Option<Option<Sha>>,
+    /// Item 145: the answer this session carries.
+    answer: Option<AnswerRef>,
 }
 impl AttemptStart {
     pub fn with_repair(mut self, stash: Option<Sha>) -> Self {
@@ -260,6 +262,7 @@ impl AttemptStart {
             fix: None,
             guides: None,
             repair: None,
+            answer: None,
         }
     }
     pub fn key(&self) -> &AttemptKey {
@@ -803,4 +806,36 @@ pub trait ReadingsStore {
         attempt: u32,
         text: &str,
     ) -> Result<PathBuf, ToolError>;
+}
+
+/// Item 145: the answer a start row names: its `at`, its choice and whether it had a note.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AnswerRef {
+    at: Timestamp,
+    choice: crate::PendingChoice,
+    note: bool,
+}
+impl AnswerRef {
+    pub fn new(at: Timestamp, choice: crate::PendingChoice, note: bool) -> Self {
+        Self { at, choice, note }
+    }
+    pub fn at(&self) -> Timestamp {
+        self.at
+    }
+    pub fn choice(&self) -> crate::PendingChoice {
+        self.choice
+    }
+    pub fn note(&self) -> bool {
+        self.note
+    }
+}
+impl AttemptStart {
+    /// Item 145: the answer the session of this row carries.
+    pub fn with_answer(mut self, answer: AnswerRef) -> Self {
+        self.answer = Some(answer);
+        self
+    }
+    pub fn answer(&self) -> Option<AnswerRef> {
+        self.answer
+    }
 }

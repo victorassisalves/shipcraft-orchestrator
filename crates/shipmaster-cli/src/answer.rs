@@ -1,17 +1,27 @@
-//! `orq answer <file> <id> retry|hold [--json]` (items 069 and 082): a person answers one entry that
-//! `orq pending <file>` lists. The answer is one line appended to `<file>.orq/answers.jsonl`
-//! under an exclusive lock; an agent session never answers.
+//! `orq answer <file> <id> <choice> [--note] [--json]` (items 069, 082 and 145): a person
+//! answers one entry that `orq pending <file>` lists. The answer is one line appended to
+//! `<file>.orq/answers.jsonl` under an exclusive lock; an agent session never answers. With
+//! `--note`, the note is read from standard input; without it, standard input is never read.
 
 use shipmaster_app::PendingChoice;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-const ANSWER_USAGE: &str = "shipmaster: usage: shipmaster answer <file> <id> retry|hold [--json]";
+const ANSWER_USAGE: &str =
+    "shipmaster: usage: shipmaster answer <file> <id> <choice> [--note] [--json]";
 
 pub(crate) fn answer(args: &[String]) -> ExitCode {
     // Item 082: `--json` may stand anywhere and repeat; the others are positional.
     let json = args.iter().any(|arg| arg == "--json");
-    let positional: Vec<&String> = args.iter().filter(|arg| *arg != "--json").collect();
+    // Item 145: `--note` takes no value, may stand anywhere and is given at most once.
+    let notes = args.iter().filter(|arg| *arg == "--note").count();
+    if notes > 1 {
+        return usage(json);
+    }
+    let positional: Vec<&String> = args
+        .iter()
+        .filter(|arg| *arg != "--json" && *arg != "--note")
+        .collect();
     let [file, id, choice] = positional[..] else {
         return usage(json);
     };
@@ -25,7 +35,14 @@ pub(crate) fn answer(args: &[String]) -> ExitCode {
         .and_then(std::fs::canonicalize)
         .unwrap_or_else(|_| PathBuf::from("shipmaster"));
     let env = shipmaster_app::rules::Environment::read();
-    let answered = match shipmaster_app::read::answer(Path::new(file), id, choice, &program, &env) {
+    let file = Path::new(file);
+    let answered = if notes == 1 {
+        let mut stdin = std::io::stdin().lock();
+        shipmaster_app::read::answer_with_note(file, id, choice, &mut stdin, &program, &env)
+    } else {
+        shipmaster_app::read::answer(file, id, choice, &program, &env)
+    };
+    let answered = match answered {
         Ok(answered) => answered,
         Err(refusal) => return crate::refuse("answer", json, &refusal),
     };

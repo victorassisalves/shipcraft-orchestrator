@@ -483,6 +483,8 @@ pub struct FixPorts<'a> {
     pub(crate) actions: Option<&'a dyn crate::ActionsRuns>,
     /// Item 137: the rerun of a lost run's failed jobs; `None` reruns nothing.
     pub(crate) rerun: Option<&'a dyn crate::ActionsRerun>,
+    /// Item 145: the answers of the queue file and the project's name in it; `None` reads none.
+    pub(crate) answers: Option<(&'a dyn crate::PendingAnswerStore, &'a str)>,
 }
 impl<'a> FixPorts<'a> {
     /// Item 137: when every failed check is a job GitHub gave no runner, the failed jobs of
@@ -547,6 +549,7 @@ impl<'a> FixPorts<'a> {
             github: None,
             actions: None,
             rerun: None,
+            answers: None,
         }
     }
     /// Item 118: each judgement reads the base's CI mode through `config`; in recheck mode,
@@ -592,4 +595,18 @@ pub fn interrupted_fix_refusal(
             "PR #{n} stays open at {url}; the fix is not pushed: set its files aside with git stash push --include-untracked and, if git log {h}..HEAD lists commits, drop them with git reset --keep {h}, then run shipmaster run again; or check git diff --name-only {h} HEAD for test files, .shipcraft.toml and .shipcraft/, finish the fix by hand, run shipcraft pr on {branch} and merge it yourself with shipcraft merge {n}"
         ),
     )
+}
+
+impl<'a> FixPorts<'a> {
+    /// Item 145: the first session of the run carries the answer of "Which answer a run
+    /// carries", read through `store`; `project`: its name in the queue file. Without this,
+    /// no answer is read.
+    pub fn with_answers(
+        mut self,
+        store: &'a dyn crate::PendingAnswerStore,
+        project: &'a str,
+    ) -> Self {
+        self.answers = Some((store, project));
+        self
+    }
 }

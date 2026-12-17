@@ -50,7 +50,7 @@ The account stays with the family. Its login names pass orq's own values through
 
 ## What stays code on purpose
 
-- The safety cuts of each family: `CODEX_CUTS`, `CLAUDE_SETTINGS`, `CLAUDE_CUTS`, the environment allowlist, the `SHIPCRAFT_*` removal, the `ORQ_SESSION` marker and the rule that the prompt is the last argument.
+- The safety cuts of each family: `CODEX_CUTS`, `CLAUDE_SETTINGS`, `CLAUDE_CUTS`, the environment allowlist, the `SHIPCRAFT_*` removal, the `ORQ_SESSION` marker and the rule that the prompt is the last argument, or, when a person's text goes with it, all of it goes by standard input and no argument holds any of it (item 145).
 - The sandbox and the permission mode. ADR-009 sets the permission mode per autonomy level, so a profile cannot choose it. Each vendor also spells them differently, and a wrong spelling can turn a cut off without an error: codex ignores an unknown `-c` key (`lib.rs:1273` to `lib.rs:1274`). They are tested per family.
 - The temporary folders and the environment names the family sets itself (TMPDIR, TMPPREFIX, `CLAUDE_CODE_TMPDIR`). `ClaudeTmp` is under a fixed `/tmp` today (`lib.rs:832`); its place changes with planned item 077 (ADR-011).
 - The result reader of each family: how tokens, cost, the session id, the final message and errors are read.

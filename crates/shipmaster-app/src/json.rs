@@ -312,6 +312,12 @@ fn entry_json(entry: &PendingEntry) -> Value {
             .into_iter()
             .map(PendingChoice::name)
             .collect::<Vec<_>>(),
+        // Item 145: the messages the entry takes; `to` has one value, `agent`.
+        "accepts": entry.accepts().iter().map(|accept| json!({
+            "choice": accept.choice().name(),
+            "note": accept.note().name(),
+            "to": "agent",
+        })).collect::<Vec<_>>(),
     })
 }
 

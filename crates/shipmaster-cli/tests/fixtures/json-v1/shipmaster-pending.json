@@ -2,6 +2,13 @@
   "count": 4,
   "entries": [
     {
+      "accepts": [
+        {
+          "choice": "retry",
+          "note": "optional",
+          "to": "agent"
+        }
+      ],
       "action": "rerun",
       "answer": null,
       "answers": [
@@ -46,6 +53,7 @@
       "wrong_test": null
     },
     {
+      "accepts": [],
       "action": "judge_test",
       "answer": {
         "at": "2026-01-05T10:10:00.000Z",
@@ -84,6 +92,7 @@
       "wrong_test": null
     },
     {
+      "accepts": [],
       "action": "clean_branch",
       "answer": null,
       "answers": [],
@@ -115,6 +124,13 @@
       "wrong_test": null
     },
     {
+      "accepts": [
+        {
+          "choice": "retry",
+          "note": "optional",
+          "to": "agent"
+        }
+      ],
       "action": "pr_stage",
       "answer": null,
       "answers": [

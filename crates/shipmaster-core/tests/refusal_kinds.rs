@@ -21,11 +21,14 @@ fn every_kind_has_its_frozen_name() {
         code::ANSWERS_UNUSABLE,
         code::ANSWER_ID_UNKNOWN,
         code::ANSWER_CHOICE_NOT_TAKEN,
+        code::ANSWER_NOTE_INVALID,
+        code::ANSWER_NOTE_NOT_TAKEN,
+        code::ANSWER_CHECKOUT_DIRTY,
         code::COMMAND_DEADLINE,
         code::WATCH_PROJECT_UNKNOWN,
         code::EVENTS_UNREADABLE,
     ];
-    assert_eq!(RefusalCode::ALL.len(), 18);
+    assert_eq!(RefusalCode::ALL.len(), 21);
     assert_eq!(
         RefusalCode::ALL
             .iter()

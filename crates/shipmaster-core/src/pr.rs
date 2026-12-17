@@ -1209,11 +1209,15 @@ impl PrStage<'_> {
         {
             return Err(refusal);
         }
+        // Item 147: once a change exists, every `shipcraft pr` of this run, the fix rounds'
+        // included, must leave this open PR: pushed already (a good change row) or not yet.
+        if pr.state() == PrState::Open
+            && (self.after_change || rows.fixes().is_some_and(|f| f.changed()))
+        {
+            self.expect.set(Some(pr.number()));
+        }
         // Item 015 choice 13: the PR still at the head the fix judged; the fix is not pushed.
         if pr.state() == PrState::Open && fixed == Some(pr.head()) {
-            if self.after_change {
-                self.expect.set(Some(pr.number()));
-            }
             return self.pr_steps(title, body, head, false, tracked, rows, progress);
         }
         if let Some(done) = merged_at(&pr, head) {

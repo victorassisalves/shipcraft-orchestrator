@@ -208,6 +208,15 @@ impl Plan {
             heads.push(Ok(head.into()));
             heads.push(Ok(head.into()));
         }
+        heads.extend(vec![
+            Ok(self
+                .heads
+                .last()
+                .copied()
+                .unwrap_or(self.live)
+                .into());
+            4
+        ]);
         f.heads = queue(heads);
         f.sessions = queue(vec![Ok(session()); 8]);
         f.commits = queue(vec![Ok(()); 8]);
@@ -343,7 +352,11 @@ impl Seen {
             .get(index)
             .unwrap_or_else(|| panic!("expected fix session {index}, got {:?}", self.result));
         assert_eq!(req.phase(), Phase::Fix);
-        let number = format!("{} round {round} of {cap}", reason.name());
+        let number = if reason == FixReason::Change {
+            format!("change round {round}")
+        } else {
+            format!("{} round {round} of {cap}", reason.name())
+        };
         assert!(req.prompt().contains(&number), "{}", req.prompt());
         assert!(
             self.lines.contains(&format!(
@@ -352,19 +365,28 @@ impl Seen {
             "{:?}",
             self.lines
         );
-        let prefix = if reason == FixReason::Ci {
-            "ci failed"
+        if reason != FixReason::Change {
+            let prefix = if reason == FixReason::Ci {
+                "ci failed"
+            } else {
+                "review requested changes"
+            };
+            assert!(
+                self.lines.iter().any(|s| s
+                    .starts_with(&format!("shipmaster: {prefix} at {head}: "))
+                    && s.ends_with(&format!("(round {round} of {cap})"))),
+                "{:?}",
+                self.lines
+            );
         } else {
-            "review requested changes"
-        };
-        assert!(
-            self.lines.iter().any(
-                |s| s.starts_with(&format!("shipmaster: {prefix} at {head}: "))
-                    && s.ends_with(&format!("(round {round} of {cap})"))
-            ),
-            "{:?}",
-            self.lines
-        );
+            assert!(
+                !self
+                    .lines
+                    .iter()
+                    .any(|s| s.starts_with("shipmaster: ci failed")
+                        || s.starts_with("shipmaster: review requested changes"))
+            );
+        }
         let starts: Vec<_> = self
             .appended
             .iter()
@@ -624,8 +646,9 @@ fn a_note_passes_a_cap_the_journal_alone_reached() {
                             );
                             assert_eq!(o.requests.len(), 1);
                         } else {
-                            o.no_session();
-                            assert!(!o.lines.iter().any(|l| l.contains("the answer retry goes")));
+                            o.session(0, FixReason::Change, 1, 0, F1, true);
+                            assert_eq!(o.requests.len(), 1);
+                            assert_eq!(o.appended.len(), 2);
                         }
                     } else {
                         o.cap(reason, 1, F1, Some(1));

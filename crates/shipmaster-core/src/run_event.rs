@@ -145,12 +145,20 @@ impl std::fmt::Display for RunEvent {
                 round,
                 cap,
                 head,
-            } => write!(
-                f,
-                "shipmaster: fix started: {role} ({} round {round} of {cap}) at {}",
-                reason.name(),
-                head.as_str()
-            ),
+            } => match reason {
+                // Item 147: a change round has no cap.
+                FixReason::Change => write!(
+                    f,
+                    "shipmaster: fix started: {role} (change round {round}) at {}",
+                    head.as_str()
+                ),
+                _ => write!(
+                    f,
+                    "shipmaster: fix started: {role} ({} round {round} of {cap}) at {}",
+                    reason.name(),
+                    head.as_str()
+                ),
+            },
             Self::FixCommitted { head } => {
                 write!(f, "shipmaster: fix committed at {}", head.as_str())
             }
@@ -242,8 +250,9 @@ impl RunState {
         match event {
             RunEvent::RedStarted { .. }
             | RunEvent::RepairRedStarted { .. }
-            | RunEvent::DraftWait
-            | RunEvent::MergeWait { .. } => {}
+            | RunEvent::DraftWait => {}
+            // Item 147: a wait ends the fix round of the run state.
+            RunEvent::MergeWait { .. } => self.fix_round = None,
             RunEvent::WorktreeCreated {
                 worktree, branch, ..
             }

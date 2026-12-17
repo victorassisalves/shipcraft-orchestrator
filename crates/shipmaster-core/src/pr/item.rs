@@ -271,6 +271,9 @@ pub(super) fn item_lane(
         poll,
         lock: None,
         after_fix: None,
+        text: (&title, &body),
+        after_change: false,
+        expect: Default::default(),
     };
     let done = stage.run(&title, &body, &mut tracked, rows, progress)?;
     Ok(ItemRun {
@@ -346,6 +349,7 @@ impl Resumed<'_> {
             branch,
             lock,
             after_fix,
+            after_change,
         } = at;
         let spec = plan.item();
         let (title, body) = match spec.lane() {
@@ -360,6 +364,9 @@ impl Resumed<'_> {
             poll: self.poll,
             lock: lock.as_deref(),
             after_fix,
+            text: (&title, &body),
+            after_change,
+            expect: Default::default(),
         };
         let done = stage.resume(&title, &body, &mut tracked, rows, progress)?;
         Ok(ItemRun {
@@ -381,6 +388,8 @@ pub(super) struct PrAt<'p> {
     pub(super) lock: Option<String>,
     /// Item 015 choice 13: HEAD, read already, and the head the last good fix judged.
     pub(super) after_fix: Option<(Sha, Sha)>,
+    /// Item 147: that fix is a change.
+    pub(super) after_change: bool,
 }
 
 /// What `run_item` checks after the mechanical session ended (its steps 7 to 11).

@@ -57,8 +57,11 @@ fn ended_at(rows: &[JournalRow], item: &str, head: Sha) -> Option<(u32, AttemptR
     let mut starts: Vec<&AttemptStart> = rows
         .iter()
         .filter_map(|row| match row {
+            // Item 147: the rule looks at the newest ci or review row, not at a change row.
             JournalRow::Start(start)
-                if start.key().item() == item && start.key().phase() == Phase::Fix =>
+                if start.key().item() == item
+                    && start.key().phase() == Phase::Fix
+                    && start.fix().is_some_and(|(r, _)| r != FixReason::Change) =>
             {
                 Some(start)
             }
@@ -149,10 +152,17 @@ impl Fixes for JournalRows<'_> {
             peaks.ci_failures = peaks.ci_failures.max(counts.ci_failures);
             peaks.review = peaks.review.max(counts.review);
         };
+        // Item 147: a change row is never a plain row of its head.
         let plain_after = |i: usize, judged: Sha| {
+            rows[i + 1..].iter().any(|&(reason, later, noted)| {
+                !noted && reason != FixReason::Change && later == judged
+            })
+        };
+        // Item 147: a later row of this head of the reason `change`, or of any other.
+        let later = |i: usize, judged: Sha, change: bool| {
             rows[i + 1..]
                 .iter()
-                .any(|&(_, later, noted)| !noted && later == judged)
+                .any(|&(reason, at, _)| at == judged && (reason == FixReason::Change) == change)
         };
         // Item 150: a noted review with no later row of its head with no note.
         let resets = |i: usize, judged: Sha| {
@@ -170,6 +180,13 @@ impl Fixes for JournalRows<'_> {
             if judged == head {
                 continue;
             }
+            // Item 147: a change says CI passed at its head, unless a row of that head follows.
+            if reason == FixReason::Change {
+                if !later(i, judged, false) {
+                    report(None, tracked);
+                }
+                continue;
+            }
             if noted {
                 // Item 150: a noted row's failure is not counted.
                 if reason == FixReason::Review && !plain_after(i, judged) {
@@ -179,7 +196,9 @@ impl Fixes for JournalRows<'_> {
             }
             // Item 016 choice 1: only the newest row of each head counts (item 150: of the
             // rows with no note); a CI row a noted review of its head overrides is not counted.
-            if plain_after(i, judged) || (reason == FixReason::Ci && resets(i, judged)) {
+            // Item 147: nor a CI row a later change of its head hides.
+            let hidden = resets(i, judged) || later(i, judged, true);
+            if plain_after(i, judged) || (reason == FixReason::Ci && hidden) {
                 continue;
             }
             report(Some(Report::Head(judged)), tracked);
@@ -302,9 +321,7 @@ impl Fixes for JournalRows<'_> {
             ));
         };
         let ports = fix.ports;
-        let green = ports.resume.journal.pr.green;
-        let (plan, root, git_dir) = (fix.plan.clone(), fix.root.clone(), fix.git_dir.clone());
-        let (common_dir, timeout) = (fix.common_dir.clone(), fix.timeout);
+        let (git_dir, common_dir) = (fix.git_dir.clone(), fix.common_dir.clone());
 
         // Choice 13: no second session for the same failure at the same head; item 150: a
         // note passes it once.
@@ -392,6 +409,195 @@ impl Fixes for JournalRows<'_> {
             }
         };
 
+        let run = FixRun {
+            evidence,
+            round: at.round,
+            cap: match round.reason {
+                FixReason::Review => ports.caps.review,
+                _ => ports.caps.ci,
+            },
+            branch,
+            n,
+            lock: at.lock,
+            next: fix_next(head, branch, n),
+            before: next,
+        };
+        self.fix_session(&run, progress)
+            .map_err(|(refusal, _)| refusal)
+    }
+
+    fn message(&mut self, progress: &mut dyn FnMut(&RunEvent)) -> Option<PendingAnswer> {
+        let fix = self.fix.as_ref()?;
+        let (store, project) = fix.ports.answers?;
+        let wall = fix.ports.resume.journal.wall;
+        let answers = read_answers(store, wall, &mut self.unread, progress)?;
+        let answer = pending_carried_answer(&answers, project, &self.item, &self.history)?;
+        let message = matches!(
+            answer.choice(),
+            PendingChoice::Change | PendingChoice::Retry
+        );
+        (message && answer.note().is_some()).then(|| answer.clone())
+    }
+
+    fn not_ready(&mut self, branch: &str, head: Sha) -> Option<String> {
+        let fix = self.fix.as_ref()?;
+        let green = fix.ports.resume.journal.pr.green;
+        let folder = safe(&fix.root.display().to_string());
+        let unread = |e: ToolError| Some(format!("{folder} cannot be read: {}", error_detail(&e)));
+        let current = match green.run.vcs.current_branch() {
+            Ok(current) => current,
+            Err(e) => return unread(e),
+        };
+        let at = match green.history.head() {
+            Ok(text) => Sha::parse(&text),
+            Err(e) => return unread(e),
+        };
+        if current != branch || at != Some(head) {
+            return Some(format!("{folder} is not on {branch} at {}", head.as_str()));
+        }
+        match green.run.vcs.changed_paths() {
+            Ok(paths) if paths.is_empty() => None,
+            Ok(_) => Some(format!("{folder} has changes")),
+            Err(e) => unread(e),
+        }
+    }
+
+    fn change(
+        &mut self,
+        message: PendingAnswer,
+        at: &ChangeAt<'_>,
+        progress: &mut dyn FnMut(&RunEvent),
+    ) -> Result<Changed, Refusal> {
+        let (branch, h, n) = (at.branch, at.head, at.number);
+        let stop = change_next(h, branch, n);
+        // `<k>`: the item's change rows since its last GREEN start, plus one.
+        let k = self
+            .since_green()
+            .iter()
+            .filter(|row| {
+                matches!(row, JournalRow::Start(s)
+                    if s.key().item() == self.item.as_str()
+                        && s.fix().is_some_and(|(r, _)| r == FixReason::Change))
+            })
+            .count()
+            + 1;
+        self.carry = Some(message);
+        let run = FixRun {
+            evidence: FixEvidence::change(h, n),
+            round: u8::try_from(k).unwrap_or(u8::MAX),
+            cap: 0,
+            branch,
+            n,
+            lock: at.lock,
+            next: stop.clone(),
+            before: pr_next(branch),
+        };
+        let refusal = match self.fix_session(&run, progress) {
+            Ok(c) => return Ok(Changed::Good(c)),
+            Err((refusal, false)) => return Err(refusal),
+            Err((refusal, true)) => refusal,
+        };
+        // Choice 4: nothing left (the item's branch at H, a clean tree) waits again.
+        if self.not_ready(branch, h).is_some() {
+            return Err(refusal);
+        }
+        let (what, why) = (refusal.what().to_owned(), refusal.why().to_owned());
+        let shown = Refusal::new(
+            "shipmaster",
+            &what,
+            &why,
+            &format!(
+                "shipmaster waits for your merge of PR #{n} again; ask again in other words, or merge it; a changed test needs a new RED, and behavior the item file does not ask for needs a new item"
+            ),
+        );
+        for line in shown.text().lines() {
+            progress(&RunEvent::Line(line.to_owned()));
+        }
+        // Without the end row, the same message would open the round again.
+        if !self.close(progress) {
+            return Err(Refusal::new("shipmaster", &what, &why, &stop));
+        }
+        Ok(Changed::Nothing)
+    }
+
+    fn changed(&self) -> bool {
+        let ok = |key: &AttemptKey| {
+            self.history.iter().any(|row| {
+                matches!(row, JournalRow::End(end) if end.key() == key && end.result() == AttemptResult::Ok)
+            })
+        };
+        self.since_green().iter().any(|row| {
+            matches!(row, JournalRow::Start(s)
+                if s.key().item() == self.item.as_str()
+                    && s.fix().is_some_and(|(r, _)| r == FixReason::Change)
+                    && ok(s.key()))
+        })
+    }
+}
+
+/// Item 147: the Next of a change round that stopped.
+fn change_next(head: Sha, branch: &str, n: u64) -> String {
+    let h = head.as_str();
+    format!(
+        "check git status and git diff --name-only {h} HEAD on {branch} (shipmaster pushed nothing after PR #{n}'s head); to drop the change: git stash push --include-untracked, then git switch {branch}, then git reset --keep {h}; with {branch} checked out and a clean tree at {h}, run shipmaster run again: it waits for your merge of PR #{n}, and takes another change"
+    )
+}
+
+/// A fix session to run: the evidence, its round and cap, where it runs and its Next lines.
+struct FixRun<'r> {
+    evidence: FixEvidence,
+    round: u8,
+    cap: u8,
+    branch: &'r str,
+    n: u64,
+    /// The lock the start row names.
+    lock: Option<&'r str>,
+    /// The Next of a stop once the session is under way.
+    next: String,
+    /// The Next of a stop before its `fix started` line.
+    before: String,
+}
+
+impl JournalRows<'_> {
+    /// The rows of every item since this item's last GREEN start: callers filter by item.
+    fn since_green(&self) -> &[JournalRow] {
+        let item = self.item.as_str();
+        let from = self
+            .history
+            .iter()
+            .rposition(|row| {
+                matches!(row, JournalRow::Start(s)
+                    if s.key().item() == item && s.key().phase() == Phase::Green)
+            })
+            .map_or(0, |green| green + 1);
+        &self.history[from..]
+    }
+
+    /// Steps 4 to 6 of a fix round: the brief, the config, the session and its facts. `Err`
+    /// holds whether a session ran whose facts were judged or that did not start (item 147).
+    fn fix_session(
+        &mut self,
+        run: &FixRun<'_>,
+        progress: &mut dyn FnMut(&RunEvent),
+    ) -> Result<Sha, (Refusal, bool)> {
+        let stop = |refusal| (refusal, false);
+        let Some(fix) = &self.fix else {
+            return Err(stop(Refusal::new(
+                "shipmaster",
+                "no fix hook",
+                "shipmaster starts a fix session only from shipmaster run",
+                &run.before,
+            )));
+        };
+        let ports = fix.ports;
+        let green = ports.resume.journal.pr.green;
+        let (plan, root, git_dir) = (fix.plan.clone(), fix.root.clone(), fix.git_dir.clone());
+        let timeout = fix.timeout;
+        let (branch, n, evidence) = (run.branch, run.n, &run.evidence);
+        let (head, reason) = (evidence.head(), evidence.reason());
+        let id = self.item.clone();
+        let next = &run.next;
+
         // 4. The brief on the behavior lane, then the config.
         let spec = plan.item();
         let brief = match spec.lane() {
@@ -400,14 +606,14 @@ impl Fixes for JournalRows<'_> {
                     .run
                     .briefs
                     .brief(Phase::Green)
-                    .map_err(|e| port_refusal(e, &next))?;
+                    .map_err(|e| stop(port_refusal(e, &run.before)))?;
                 Some(brief.ok_or_else(|| {
-                    Refusal::new(
+                    stop(Refusal::new(
                         "shipmaster",
                         "no GREEN brief for the fix session",
                         ".shipcraft/briefs/green.md does not exist, and the fix session of a behavior item follows it",
-                        &next,
-                    )
+                        &run.before,
+                    ))
                 })?)
             }
             Lane::Mechanical => None,
@@ -415,16 +621,11 @@ impl Fixes for JournalRows<'_> {
         ports
             .shipcraft
             .protected(&[])
-            .map_err(|e| port_refusal(e, &next))?;
+            .map_err(|e| stop(port_refusal(e, &run.before)))?;
 
         // 5. The session.
-        let reason = round.reason;
-        let (r, cap) = match reason {
-            FixReason::Review => (at.round, ports.caps.review),
-            _ => (at.round, ports.caps.ci),
-        };
+        let (r, cap) = (run.round, run.cap);
         let role = plan.green().clone();
-        let next = fix_next(head, branch, n);
         progress(&RunEvent::FixStarted {
             role: role.to_string(),
             reason,
@@ -434,25 +635,27 @@ impl Fixes for JournalRows<'_> {
         });
         // Item 018: with packs, the pack comes before the start row, which holds its version.
         let path = spec.path().unwrap_or_default();
-        let packed = self.make_pack(
-            PackKind::Fix,
-            spec,
-            path,
-            None,
-            Some((&evidence, r, cap)),
-            progress,
-        )?;
+        let packed = self
+            .make_pack(
+                PackKind::Fix,
+                spec,
+                path,
+                None,
+                Some((evidence, r, cap)),
+                progress,
+            )
+            .map_err(stop)?;
         self.begin(
             Phase::Fix,
             &role,
-            at.lock.map(|lock| (lock, None)),
+            run.lock.map(|lock| (lock, None)),
             Some((reason, head)),
         )
-        .map_err(|e| port_refusal(e, &next))?;
+        .map_err(|e| stop(port_refusal(e, next)))?;
         let prompt = match packed {
             Some(text) => text,
             None => {
-                let mut prompt = FixPrompt::new(spec, path, &evidence, r, cap);
+                let mut prompt = FixPrompt::new(spec, path, evidence, r, cap);
                 if let Some(brief) = &brief {
                     prompt = prompt.with_brief(brief);
                 }
@@ -462,11 +665,12 @@ impl Fixes for JournalRows<'_> {
         let request = SessionRequest::new(&role, Phase::Fix, &root, &prompt, timeout)
             .with_session_dir(&git_dir);
         let request = self.noted(request, progress);
-        let end = green
-            .run
-            .agents
-            .run(&request)
-            .map_err(|e| port_refusal(e, &next))?;
+        let change = reason == FixReason::Change;
+        let end = green.run.agents.run(&request).map_err(|e| {
+            // Item 147: a change's agent that could not start may have left nothing.
+            let judged = change && !matches!(e, ToolError::Cancelled { .. });
+            (port_refusal(e, next), judged)
+        })?;
         self.session(&end);
         let how = session_how(&end, request.timeout());
         progress(&RunEvent::Line(format!("shipmaster: fix ended: {how}")));
@@ -484,7 +688,8 @@ impl Fixes for JournalRows<'_> {
             agent: &role.agent,
             how: &how,
             end: &end,
-            next: &next,
+            next,
+            own: (change && spec.lane() == Lane::Behavior).then_some(path),
         };
         let new = match facts.check(progress) {
             Ok(new) => new,
@@ -495,11 +700,11 @@ impl Fixes for JournalRows<'_> {
                         progress(&RunEvent::Line(shown_line(line)));
                     }
                 }
-                return Err(refusal);
+                return Err((refusal, change));
             }
         };
         self.finish(None, Some(new))
-            .map_err(|e| port_refusal(e, &next))?;
+            .map_err(|e| stop(port_refusal(e, next)))?;
         progress(&RunEvent::FixCommitted { head: new });
         Ok(new)
     }
@@ -521,6 +726,8 @@ struct FixFacts<'f> {
     end: &'f SessionEnd,
     /// The fix Next line.
     next: &'f str,
+    /// Item 147: the item's own file, protected in a change round on the behavior lane.
+    own: Option<&'f str>,
 }
 impl FixFacts<'_> {
     fn refuse(&self, what: &str, why: &str) -> Refusal {
@@ -603,9 +810,17 @@ impl FixFacts<'_> {
                     self.round,
                     self.id
                 );
+                // Item 147: on the behavior lane, a change's commit says what it may add.
+                let full = match self.own {
+                    Some(_) => format!(
+                        "{message}\n\nA person asked for this change before the merge of PR #{}. It may add behavior that the item file asks for and no test covers; the review of that PR judges it.",
+                        self.n
+                    ),
+                    None => message.clone(),
+                };
                 let write = self.green.run.vcs_write;
                 write.stage_all().map_err(|e| self.tool(e))?;
-                write.commit(&message).map_err(|e| self.tool(e))?;
+                write.commit(&full).map_err(|e| self.tool(e))?;
                 progress(&RunEvent::Line(format!("shipmaster: commit: {message}")));
                 new = self.read_head()?;
             }
@@ -656,7 +871,8 @@ impl FixFacts<'_> {
         let mut hits: Vec<String> = vec![];
         for path in paths {
             let core = path == ".shipcraft.toml" || path.starts_with(".shipcraft/");
-            if (core || marked.contains(path)) && !hits.contains(path) {
+            let own = self.own == Some(path.as_str());
+            if (core || own || marked.contains(path)) && !hits.contains(path) {
                 hits.push(path.clone());
             }
         }
@@ -666,6 +882,12 @@ impl FixFacts<'_> {
     fn protected_refusal(&self, hits: &[String], place: &str) -> Refusal {
         let (branch, n, h) = (self.branch, self.n, self.head.as_str());
         let shown: Vec<String> = hits.iter().map(|path| safe(path)).collect();
+        let own = match self.own {
+            Some(own) if hits.iter().any(|path| path == own) => {
+                "; and a change never edits the item's own file, which says what behavior it may add"
+            }
+            _ => "",
+        };
         Refusal::new(
             "shipmaster",
             &format!(
@@ -673,7 +895,7 @@ impl FixFacts<'_> {
                 shown.join(", ")
             ),
             &format!(
-                "a fix changes no test file (the test globs of .shipcraft.toml), no file its test_command or check names, no .shipcraft.toml and nothing under .shipcraft/; with no open lock, Shipcraft's hook allows it, so shipmaster checks it ({place})"
+                "a fix changes no test file (the test globs of .shipcraft.toml), no file its test_command or check names, no .shipcraft.toml and nothing under .shipcraft/; with no open lock, Shipcraft's hook allows it, so shipmaster checks it ({place}){own}"
             ),
             &format!(
                 "set the fix aside (git stash push --include-untracked, then git reset --keep {h} on {branch}; shipmaster pushed nothing after PR #{n}'s head) or undo its changes to those paths in a new commit; never run shipcraft pr while they are on {branch}; then finish the fix by hand, run shipcraft pr on {branch} and merge it yourself with shipcraft merge {n}"

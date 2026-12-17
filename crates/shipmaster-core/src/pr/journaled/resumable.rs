@@ -63,8 +63,17 @@ fn resumable(
     let (read, common_dir) = open_journal(journal, progress)?;
 
     // Item 145: the answer this run carries, from the rows read before it writes any.
-    let carry =
-        fix.and_then(|fix| carried_answer(fix, journal, plan.item().id(), read.rows(), progress));
+    let mut unread = false;
+    let carry = fix.and_then(|fix| {
+        carried_answer(
+            fix,
+            journal,
+            plan.item().id(),
+            read.rows(),
+            &mut unread,
+            progress,
+        )
+    });
 
     // 5. The session probe, before anything is written (choice 8).
     match ports.probe.running(git_dir) {
@@ -95,6 +104,7 @@ fn resumable(
 
     let mut rows = JournalRows::new(journal, &id, &seen).with_session_dir(git_dir);
     rows.carry = carry;
+    rows.unread = unread;
     if let Some(fix) = fix {
         let (Checked::Fresh(checkout) | Checked::Resume(checkout)) = &checked;
         rows.fix = Some(FixCtx {
@@ -151,25 +161,43 @@ fn carried_answer(
     journal: &JournalPorts<'_>,
     item: &str,
     rows: &[JournalRow],
+    unread: &mut bool,
     progress: &mut dyn FnMut(&RunEvent),
 ) -> Option<PendingAnswer> {
     let (store, project) = fix.answers?;
+    // Item 147: a `change` goes only to a change round, from the wait.
+    let answers = read_answers(store, journal.wall, unread, progress)?
+        .into_iter()
+        .filter(|a| a.choice() != PendingChoice::Change)
+        .collect::<Vec<_>>();
+    pending_carried_answer(&answers, project, item, rows).cloned()
+}
+
+/// Item 145: the answers dated up to the clock; answers that cannot be read give one line in
+/// a run (`unread`: said already), and `None`.
+fn read_answers(
+    store: &dyn PendingAnswerStore,
+    wall: &dyn WallClock,
+    unread: &mut bool,
+    progress: &mut dyn FnMut(&RunEvent),
+) -> Option<Vec<PendingAnswer>> {
     let answers = match store.answers() {
         Ok(answers) => answers,
         Err(e) => {
-            progress(&RunEvent::Line(format!(
-                "shipmaster: the answers cannot be read: {}; this run goes on without them",
-                error_detail(&e)
-                    .chars()
-                    .filter(|c| !c.is_control())
-                    .collect::<String>()
-            )));
+            if !std::mem::replace(unread, true) {
+                progress(&RunEvent::Line(format!(
+                    "shipmaster: the answers cannot be read: {}; this run goes on without them",
+                    error_detail(&e)
+                        .chars()
+                        .filter(|c| !c.is_control())
+                        .collect::<String>()
+                )));
+            }
             return None;
         }
     };
-    let now = journal.wall.now();
-    let answers: Vec<PendingAnswer> = answers.into_iter().filter(|a| a.at() <= now).collect();
-    pending_carried_answer(&answers, project, item, rows).cloned()
+    let now = wall.now();
+    Some(answers.into_iter().filter(|a| a.at() <= now).collect())
 }
 
 /// Step 5's refusal: a session of an earlier run may still run.
@@ -419,10 +447,14 @@ fn resume(
     match at {
         ResumeAt::Green { lock } => settings.green(plan, checkout, &lock, tracked, rows, progress),
         ResumeAt::Pr { lock } => {
+            let after_change = after_fix
+                .as_ref()
+                .is_some_and(|(_, good)| good.reason == FixReason::Change);
             let at = PrAt {
                 branch: &branch,
                 lock,
                 after_fix: after_fix.map(|(head, good)| (head, good.head)),
+                after_change,
             };
             settings.pr(&plan, at, tracked, rows, progress)
         }
@@ -524,6 +556,8 @@ struct GoodFix {
     head: Sha,
     /// Its start row's lock.
     lock: Option<String>,
+    /// Item 147: why it started.
+    reason: FixReason,
 }
 
 fn last_good_fix(rows: &[JournalRow], item: &str) -> Option<GoodFix> {
@@ -539,11 +573,12 @@ fn last_good_fix(rows: &[JournalRow], item: &str) -> Option<GoodFix> {
         .max_by_key(|(attempt, _)| *attempt)?;
     rows.iter().find_map(|row| match row {
         JournalRow::Start(start) if fix(start.key()) && start.key().attempt() == attempt => {
-            let (_, head) = start.fix()?;
+            let (reason, head) = start.fix()?;
             Some(GoodFix {
                 commit,
                 head,
                 lock: start.lock().map(str::to_owned),
+                reason,
             })
         }
         _ => None,

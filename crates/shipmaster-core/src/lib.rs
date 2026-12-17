@@ -335,6 +335,7 @@ pub mod refusal_code {
     pub const ANSWER_NOTE_INVALID: &str = "answer_note_invalid";
     pub const ANSWER_NOTE_NOT_TAKEN: &str = "answer_note_not_taken";
     pub const ANSWER_CHECKOUT_DIRTY: &str = "answer_checkout_dirty";
+    pub const ANSWER_NOTE_MISSING: &str = "answer_note_missing";
     pub const COMMAND_DEADLINE: &str = "command_deadline";
     /// Item 117: `orq watch` names a project its queue file does not name.
     pub const WATCH_PROJECT_UNKNOWN: &str = "watch_project_unknown";
@@ -365,6 +366,7 @@ pub enum RefusalCode {
     AnswerNoteInvalid,
     AnswerNoteNotTaken,
     AnswerCheckoutDirty,
+    AnswerNoteMissing,
     CommandDeadline,
     WatchProjectUnknown,
     EventsUnreadable,
@@ -390,6 +392,7 @@ impl RefusalCode {
         Self::AnswerNoteInvalid,
         Self::AnswerNoteNotTaken,
         Self::AnswerCheckoutDirty,
+        Self::AnswerNoteMissing,
         Self::CommandDeadline,
         Self::WatchProjectUnknown,
         Self::EventsUnreadable,
@@ -415,6 +418,7 @@ impl RefusalCode {
             Self::AnswerNoteInvalid => refusal_code::ANSWER_NOTE_INVALID,
             Self::AnswerNoteNotTaken => refusal_code::ANSWER_NOTE_NOT_TAKEN,
             Self::AnswerCheckoutDirty => refusal_code::ANSWER_CHECKOUT_DIRTY,
+            Self::AnswerNoteMissing => refusal_code::ANSWER_NOTE_MISSING,
             Self::CommandDeadline => refusal_code::COMMAND_DEADLINE,
             Self::WatchProjectUnknown => refusal_code::WATCH_PROJECT_UNKNOWN,
             Self::EventsUnreadable => refusal_code::EVENTS_UNREADABLE,

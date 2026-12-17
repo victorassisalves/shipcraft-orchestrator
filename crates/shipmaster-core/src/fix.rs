@@ -10,18 +10,20 @@ use std::path::Path;
 pub enum FixReason {
     Ci,
     Review,
+    Change,
 }
 impl FixReason {
-    /// "ci" or "review".
+    /// "ci", "review" or "change".
     pub fn name(self) -> &'static str {
         match self {
             Self::Ci => "ci",
             Self::Review => "review",
+            Self::Change => "change",
         }
     }
     /// The inverse of `name`; any other text is `None`.
     pub fn parse(name: &str) -> Option<FixReason> {
-        [FixReason::Ci, FixReason::Review]
+        [FixReason::Ci, FixReason::Review, FixReason::Change]
             .into_iter()
             .find(|reason| reason.name() == name)
     }
@@ -176,6 +178,10 @@ enum Evidence {
         checks: Vec<CheckRun>,
         logs: Vec<(u64, String)>,
     },
+    /// Item 147: a change a person asked for on this PR.
+    Change {
+        number: u64,
+    },
 }
 
 /// What a fix session is given: the judged head, the status and the evidence.
@@ -186,6 +192,15 @@ pub struct FixEvidence {
     evidence: Evidence,
 }
 impl FixEvidence {
+    /// A change a person asked for on PR `number`, which passed CI and the review at `head`.
+    pub fn change(head: Sha, number: u64) -> FixEvidence {
+        Self {
+            head,
+            status: CommitStatus::new("shipcraft/review", StatusState::Success, ""),
+            evidence: Evidence::Change { number },
+        }
+    }
+
     pub fn ci(head: Sha, status: &CommitStatus, record: &CiRecord) -> FixEvidence {
         Self {
             head,
@@ -227,6 +242,7 @@ impl FixEvidence {
         match self.evidence {
             Evidence::Ci(_) | Evidence::Github { .. } => FixReason::Ci,
             Evidence::Review { .. } => FixReason::Review,
+            Evidence::Change { .. } => FixReason::Change,
         }
     }
     pub fn head(&self) -> Sha {
@@ -291,6 +307,35 @@ pub(crate) const FIX_RULES: [&str; 6] = [
     "Never push, never run shipcraft red, shipcraft pr or shipcraft merge, and open no PR: shipmaster runs shipcraft pr after you.",
 ];
 
+/// Item 147: the second rule of a change round on the behavior lane.
+const CHANGE_RULE: &str = "Change behavior only to bring the code to what the item file asks, as the note asks for it. In this round that needs no new RED, whatever AGENTS.md or the brief says, and a missing test is no reason to stop: when no test covers a behavior you add, write the line `No test covers: <the behavior>` in the commit message. Never edit the item file: shipmaster checks that too, and stops if you do. If the note asks for behavior the item file does not ask for, change nothing, commit nothing, and say why: that needs a new item.";
+
+/// The six rules of a fix session for `reason` on `lane` (item 147: a change on the behavior
+/// lane has its own second rule).
+pub(crate) fn fix_rules(reason: FixReason, lane: Lane) -> [&'static str; 6] {
+    let mut rules = FIX_RULES;
+    if reason == FixReason::Change && lane == Lane::Behavior {
+        rules[1] = CHANGE_RULE;
+    }
+    rules
+}
+
+/// The round's line, without the prompt's first sentence: shared by `FixPrompt` and the pack.
+pub(crate) fn fix_line(evidence: &FixEvidence, round: u8, cap: u8) -> String {
+    let reason = evidence.reason();
+    let head = evidence.head.as_str();
+    match reason {
+        FixReason::Change => format!(
+            "Make the change a person asks for on the checked-out branch, at {head}: change round {round}."
+        ),
+        _ => format!(
+            "Fix what {} reported at {head} on the checked-out branch: {} round {round} of {cap}.",
+            shown_reason(reason),
+            reason.name()
+        ),
+    }
+}
+
 /// How a fix session names what reported: "CI" or "the review".
 pub(crate) fn shown_reason(reason: FixReason) -> &'static str {
     match reason {
@@ -341,6 +386,10 @@ pub(crate) fn write_evidence(f: &mut dyn fmt::Write, evidence: &FixEvidence) -> 
                 )?;
             }
         }
+        Evidence::Change { number } => writeln!(
+            f,
+            "PR #{number} passed CI and the review at {head} and waits for the merge. A note from the person who runs this item is at the end of this prompt; make the change it asks for. If it asks for nothing that is still to do, change nothing, commit nothing, and say so."
+        )?,
         Evidence::Review { url, comment } => {
             let comment: String = comment
                 .chars()
@@ -405,14 +454,11 @@ impl FixPrompt {
 impl fmt::Display for FixPrompt {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let reason = self.evidence.reason();
-        let shown_reason = shown_reason(reason);
         let head = self.evidence.head.as_str();
         writeln!(
             f,
-            "You are the FIX session, with the GREEN role. Fix what {shown_reason} reported at {head} on the checked-out branch: {} round {} of {}.",
-            reason.name(),
-            self.round,
-            self.cap
+            "You are the FIX session, with the GREEN role. {}",
+            fix_line(&self.evidence, self.round, self.cap)
         )?;
         writeln!(f)?;
         match &self.brief {
@@ -453,7 +499,7 @@ impl fmt::Display for FixPrompt {
         writeln!(f)?;
         write_evidence(f, &self.evidence)?;
         writeln!(f)?;
-        for line in FIX_RULES {
+        for line in fix_rules(reason, self.item.lane()) {
             writeln!(f, "{line}")?;
         }
         writeln!(f)?;

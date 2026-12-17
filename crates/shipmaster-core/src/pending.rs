@@ -79,6 +79,8 @@ pub struct PendingLogFacts {
     pr: Option<(u64, String)>,
     refusal: Option<Vec<String>>,
     merge_wait: bool,
+    /// Item 147: the head the last `pr` line names.
+    head: Option<String>,
 }
 impl PendingLogFacts {
     pub fn pr(&self) -> Option<(u64, &str)> {
@@ -105,12 +107,17 @@ fn own<'a>(line: &'a str, suffix: &str) -> Option<&'a str> {
         .find_map(|name| line.strip_prefix(name)?.strip_prefix(suffix))
 }
 
-/// `shipmaster: pr #<n> <url> at <sha>`, as `shipmaster run` prints it.
-fn pr_line(line: &str) -> Option<(u64, String)> {
+/// `shipmaster: pr #<n> <url> at <sha>`, as `shipmaster run` prints it, with its head.
+fn pr_line(line: &str) -> Option<(u64, String, String)> {
     let rest = own(line, ": pr #")?;
     let (number, rest) = rest.split_once(' ')?;
-    let (url, _) = rest.rsplit_once(" at ")?;
-    Some((number.parse().ok()?, url.to_owned()))
+    let (url, head) = rest.rsplit_once(" at ")?;
+    Some((number.parse().ok()?, url.to_owned(), head.to_owned()))
+}
+
+/// Item 147: a `fix started` line of a change round; other fix rounds change nothing.
+fn change_started(line: &str) -> bool {
+    own(line, ": fix started: ").is_some_and(|rest| rest.contains(" (change round "))
 }
 
 /// The PR, the last refusal and the merge wait of a queue log's last run (item 066).
@@ -121,23 +128,31 @@ pub fn pending_log_facts(text: &str) -> PendingLogFacts {
         .rposition(|line| own(line, " queue: starting ").is_some())
         .map_or(0, |at| at + 1);
     let run = &lines[first..];
-    let pr = run.iter().filter_map(|line| pr_line(line)).next_back();
-    let refusal = run
+    let last_pr = run.iter().filter_map(|line| pr_line(line)).next_back();
+    let head = last_pr.as_ref().map(|(_, _, head)| head.clone());
+    let pr = last_pr.map(|(n, url, _)| (n, url));
+    // Item 147: a change round's start drops the refusals before it.
+    let from = run
+        .iter()
+        .rposition(|line| change_started(line))
+        .map_or(0, |at| at + 1);
+    let tail = &run[from..];
+    let refusal = tail
         .iter()
         .rposition(|line| is_refusal_line(line))
         .and_then(|at| {
             let why = at
                 + 1
-                + run[at + 1..]
+                + tail[at + 1..]
                     .iter()
                     .position(|line| line.starts_with("Why: "))?;
             let next = why
                 + 1
-                + run[why + 1..]
+                + tail[why + 1..]
                     .iter()
                     .position(|line| line.starts_with("Next: "))?;
             Some(
-                run[at..=next]
+                tail[at..=next]
                     .iter()
                     .map(|line| (*line).to_owned())
                     .collect(),
@@ -151,12 +166,14 @@ pub fn pending_log_facts(text: &str) -> PendingLogFacts {
                 own(line, ": merged ").is_some()
                     || own(line, " queue: pid ").is_some()
                     || is_refusal_line(line)
+                    || change_started(line)
             })
         });
     PendingLogFacts {
         pr,
         refusal,
         merge_wait,
+        head,
     }
 }
 
@@ -249,6 +266,8 @@ pub struct PendingEntry {
     note_bar: Option<NoteBar>,
     /// Item 146: the report a verdict on this entry judges, when it is offered.
     judge: Option<Judge>,
+    /// Item 147: the head the queue log's last `pr` line names.
+    pr_head: Option<String>,
 }
 impl PendingEntry {
     /// Item 082: the choices `orq answer` takes for this entry, in the order Retry, Hold.
@@ -299,6 +318,7 @@ impl PendingEntry {
             merged: None,
             note_bar: None,
             judge: None,
+            pr_head: None,
         }
     }
     pub fn id(&self) -> &str {
@@ -594,6 +614,7 @@ pub fn pending_view(
             merged: None,
             note_bar: is.and_then(NoteBar::of),
             judge: None,
+            pr_head: facts.head.clone(),
         });
     }
     for pv in view.projects() {
@@ -788,6 +809,7 @@ pub enum PendingChoice {
     Hold,
     TestWrong,
     TestRight,
+    Change,
 }
 impl PendingChoice {
     /// `retry`, `hold`, `test_wrong` or `test_right`, exactly; any other text is `None`.
@@ -797,6 +819,7 @@ impl PendingChoice {
             "hold" => Some(PendingChoice::Hold),
             "test_wrong" => Some(PendingChoice::TestWrong),
             "test_right" => Some(PendingChoice::TestRight),
+            "change" => Some(PendingChoice::Change),
             _ => None,
         }
     }
@@ -806,6 +829,7 @@ impl PendingChoice {
             PendingChoice::Hold => "hold",
             PendingChoice::TestWrong => "test_wrong",
             PendingChoice::TestRight => "test_right",
+            PendingChoice::Change => "change",
         }
     }
     /// Item 146: `test_wrong` or `test_right`.
@@ -877,8 +901,12 @@ pub fn pending_current_answer<'a>(
     last_row: Option<Timestamp>,
     lock_since: Option<Timestamp>,
 ) -> Option<&'a PendingAnswer> {
+    // Item 147: a `change` is read only by the run that waits; skipped as if not in the file.
     let candidate = answers.iter().rev().find(|answer| {
-        answer.project() == project && answer.item() == item && answer.at_row() == last_row
+        answer.project() == project
+            && answer.item() == item
+            && answer.at_row() == last_row
+            && answer.choice() != PendingChoice::Change
     })?;
     let spent = candidate.choice() != PendingChoice::Hold
         && lock_since.is_some_and(|since| since >= candidate.at());
@@ -896,6 +924,7 @@ fn takes(action: &str, choice: PendingChoice) -> bool {
     match choice {
         PendingChoice::Retry => matches!(action, "rerun" | "pr_stage"),
         PendingChoice::Hold => matches!(action, "rerun" | "pr_stage" | "judge_test"),
+        PendingChoice::Change => action == "merge",
         PendingChoice::TestWrong | PendingChoice::TestRight => false,
     }
 }
@@ -906,6 +935,17 @@ pub fn pending_answer(
     id: &str,
     choice: PendingChoice,
     at: Timestamp,
+) -> Result<PendingAnswer, Refusal> {
+    answer_of(view, id, choice, at, false)
+}
+
+/// `pending_answer`; `noted`: a note comes with it (item 147: a `change` needs one).
+fn answer_of(
+    view: &PendingView,
+    id: &str,
+    choice: PendingChoice,
+    at: Timestamp,
+    noted: bool,
 ) -> Result<PendingAnswer, Refusal> {
     let file = view.file().display().to_string();
     let Some(entry) = view.entries().iter().find(|entry| entry.id() == id) else {
@@ -921,23 +961,44 @@ pub fn pending_answer(
         .with_arg(crate::refusal_arg::ID, id)
         .with_arg(crate::refusal_arg::FILE, &file));
     };
-    if choice.is_verdict() {
-        let Some(judge) = entry.judge.as_ref() else {
+    // Item 147: a `change` or a verdict an entry does not list in `accepts` (item 146).
+    let not_listed = || {
+        Refusal::new(
+            "shipmaster",
+            &format!("{id} takes no answer {}", choice.name()),
+            &format!(
+                "shipmaster pending {} --json lists in accepts what an entry takes, and this one does not list {} now",
+                pending_shell_quote(&file),
+                choice.name()
+            ),
+            &format!("do what its next line in shipmaster pending {file} says"),
+        )
+        .with_kind(crate::RefusalCode::AnswerChoiceNotTaken)
+        .with_arg(crate::refusal_arg::ID, id)
+        .with_arg(crate::refusal_arg::CHOICE, choice.name())
+        .with_arg(crate::refusal_arg::ACTION, entry.action())
+        .with_arg(crate::refusal_arg::FILE, &file)
+    };
+    if choice == PendingChoice::Change {
+        if !entry.accepts().iter().any(|a| a.choice() == choice) {
+            return Err(not_listed());
+        }
+        if !noted {
             return Err(Refusal::new(
                 "shipmaster",
-                &format!("{id} takes no answer {}", choice.name()),
-                &format!(
-                    "shipmaster pending {} --json lists in accepts what an entry takes, and this one does not list {} now",
-                    pending_shell_quote(&file),
-                    choice.name()
-                ),
-                &format!("do what its next line in shipmaster pending {file} says"),
+                "the answer change needs a note",
+                "the note is the change you ask for",
+                "give it on standard input with --note, then run shipmaster answer again",
             )
-            .with_kind(crate::RefusalCode::AnswerChoiceNotTaken)
+            .with_kind(crate::RefusalCode::AnswerNoteMissing)
             .with_arg(crate::refusal_arg::ID, id)
-            .with_arg(crate::refusal_arg::CHOICE, choice.name())
-            .with_arg(crate::refusal_arg::ACTION, entry.action())
-            .with_arg(crate::refusal_arg::FILE, &file));
+            .with_arg(crate::refusal_arg::CHOICE, choice.name()));
+        }
+        return Ok(PendingAnswer::new(id, entry.at_row(), choice, at));
+    }
+    if choice.is_verdict() {
+        let Some(judge) = entry.judge.as_ref() else {
+            return Err(not_listed());
         };
         return Ok(
             PendingAnswer::new(id, entry.at_row(), choice, at).with_judged(Some(&judge.judged))
@@ -1008,6 +1069,7 @@ pub fn pending_answered_text(answer: &PendingAnswer) -> String {
 fn answered_choice_text(answer: &PendingAnswer) -> String {
     let id = answer.id();
     match answer.choice() {
+        PendingChoice::Change => String::new(),
         PendingChoice::TestWrong => format!(
             "shipmaster: answered {id} with test_wrong; shipmaster queue starts the item once: a new RED session repairs the test, then a new GREEN session goes on"
         ),
@@ -1454,6 +1516,13 @@ impl PendingEntry {
                 })
                 .collect();
         }
+        // Item 147: a merge wait takes a change, with a note.
+        if takes(self.action, PendingChoice::Change) {
+            return vec![PendingAccept {
+                choice: PendingChoice::Change,
+                note: PendingNoteRule::Required,
+            }];
+        }
         if self.note_bar.is_some() || !takes(self.action, PendingChoice::Retry) {
             return Vec::new();
         }
@@ -1531,7 +1600,7 @@ pub fn pending_answer_with_note(
     at: Timestamp,
     note: &PendingNote,
 ) -> Result<PendingAnswer, Refusal> {
-    let answer = pending_answer(view, id, choice, at)?;
+    let answer = answer_of(view, id, choice, at, true)?;
     let not_taken = |why: &str, next: &str| {
         Refusal::new(
             "shipmaster",
@@ -1764,5 +1833,28 @@ impl PendingView {
             judged: judged_report(pending.green_attempt(), red, report),
         });
         self
+    }
+}
+
+/// The answered text of a `change` given to `entry`, whose log names the PR and its head.
+pub fn pending_change_text(entry: &PendingEntry, answer: &PendingAnswer) -> String {
+    let pr = entry
+        .pr()
+        .map_or("its PR".to_owned(), |(n, _)| format!("PR #{n}"));
+    let head = entry
+        .pr_head
+        .as_deref()
+        .map(|head| format!(" at {}", shown(head)))
+        .unwrap_or_default();
+    let text = format!(
+        "shipmaster: answered {} with change, for {pr}{head}; the shipmaster run that waits for the merge starts a fix session with it; do not merge until it waits again",
+        answer.id()
+    );
+    match answer.note() {
+        Some(note) => format!(
+            "{text}; its note of {} bytes goes to the next session of the item",
+            note.text().len()
+        ),
+        None => text,
     }
 }

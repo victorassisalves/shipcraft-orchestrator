@@ -421,16 +421,12 @@ impl Pack {
                 part.push_str("Do this change only, and start no other session.");
             }
             PackKind::Fix => {
+                let mut rules = FIX_RULES;
                 if let Some((evidence, round, cap)) = &self.fix {
-                    let reason = evidence.reason();
+                    rules = fix_rules(evidence.reason(), self.item.lane());
                     let head = evidence.head();
                     let head = head.as_str();
-                    let _ = writeln!(
-                        part,
-                        "Fix what {} reported at {head} on the checked-out branch: {} round {round} of {cap}.",
-                        shown_reason(reason),
-                        reason.name()
-                    );
+                    let _ = writeln!(part, "{}", fix_line(evidence, *round, *cap));
                     if self.brief.is_some() {
                         let _ = writeln!(
                             part,
@@ -441,7 +437,7 @@ impl Pack {
                     let _ = write_evidence(&mut part, evidence);
                     let _ = writeln!(part);
                 }
-                for line in FIX_RULES {
+                for line in rules {
                     let _ = writeln!(part, "{line}");
                 }
                 let _ = writeln!(part);

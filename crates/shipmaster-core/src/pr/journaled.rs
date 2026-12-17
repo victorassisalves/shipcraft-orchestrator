@@ -221,6 +221,8 @@ struct JournalRows<'j> {
     input: Option<Noted>,
     /// Item 146: the decision block the GREEN that carries `test_right` gets.
     decision: Option<String>,
+    /// Item 147: the line of answers that cannot be read was said in this run.
+    unread: bool,
 }
 
 /// Item 145: what the session of the start row that took the answer gets, and its line.
@@ -256,6 +258,7 @@ impl<'j> JournalRows<'j> {
             carry: None,
             input: None,
             decision: None,
+            unread: false,
         }
     }
 
@@ -556,10 +559,11 @@ impl<'j> JournalRows<'j> {
     }
 
     /// Step 6: the open attempt's end row after a refusal, `failed` or `refused` (choice 9).
-    /// A row that cannot be appended gets a notice; the phase's refusal stands.
-    fn close(&mut self, progress: &mut dyn FnMut(&RunEvent)) {
+    /// A row that cannot be appended gets a notice; the phase's refusal stands. `false`: the
+    /// row was not written (item 147).
+    fn close(&mut self, progress: &mut dyn FnMut(&RunEvent)) -> bool {
         let Some(Open { key, end, repaired }) = self.open.take() else {
-            return;
+            return true;
         };
         let result = match &end {
             Some(end) if !end.timed_out() && end.exit_code() == Some(0) => AttemptResult::Refused,
@@ -593,7 +597,9 @@ impl<'j> JournalRows<'j> {
                 key.item(),
                 safe(&detail)
             )));
+            return false;
         }
+        true
     }
 }
 impl Rows for JournalRows<'_> {

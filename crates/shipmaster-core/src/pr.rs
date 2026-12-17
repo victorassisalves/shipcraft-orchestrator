@@ -290,6 +290,90 @@ pub(crate) trait Fixes {
         at: &RoundAt<'_>,
         progress: &mut dyn FnMut(&RunEvent),
     ) -> Result<Sha, Refusal>;
+    /// Item 147: the message the answers give for the rows as they are now; `None` without
+    /// one, or when the answers cannot be read (their line at most once in a run).
+    fn message(&mut self, progress: &mut dyn FnMut(&RunEvent)) -> Option<PendingAnswer>;
+    /// Item 147: the rest of the `waits` line when the checkout is not on `branch` at `head`
+    /// with a clean tree; `None` when it is.
+    fn not_ready(&mut self, branch: &str, head: Sha) -> Option<String>;
+    /// Item 147: the change round `message` asks for.
+    fn change(
+        &mut self,
+        message: PendingAnswer,
+        at: &ChangeAt<'_>,
+        progress: &mut dyn FnMut(&RunEvent),
+    ) -> Result<Changed, Refusal>;
+    /// Item 147: the journal has an `ok` change row since the item's last GREEN start.
+    fn changed(&self) -> bool;
+}
+
+/// Item 147: where a change round runs: the head the run waits at and its PR.
+pub(crate) struct ChangeAt<'c> {
+    pub(crate) branch: &'c str,
+    pub(crate) head: Sha,
+    pub(crate) number: u64,
+    /// The lock a fix's start row names.
+    pub(crate) lock: Option<&'c str>,
+}
+
+/// Item 147: how a change round ended, when the run goes on.
+pub(crate) enum Changed {
+    /// Nothing was left: the run waits again.
+    Nothing,
+    /// The `ok` row with this commit is written.
+    Good(Sha),
+}
+
+/// Item 147: the sentence the PR body gets after a good change on the behavior lane.
+const CHANGE_BODY: &str = "A person asked for a change after this PR was green. It may add behavior that the item file asks for and no test covers; this review judges that behavior against the item file.";
+
+/// Item 147: a port's error as What and Why, with `next`; a tool's own refusal as it is.
+/// Item 147: the refusal when the PR does not take the change `c` that a run made from `h`.
+fn change_moved(id: &str, branch: &str, pr: &PullRequest, h: Sha, c: Sha) -> Option<Refusal> {
+    let (n, x, c) = (pr.number(), pr.head(), c.as_str());
+    let state = match pr.state() {
+        PrState::Open => "open",
+        PrState::Merged => "merged",
+        PrState::Closed => "closed",
+    };
+    let keep = format!("git branch kept/{id}-{} {c}", &c[..12]);
+    let close = format!("shipmaster close <queue file> <project> {id} --pr={n}");
+    if x == h {
+        let next = match pr.state() {
+            PrState::Open => return None,
+            PrState::Merged => format!(
+                "if you want the change in a new item, keep it with {keep}; then remove the item's worktree and end the item with {close}; never run shipcraft pr on {branch} now: it would open a second PR"
+            ),
+            PrState::Closed => format!(
+                "reopen PR #{n} and run shipmaster run again, which pushes the change; or keep it with {keep}"
+            ),
+        };
+        return Some(Refusal::new(
+            "shipmaster",
+            &format!(
+                "PR #{n} is {state} at {} and does not hold the change",
+                h.as_str()
+            ),
+            &format!(
+                "the change is commit {c} on {branch}; this run read the PR before any push, and pushed nothing"
+            ),
+            &next,
+        ));
+    }
+    if x.as_str() == c {
+        return None;
+    }
+    let x = x.as_str();
+    Some(Refusal::new(
+        "shipmaster",
+        &format!("PR #{n} is {state} at {x}, not at the change"),
+        &format!(
+            "the change is commit {c} on {branch}; this run pushed nothing, and cannot tell whether {x} holds the change"
+        ),
+        &format!(
+            "look at what is on PR #{n}; if the change is not there, keep it with {keep} and put the two together by hand; once PR #{n} is merged, remove the item's worktree and end the item with {close}; do not run shipcraft pr on {branch} now: it can overwrite {x} or open a second PR"
+        ),
+    ))
 }
 
 /// Why the steps after `shipcraft pr` stopped before the wait.
@@ -661,18 +745,6 @@ impl Judge<'_> {
         ))
     }
 
-    /// Steps 4 to 6: the PR, then the statuses at its head. `Ok` is the open PR to wait on.
-    fn judge(
-        &self,
-        tracked: &mut Item,
-        rows: &mut dyn Rows,
-        progress: &mut dyn FnMut(&RunEvent),
-    ) -> Result<PullRequest, Stop> {
-        // 4. The PR of the branch.
-        let pr = self.pull_request()?;
-        self.found(pr, tracked, rows, progress)
-    }
-
     /// Step 4: the PR of the branch; none is a refusal.
     fn pull_request(&self) -> Result<PullRequest, Stop> {
         let branch = self.branch;
@@ -1023,6 +1095,9 @@ fn behavior_pr(
         poll,
         lock: Some(&lock),
         after_fix: None,
+        text: (&title, &body),
+        after_change: false,
+        expect: Default::default(),
     };
     let done = stage.run(&title, &body, &mut tracked, rows, progress)?;
     Ok(PrRun {
@@ -1057,6 +1132,12 @@ struct PrStage<'s> {
     /// Item 015 choice 13, a resume after a fix commit: HEAD, read already, and the head the
     /// fix judged.
     after_fix: Option<(Sha, Sha)>,
+    /// Item 147: the title and body of `shipcraft pr`, for a change from the wait.
+    text: (&'s str, &'s str),
+    /// Item 147: the fix of `after_fix` is a change.
+    after_change: bool,
+    /// Item 147: after a change, the PR that `shipcraft pr` must leave.
+    expect: std::cell::Cell<Option<u64>>,
 }
 impl PrStage<'_> {
     fn run(
@@ -1122,6 +1203,19 @@ impl PrStage<'_> {
         let Some(pr) = found else {
             return self.pr_steps(title, body, head, false, tracked, rows, progress);
         };
+        // Item 147: after a change, a PR that cannot take it refuses with no push.
+        if let (true, Some(fixed)) = (self.after_change, fixed)
+            && let Some(refusal) = change_moved(self.id, self.branch, &pr, fixed, head)
+        {
+            return Err(refusal);
+        }
+        // Item 147: once a change exists, every `shipcraft pr` of this run, the fix rounds'
+        // included, must leave this open PR: pushed already (a good change row) or not yet.
+        if pr.state() == PrState::Open
+            && (self.after_change || rows.fixes().is_some_and(|f| f.changed()))
+        {
+            self.expect.set(Some(pr.number()));
+        }
         // Item 015 choice 13: the PR still at the head the fix judged; the fix is not pushed.
         if pr.state() == PrState::Open && fixed == Some(pr.head()) {
             return self.pr_steps(title, body, head, false, tracked, rows, progress);
@@ -1181,7 +1275,13 @@ impl PrStage<'_> {
             progress(&RunEvent::PrStarted {
                 title: title.to_string(),
             });
-            let refused = match ports.pr.pr(title, body) {
+            // Item 147: after a good change on the behavior lane, the body says so.
+            let changed = self.lock.is_some() && rows.fixes().is_some_and(|f| f.changed());
+            let sent = match changed {
+                true => format!("{body}\n{CHANGE_BODY}\n"),
+                false => body.to_owned(),
+            };
+            let refused = match ports.pr.pr(title, &sent) {
                 Ok(()) => {
                     progress(&RunEvent::Line(
                         "shipmaster: shipcraft pr ended: exit 0".to_owned(),
@@ -1209,7 +1309,11 @@ impl PrStage<'_> {
                 resumed: false,
                 continued,
             };
-            let stop = match judge.judge(tracked, rows, progress) {
+            let read = judge.pull_request().and_then(|pr| {
+                self.same_pr(&pr, head)?;
+                judge.found(pr, tracked, rows, progress)
+            });
+            let stop = match read {
                 Ok(pr) => return self.wait(pr, head, tracked, rows, progress),
                 Err(stop) => stop,
             };
@@ -1427,13 +1531,34 @@ impl PrStage<'_> {
         }
     }
 
-    /// Step 7: the wait for the owner's merge (choice 10), then the last two lines.
+    /// Item 147: after a change, `shipcraft pr` must leave the PR the run read before it.
+    fn same_pr(&self, pr: &PullRequest, head: Sha) -> Result<(), Stop> {
+        let Some(n) = self.expect.get().filter(|n| *n != pr.number()) else {
+            return Ok(());
+        };
+        let (m, url, id) = (pr.number(), safe(pr.url()), self.id);
+        Err(Stop::Orq(Refusal::new(
+            "shipmaster",
+            &format!("shipcraft pr opened PR #{m} for the change, not PR #{n}"),
+            &format!(
+                "PR #{n} was no longer open when shipcraft pr ran; the change is commit {} on {}",
+                head.as_str(),
+                self.branch
+            ),
+            &format!(
+                "check PR #{m} on {url}: merge it yourself if you want the change, or close it; then remove the item's worktree and end the item with shipmaster close <queue file> <project> {id} --pr=<the PR that was merged>"
+            ),
+        )))
+    }
+
+    /// Step 7: the wait for the owner's merge (choice 10), then the last two lines. Item 147:
+    /// a message opens a change round, and a round that left nothing waits again.
     fn wait(
         &self,
         pr: PullRequest,
         head: Sha,
         tracked: &mut Item,
-        rows: &dyn Rows,
+        rows: &mut dyn Rows,
         progress: &mut dyn FnMut(&RunEvent),
     ) -> Result<PrDone, Refusal> {
         let wait = Wait {
@@ -1446,7 +1571,18 @@ impl PrStage<'_> {
             number: pr.number(),
             url: safe(pr.url()),
         };
-        let merge_commit = wait.wait(tracked, rows, progress)?;
+        // A merged PR with no merge commit yet opens no round before the waiting line.
+        let mut open = pr.state() == PrState::Open && pr.head() == head;
+        let merge_commit = loop {
+            let message = match wait.wait(tracked, rows, open, progress)? {
+                Waited::Merged(merge_commit) => break merge_commit,
+                Waited::Message(message) => message,
+            };
+            if let Some(done) = self.change(&wait, message, tracked, rows, progress)? {
+                return done;
+            }
+            open = true;
+        };
         progress(&RunEvent::Line(format!(
             "shipmaster: merged {}",
             merge_commit.as_str()
@@ -1462,6 +1598,87 @@ impl PrStage<'_> {
             merge_commit,
         })
     }
+}
+
+impl PrStage<'_> {
+    /// Item 147: the change round `message` asks for at the wait's head. `None`: nothing was
+    /// left, and the run waits again; `Some` is how the item ends.
+    fn change(
+        &self,
+        wait: &Wait<'_>,
+        message: PendingAnswer,
+        tracked: &mut Item,
+        rows: &mut dyn Rows,
+        progress: &mut dyn FnMut(&RunEvent),
+    ) -> Result<Option<Result<PrDone, Refusal>>, Refusal> {
+        let (h, n, branch) = (wait.head, wait.number, self.branch);
+        let Some(fixes) = rows.fixes() else {
+            return Ok(None);
+        };
+        let at = ChangeAt {
+            branch,
+            head: h,
+            number: n,
+            lock: self.lock,
+        };
+        let c = match fixes.change(message, &at, progress)? {
+            Changed::Nothing => return Ok(None),
+            Changed::Good(c) => c,
+        };
+        // The counts come from the journal again, the change's row included (item 150).
+        fixes.replay_again();
+        tracked.restart_pr();
+        let pr = self.ports.hosting.pull_request_number(n).map_err(|e| {
+            port_refusal(
+                e,
+                &format!(
+                    "run shipmaster run again: it reads PR #{n} again, and pushes the change {} only when that PR can still take it; do not run shipcraft pr on {branch} before that: it can open a second PR",
+                    c.as_str()
+                ),
+            )
+        })?;
+        if let Some(refusal) = change_moved(self.id, branch, &pr, h, c) {
+            return Err(refusal);
+        }
+        let (title, body) = self.text;
+        Ok(Some(match (pr.state(), pr.merge_commit()) {
+            (PrState::Open, _) => {
+                self.expect.set(Some(pr.number()));
+                self.pr_steps(title, body, c, false, tracked, rows, progress)
+            }
+            (PrState::Merged, Some(_)) => {
+                let done = merged_at(&pr, c);
+                done.ok_or_else(|| stopped(Stop::GoOn))
+                    .inspect(|done| done.announce(self.id, progress))
+            }
+            (PrState::Merged, None) => self.wait(pr, c, tracked, rows, progress),
+            // Closed at the change: today's refusal of a closed PR.
+            _ => {
+                let judge = Judge {
+                    hosting: self.ports.hosting,
+                    base: self.base,
+                    branch,
+                    head: c,
+                    refused: None,
+                    clock: self.ports.clock,
+                    poll: self.poll,
+                    resumed: true,
+                    continued: false,
+                };
+                match judge.found(pr, tracked, rows, progress) {
+                    Ok(open) => self.wait(open, c, tracked, rows, progress),
+                    Err(stop) => Err(stopped(stop)),
+                }
+            }
+        }))
+    }
+}
+
+/// How the wait ended, when it did not refuse.
+enum Waited {
+    Merged(Sha),
+    /// Item 147: a message, with the checkout ready for its round.
+    Message(PendingAnswer),
 }
 
 /// A stop of steps 4 to 6 when `shipcraft pr` did not run (a resumed PR stage): the refusal.
@@ -1514,16 +1731,44 @@ struct Wait<'w> {
     url: String,
 }
 impl Wait<'_> {
+    /// Item 147: the message the answers give now, when the checkout is ready for its round;
+    /// else its `waits` line, once for each message (`said`).
+    fn message(
+        &self,
+        rows: &mut dyn Rows,
+        said: &mut Option<Timestamp>,
+        progress: &mut dyn FnMut(&RunEvent),
+    ) -> Option<PendingAnswer> {
+        let fixes = rows.fixes()?;
+        let message = fixes.message(progress)?;
+        let Some(line) = fixes.not_ready(self.branch, self.head) else {
+            return Some(message);
+        };
+        if *said != Some(message.at()) {
+            *said = Some(message.at());
+            progress(&RunEvent::Line(format!(
+                "shipmaster: the change asked for waits: {line}"
+            )));
+        }
+        None
+    }
+
+    /// `open`: the PR was just read open at the head, so a message is read before the line.
     fn wait(
         &self,
         tracked: &mut Item,
-        rows: &dyn Rows,
+        rows: &mut dyn Rows,
+        open: bool,
         progress: &mut dyn FnMut(&RunEvent),
-    ) -> Result<Sha, Refusal> {
+    ) -> Result<Waited, Refusal> {
         let (n, url, h) = (self.number, &self.url, self.head.as_str());
         let next = format!(
             "PR #{n} stays open at {url}; merge it yourself with shipcraft merge {n} once you checked it; shipmaster run does not resume"
         );
+        let mut said = None;
+        if open && let Some(message) = self.message(rows, &mut said, progress) {
+            return Ok(Waited::Message(message));
+        }
         progress(&RunEvent::MergeWait {
             number: n,
             url: url.to_string(),
@@ -1540,7 +1785,7 @@ impl Wait<'_> {
         );
         let limit = rows
             .merge_wait()
-            .map(|(minutes, wall)| (minutes, wall, wall.now()));
+            .map(|(minutes, wall)| (minutes, wall.now()));
         let mut failed = 0;
         loop {
             let read = self.hosting.pull_request_number(n);
@@ -1552,7 +1797,7 @@ impl Wait<'_> {
                     match (now.state(), now.merge_commit()) {
                         (PrState::Merged, Some(m)) if x == self.head => {
                             tracked.apply(Fact::Merged);
-                            return Ok(m);
+                            return Ok(Waited::Merged(m));
                         }
                         (PrState::Merged, Some(m)) => {
                             return Err(Refusal::new(
@@ -1593,9 +1838,15 @@ impl Wait<'_> {
                                 ),
                             ));
                         }
-                        // Item 020: open at the recorded head, past the limit.
+                        // Item 020: open at the recorded head, past the limit. Item 147: a
+                        // message comes before the limit.
                         (PrState::Open, _) => {
-                            if let Some((minutes, wall, started)) = limit {
+                            if let Some(message) = self.message(rows, &mut said, progress) {
+                                return Ok(Waited::Message(message));
+                            }
+                            if let (Some((minutes, started)), Some((_, wall))) =
+                                (limit, rows.merge_wait())
+                            {
                                 let elapsed = wall
                                     .now()
                                     .unix_millis()

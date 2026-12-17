@@ -176,7 +176,8 @@ pub struct ItemStatus {
     areas: Areas,
     item_file_error: Option<String>,
     worktree: Option<PathBuf>,
-    /// Item 151: git lists its worktree as prunable (its folder is gone).
+    /// Item 151: git lists its worktree as prunable, or its folder is gone (a locked record
+    /// whose folder is gone is not prunable).
     worktree_prunable: bool,
     old_layout: bool,
     /// Item 134: one of its `item/<id>-` branches is checked out in a worktree git lists,
@@ -206,7 +207,7 @@ pub struct ItemStatus {
     journal: bool,
 }
 impl ItemStatus {
-    /// Item 151: its worktree exists and git does not list it as prunable.
+    /// Item 151: its worktree exists, its folder is there and git does not list it as prunable.
     pub(crate) fn worktree_usable(&self) -> bool {
         self.worktree.is_some() && !self.worktree_prunable
     }
@@ -645,7 +646,8 @@ fn read_project(
                 Err(e) => item.item_file_error = Some(item_file_error(id, &e)),
             }
             item.worktree = found.map(|(_, _, built)| built.clone());
-            item.worktree_prunable = record.is_some_and(|record| record.prunable());
+            item.worktree_prunable =
+                record.is_some_and(|record| record.prunable() || !git.present(record.path()));
             item.old_layout = old_layout.as_deref() == Some(id.as_str());
             item.checked_out = records
                 .iter()

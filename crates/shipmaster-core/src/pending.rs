@@ -311,7 +311,7 @@ pub struct PendingEntry {
     judge: Option<Judge>,
     /// Item 147: the head the queue log's last `pr` line names.
     pr_head: Option<String>,
-    /// Item 151: its branch has a worktree git lists as prunable (its folder is gone), so a
+    /// Item 151: its branch has a worktree git lists as prunable or whose folder is gone, so a
     /// merge wait takes no change.
     worktree_pruned: bool,
 }

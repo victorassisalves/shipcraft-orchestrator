@@ -12,14 +12,14 @@ use shipmaster_adapter_journal::{
 };
 use shipmaster_adapter_shipcraft::ShipcraftCli;
 use shipmaster_core::{
-    BASE_BRANCH, BranchFacts, BranchFiles, ItemLockList, Lane, Numbers, PENDING_NOTE_BYTES,
-    PendingAnswer, PendingAnswerStore, PendingChoice, PendingNote, PendingNoteProblem, PendingView,
-    ProjectView, QueueEntry, QueueSource, QueueSpec, Refusal, RepairRead, Sha, ShipcraftReport,
-    SlotKind, SlotProbe, SlotState, StatusPorts, StatusView, Timestamp, VcsHistory, VcsRead,
-    WallClock, gather_project, gather_unlisted, is_lock_path, pending_answer,
-    pending_answer_store_refusal, pending_answer_with_note, pending_answered_text,
-    pending_checkout_dirty_refusal, pending_note_refusal, pending_view, status_view,
-    status_view_locks_unlisted,
+    BASE_BRANCH, BranchFacts, BranchFiles, ItemLockList, JudgeRead, Lane, Numbers,
+    PENDING_NOTE_BYTES, PendingAnswer, PendingAnswerStore, PendingChoice, PendingNote,
+    PendingNoteProblem, PendingView, ProjectView, QueueEntry, QueueSource, QueueSpec, Refusal,
+    RepairRead, Sha, ShipcraftReport, SlotKind, SlotProbe, SlotState, StatusPorts, StatusView,
+    Timestamp, VcsDirs, VcsHistory, VcsRead, WallClock, WrongTestFiles, WrongTestStore,
+    gather_project, gather_unlisted, is_lock_path, pending_answer, pending_answer_store_refusal,
+    pending_answer_with_note, pending_answered_text, pending_checkout_dirty_refusal,
+    pending_note_refusal, pending_view, status_view, status_view_locks_unlisted,
 };
 use std::path::Path;
 use std::sync::Arc;
@@ -86,7 +86,58 @@ pub fn pending(file: &Path, program: &Path) -> Result<PendingView, Refusal> {
             pending = pending.with_repair(&spec, &view, &id, &read, program);
         }
     }
+    // Item 146: the branch, the head and the kept report of each entry that may take a
+    // verdict; a read that fails leaves the entry as it is.
+    for (id, folder, green) in pending.judge_checkouts(&view) {
+        if let Some(read) = judge_read(&pending, &id, &folder, green) {
+            pending = pending.with_judge(&view, &id, &read);
+        }
+    }
     Ok(pending)
+}
+
+/// Item 146: `with_judge` for the entry `id` alone, when its rows allow a verdict.
+fn judged_view(pending: PendingView, view: &StatusView, id: &str) -> PendingView {
+    let found = pending
+        .judge_checkouts(view)
+        .into_iter()
+        .find(|(entry, _, _)| entry == id);
+    match found.and_then(|(_, folder, green)| judge_read(&pending, id, &folder, green)) {
+        Some(read) => pending.with_judge(view, id, &read),
+        None => pending,
+    }
+}
+
+/// Item 146: what `pending` reads in `folder` with git and files alone: the branch, the head
+/// and the report kept for green attempt `green` of the entry's item; `None` when the branch
+/// or the head cannot be read.
+fn judge_read(pending: &PendingView, id: &str, folder: &Path, green: u32) -> Option<JudgeRead> {
+    let item = pending
+        .entries()
+        .iter()
+        .find(|entry| entry.id() == id)?
+        .item()?
+        .to_owned();
+    let git = GitCli::new(folder);
+    let branch = git.current_branch().ok()?;
+    let head = Sha::parse(&git.head().ok()?)?;
+    let kept = git
+        .common_dir()
+        .ok()
+        .and_then(|common| {
+            JournalFiles::new()
+                .kept_report(&common, &item, green)
+                .ok()?
+        })
+        .and_then(|path| {
+            let report = ItemFiles::new(folder).read_kept(&path).ok()??;
+            Some((path, report))
+        });
+    Some(JudgeRead::new(
+        &branch,
+        head,
+        kept.as_ref().map(|(path, report)| (path.as_path(), report)),
+    ))
 }
 
 /// Item 141: what `pending` reads in `folder` with git alone: the branch, the head, the paths
@@ -147,6 +198,8 @@ pub fn answer(
     let at = SystemClock.now();
     let view = queue_view(&spec);
     let pending = pending_view(&spec, &view, &EvidenceFiles, program);
+    // Item 146: the read of a verdict, for the entry it answers, whatever the choice.
+    let pending = judged_view(pending, &view, id);
     let answer = pending_answer(&pending, id, choice, at)?;
     if let Err(e) = store.append(&answer) {
         return Err(pending_answer_store_refusal(spec.file(), &e));
@@ -338,14 +391,20 @@ pub fn answer_with_note(
     }
     let at = SystemClock.now();
     let view = queue_view(&spec);
-    let mut pending = pending_view(&spec, &view, &EvidenceFiles, program);
+    let mut pending = judged_view(
+        pending_view(&spec, &view, &EvidenceFiles, program),
+        &view,
+        id,
+    );
     let mut answer = pending_answer_with_note(&pending, id, choice, at, &note)?;
+    // Item 146: the check of the worktree and the second read are only for a `retry`.
     let worktree = pending
         .entries()
         .iter()
         .find(|entry| entry.id() == id)
         .and_then(|entry| entry.worktree())
-        .map(Path::to_path_buf);
+        .map(Path::to_path_buf)
+        .filter(|_| !choice.is_verdict());
     if let Some(worktree) = worktree {
         // A read that fails (the folder is gone) takes the answer.
         if let Ok(paths) = GitCli::new(&worktree).changed_paths()
@@ -356,7 +415,11 @@ pub fn answer_with_note(
         // A run may have gone on during that read: the answer is made from a second read.
         let at = SystemClock.now();
         let view = queue_view(&spec);
-        pending = pending_view(&spec, &view, &EvidenceFiles, program);
+        pending = judged_view(
+            pending_view(&spec, &view, &EvidenceFiles, program),
+            &view,
+            id,
+        );
         answer = pending_answer_with_note(&pending, id, choice, at, &note)?;
     }
     if let Err(e) = store.append(&answer) {

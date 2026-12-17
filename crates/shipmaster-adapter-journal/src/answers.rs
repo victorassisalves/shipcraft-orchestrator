@@ -70,7 +70,9 @@ fn answer(line: &[u8]) -> Option<PendingAnswer> {
         Value::String(text) => Some(Timestamp::parse(text)?),
         _ => return None,
     };
-    let answer = PendingAnswer::new(id, at_row, choice, at);
+    // Item 146: a verdict names the report it judged; a `judged` that is no text names none.
+    let judged = object.get("judged").and_then(Value::as_str);
+    let answer = PendingAnswer::new(id, at_row, choice, at).with_judged(judged);
     if version == VERSION {
         return Some(answer);
     }
@@ -84,6 +86,21 @@ fn answer(line: &[u8]) -> Option<PendingAnswer> {
 
 /// The line of `answer`, ended by `\n`.
 fn line(answer: &PendingAnswer) -> String {
+    // Item 146: a verdict always writes a version 2 line, with the report it judged.
+    if answer.choice().is_verdict() {
+        return format!(
+            "{}\n",
+            json!({
+                "v": NOTE_VERSION,
+                "id": answer.id(),
+                "at_row": answer.at_row().map(|at| at.to_string()),
+                "choice": answer.choice().name(),
+                "at": answer.at().to_string(),
+                "note": answer.note().map(PendingNote::text),
+                "judged": answer.judged(),
+            })
+        );
+    }
     if let Some(note) = answer.note() {
         return format!(
             "{}\n",

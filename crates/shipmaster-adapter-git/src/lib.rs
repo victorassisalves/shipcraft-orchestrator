@@ -1158,6 +1158,14 @@ impl shipmaster_core::VcsStash for GitCli {
         .map(|_| ())
     }
 
+    /// Item 146: the report's index entry, in any ASCII case, goes back to HEAD's; no file
+    /// changes.
+    fn unstage_report(&self) -> Result<(), ToolError> {
+        let report = format!(":(top,icase,literal){}", shipmaster_core::WRONG_TEST_FILE);
+        self.stdout("git reset", &["reset", "-q", "--", report.as_str()])
+            .map(|_| ())
+    }
+
     fn stash_restore(&self, stash: &shipmaster_core::Sha) -> Result<(), ToolError> {
         let id = stash.as_str();
         self.stdout("git stash apply", &["stash", "apply", id])?;

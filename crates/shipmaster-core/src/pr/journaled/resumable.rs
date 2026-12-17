@@ -111,6 +111,8 @@ fn resumable(
     }
     let result = match checked {
         Checked::Fresh(checkout) => {
+            // Item 146: a verdict is not used once the branch is gone.
+            repairs::verdict_fresh(&mut rows, &seen, &checkout.branch, progress);
             let begin = Begin {
                 plan,
                 entry: Entry::Checked(checkout),
@@ -209,8 +211,8 @@ fn resume(
     let dirty = vcs.changed_paths().map_err(|e| after.tool(e))?;
     let committed = vcs.changed_since(base).map_err(|e| after.tool(e))?;
     let status = green.run.shipcraft.status().map_err(|e| after.tool(e))?;
-    let mut facts = BranchFacts::new(lane)
-        .with_dirty(&strs(&dirty))
+    // Item 146: the facts with the tree's changes left out, for a verdict's step 2.
+    let mut clean = BranchFacts::new(lane)
         .with_committed(&strs(&committed))
         .with_open_locks(&strs(status.open_locks()));
     match lane {
@@ -222,13 +224,44 @@ fn resume(
                 }
             }
             let head_changed = green.history.changed_by_head().map_err(|e| after.tool(e))?;
-            facts = facts
+            clean = clean
                 .with_in_head(&in_head)
                 .with_head_changed(&strs(&head_changed));
         }
         Lane::Mechanical => {
-            facts = facts.with_judged(last_attempt_ok(seen, &id, Phase::Green));
+            clean = clean.with_judged(last_attempt_ok(seen, &id, Phase::Green));
         }
+    }
+    let facts = clean.clone().with_dirty(&strs(&dirty));
+
+    // Item 146: a verdict the run carries, before `resume_at`, the guard and the report checks.
+    let judged = repairs::verdict(
+        rows,
+        seen,
+        &checkout,
+        &dirty,
+        &|| resume_at(&id, base, &branch, &clean),
+        green.history,
+        &after,
+        progress,
+    )?;
+    if let Some(judged) = judged {
+        progress(&RunEvent::Line(format!(
+            "shipmaster: item {id}: {}",
+            spec.title()
+        )));
+        progress(&RunEvent::Resuming {
+            id: id.to_string(),
+            phase: judged.phase().to_string(),
+            branch: branch.to_string(),
+        });
+        let lock = judged.lock().to_owned();
+        repairs::judged_steps(rows, judged, &checkout, &after, progress)?;
+        let mut tracked = Item::tracked(lane, rows.caps());
+        tracked.apply(Fact::Started);
+        tracked.apply(Fact::SpecReady);
+        tracked.apply(Fact::RedCommitted);
+        return settings.green(plan, checkout, &lock, tracked, rows, progress);
     }
 
     // Item 038 step 0: a report among the branch's changes, before rules (b) and (d2).

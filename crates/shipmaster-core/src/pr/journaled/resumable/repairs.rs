@@ -5,6 +5,10 @@
 
 use super::*;
 
+// Item 146: a person's verdict on a reported test.
+mod verdict;
+pub(super) use verdict::{judged_steps, verdict, verdict_fresh};
+
 /// Where the GREEN's work and report are, for the `<kept>` part of a Next line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kept {
@@ -348,6 +352,19 @@ impl Repairs for JournalRows<'_> {
                 ),
                 &format!(
                     "read the report in {p}; as AGENTS.md says after a GREEN commit, repair the test with shipcraft red --redo on {branch} by hand, or open the new RED on a new branch; shipmaster never rewrites {branch}"
+                ),
+                progress,
+            ));
+        }
+        // Item 146: after a person judged a test right, no repair starts by itself.
+        if judged_right(&self.history, &id) {
+            return Err(stop.refuse(
+                &format!(
+                    "the green session reported a wrong test after a person judged it right: {test}"
+                ),
+                "a person answered test_right since the last RED, so shipmaster starts no repair by itself",
+                &format!(
+                    "read the report in {p}, then answer the item's new entry in shipmaster pending, or repair the test by hand as AGENTS.md says"
                 ),
                 progress,
             ));

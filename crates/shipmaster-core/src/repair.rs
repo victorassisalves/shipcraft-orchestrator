@@ -219,9 +219,6 @@ pub trait WrongTestStore {
 
 /// Port: git's stash for the repair. Never gains a required method.
 pub trait VcsStash {
-    fn unstage_report(&self) -> Result<(), ToolError> {
-        Ok(())
-    }
     /// `git stash list`, newest first: each entry's commit id and subject.
     fn stash_entries(&self) -> Result<Vec<(Sha, String)>, ToolError>;
     /// `git stash push --include-untracked -m <message>`.
@@ -234,6 +231,11 @@ pub trait VcsStash {
     fn stash_push_unstaging(&self, message: &str, paths: &[String]) -> Result<(), ToolError> {
         let _ = paths;
         self.stash_push(message)
+    }
+    /// Item 146: the index entry of a report that was moved away, in any ASCII case, goes
+    /// back to HEAD's. No file changes. The default does nothing.
+    fn unstage_report(&self) -> Result<(), ToolError> {
+        Ok(())
     }
 }
 
@@ -518,6 +520,20 @@ pub fn repaired_reports_since_red(rows: &[JournalRow], item: &str) -> u32 {
     u32::try_from(greens.len() + orphans).unwrap_or(u32::MAX)
 }
 
-pub fn judged_right(_rows: &[JournalRow], _item: &str) -> bool {
-    false
+/// Item 146: a GREEN that carried `test_right` started after the item's last RED start that
+/// is no repair (after the first row, when there is none).
+pub fn judged_right(rows: &[JournalRow], item: &str) -> bool {
+    let ours = |key: &AttemptKey, phase: Phase| key.item() == item && key.phase() == phase;
+    let from = rows
+        .iter()
+        .rposition(|row| {
+            matches!(row, JournalRow::Start(start)
+                if ours(start.key(), Phase::Red) && !start.is_repair())
+        })
+        .map_or(0, |at| at + 1);
+    rows[from..].iter().any(|row| {
+        matches!(row, JournalRow::Start(start)
+            if ours(start.key(), Phase::Green)
+                && start.answer().is_some_and(|answer| answer.choice() == PendingChoice::TestRight))
+    })
 }

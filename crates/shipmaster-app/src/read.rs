@@ -51,7 +51,9 @@ pub(crate) fn read_queue(file: &Path) -> Result<QueueSpec, Refusal> {
 /// never fetches.
 pub fn status(file: &Path) -> Result<QueueRead, Refusal> {
     let spec = read_queue(file)?;
-    let view = queue_view(&spec);
+    // Item 149: the answers are read once; the view and the messages use the same list.
+    let answers = read_answers(&spec);
+    let view = queue_view_with(&spec, &answers).with_messages(&answers);
     Ok(QueueRead { spec, view })
 }
 
@@ -178,17 +180,33 @@ pub fn current_answers(answers: Vec<PendingAnswer>, now: Timestamp) -> Vec<Pendi
 /// held item locks of its folder, as the loop gathers them (item 064). When the locks cannot
 /// be listed, the view fails closed, as the loop does.
 fn queue_view(spec: &QueueSpec) -> StatusView {
+    queue_view_with(spec, &read_answers(spec))
+}
+
+/// Item 069: the queue file's answers; one that cannot be read gives no answer
+/// (`current_answers` drops one dated after the clock).
+fn read_answers(spec: &QueueSpec) -> Vec<PendingAnswer> {
+    current_answers(
+        AnswerFiles::new(&spec.folder())
+            .answers()
+            .unwrap_or_default(),
+        SystemClock.now(),
+    )
+}
+
+/// `queue_view` with the answers already read.
+fn queue_view_with(spec: &QueueSpec, answers: &[PendingAnswer]) -> StatusView {
     match ItemLockFiles::new(&spec.folder()).held_items() {
         Ok(held) => {
             let extra: Vec<(&str, &str)> = held
                 .iter()
                 .map(|(project, item)| (project.as_str(), item.as_str()))
                 .collect();
-            let (projects, sessions, runners) = gather_queue(spec, &extra);
+            let (projects, sessions, runners) = gather_queue(spec, &extra, answers);
             status_view(spec, &projects, &sessions, &runners)
         }
         Err(e) => {
-            let (projects, sessions, runners) = gather_queue(spec, &[]);
+            let (projects, sessions, runners) = gather_queue(spec, &[], answers);
             status_view_locks_unlisted(spec, &projects, &sessions, &runners, &e)
         }
     }
@@ -199,8 +217,9 @@ fn queue_view(spec: &QueueSpec) -> StatusView {
 fn gather_queue(
     spec: &QueueSpec,
     extra: &[(&str, &str)],
+    answers: &[PendingAnswer],
 ) -> (Vec<ProjectView>, Vec<SlotState>, Vec<SlotState>) {
-    let projects = gather_projects(spec, extra);
+    let projects = gather_projects_with(spec, extra, answers);
     let slots = SlotFiles::new(&spec.folder(), Arc::new(AgentCli::new()));
     let limits = spec.limits();
     let sessions = (1..=limits.sessions())
@@ -237,15 +256,18 @@ impl shipmaster_core::BaseFetch for GitBaseFetch {
 /// with no slot probe (items 028 and 030), then each project of `extra` the file does not
 /// name, as a project that cannot be read (items 030 and 064).
 pub(crate) fn gather_projects(spec: &QueueSpec, extra: &[(&str, &str)]) -> Vec<ProjectView> {
+    gather_projects_with(spec, extra, &read_answers(spec))
+}
+
+/// `gather_projects` with the answers already read.
+fn gather_projects_with(
+    spec: &QueueSpec,
+    extra: &[(&str, &str)],
+    answers: &[PendingAnswer],
+) -> Vec<ProjectView> {
     let folder = spec.folder();
     let item_locks = ItemLockFiles::new(&folder);
     let journal = JournalFiles::new();
-    // Item 069: the queue file's answers; one that cannot be read gives no answer
-    // (`current_answers` drops one dated after the clock).
-    let answers = current_answers(
-        AnswerFiles::new(&folder).answers().unwrap_or_default(),
-        SystemClock.now(),
-    );
     let mut views: Vec<ProjectView> = spec
         .projects()
         .iter()
@@ -271,7 +293,7 @@ pub(crate) fn gather_projects(spec: &QueueSpec, extra: &[(&str, &str)]) -> Vec<P
                 &ids,
                 &StatusPorts::new(&git, &journal, &journal, &item_locks, &items)
                     .with_base_read(&git)
-                    .with_answers(&answers),
+                    .with_answers(answers),
             )
         })
         .collect();

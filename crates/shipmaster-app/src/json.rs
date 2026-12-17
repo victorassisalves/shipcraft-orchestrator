@@ -4,8 +4,8 @@ use serde_json::{Map, Value, json};
 use shipmaster_core::{
     Areas, AttemptEnd, AttemptNumbers, AttemptResult, AttemptStart, ItemHolder, ItemNumbers,
     ItemStatus, JournalRow, NOT_MEASURED, Numbers, OUTSIDE_EFFORT, OutsideWaitStart, OutsideWaits,
-    PendingAnswer, PendingChoice, PendingEntry, PendingView, Phase, QueueSpec, Refusal, RunStep,
-    Sha, SlotKind, SlotState, StatusView, Sums, Tokens, outside_median,
+    PendingAnswer, PendingChoice, PendingEntry, PendingMessage, PendingView, Phase, QueueSpec,
+    Refusal, RunStep, Sha, SlotKind, SlotState, StatusView, Sums, Tokens, outside_median,
 };
 use std::path::Path;
 
@@ -165,6 +165,25 @@ fn slot_json(index: usize, slot: &SlotState) -> Value {
     })
 }
 
+/// Item 149: an entry's `message`, its note masked.
+fn message_json(message: &PendingMessage) -> Value {
+    let answer = message.answer();
+    let attempt = message.attempt();
+    json!({
+        "at": answer.at().to_string(),
+        "attempt": attempt.map(|(_, number)| number),
+        "choice": answer.choice().name(),
+        "id": answer.id(),
+        "note": answer
+            .note()
+            .map(|note| shipmaster_adapter_agent::events::mask(note.text(), &[])),
+        "phase": attempt.map(|(phase, _)| phase.name()),
+        "result": message.result().map(AttemptResult::name),
+        "state": message.state().name(),
+        "to": "agent",
+    })
+}
+
 /// The `shipmaster-status` document (item 028).
 pub fn status_document(spec: &QueueSpec, view: &StatusView) -> Value {
     let folder = spec.folder();
@@ -235,6 +254,7 @@ pub fn status_document(spec: &QueueSpec, view: &StatusView) -> Value {
                 "text": entry.text(),
                 "answer": entry.answer().map(PendingChoice::name),
                 "closure": entry.closure().map(closure_json),
+                "message": entry.message().map(message_json),
             })
         })
         .collect();

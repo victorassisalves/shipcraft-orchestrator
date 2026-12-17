@@ -474,7 +474,11 @@ impl Fixes for JournalRows<'_> {
         let k = self
             .since_green()
             .iter()
-            .filter(|row| matches!(row, JournalRow::Start(s) if s.fix().is_some_and(|(r, _)| r == FixReason::Change)))
+            .filter(|row| {
+                matches!(row, JournalRow::Start(s)
+                    if s.key().item() == self.item.as_str()
+                        && s.fix().is_some_and(|(r, _)| r == FixReason::Change))
+            })
             .count()
             + 1;
         self.carry = Some(message);
@@ -524,7 +528,9 @@ impl Fixes for JournalRows<'_> {
         };
         self.since_green().iter().any(|row| {
             matches!(row, JournalRow::Start(s)
-                if s.fix().is_some_and(|(r, _)| r == FixReason::Change) && ok(s.key()))
+                if s.key().item() == self.item.as_str()
+                    && s.fix().is_some_and(|(r, _)| r == FixReason::Change)
+                    && ok(s.key()))
         })
     }
 }
@@ -553,7 +559,7 @@ struct FixRun<'r> {
 }
 
 impl JournalRows<'_> {
-    /// The item's rows since its last GREEN start.
+    /// The rows of every item since this item's last GREEN start: callers filter by item.
     fn since_green(&self) -> &[JournalRow] {
         let item = self.item.as_str();
         let from = self

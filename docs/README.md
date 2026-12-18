@@ -44,6 +44,7 @@ This folder was first taken from the planning tool on 2026-12-05 and is updated 
 | `adr/adr-012-amendment-json-snapshots.md` | Amendment: the snapshot test of the five JSON documents lands before `orq-app`, and item 080 keeps it passing (item 085) |
 | `adr/adr-012-amendment-orq-app.md` | Amendment: `orq-app` lands in four items, with the blueprint in two steps (items 080, 093, 094, 095 and 097) |
 | `adr/adr-012-amendment-cancel.md` | Amendment: the run's cancel token lives in the support layer, and `main` returns every exit code (item 081) |
+| `adr/adr-013.md` | The ready card: what an item file needs before its RED, and the item commands |
 | `adr/adr-014.md` | The mission pm: the mission as the unit of autonomy, enforced by shipmaster |
 | `adr/adr-015.md` | Fresh items start from the fetched `origin/main`, not the local `main` |
 | `adr/adr-016.md` | The product is named Shipmaster; the command is `shipmaster` (item 123), and the rest of the rename is planned, not approved |
